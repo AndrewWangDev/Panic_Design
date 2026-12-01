@@ -112,6 +112,16 @@ When testing completes or when you need to free up an active slot:
 - **Endpoint**: `GET https://panic.andrewwangdev.com/api/v1/chaos/tokens`
 - **Headers**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
 
+### E. Quota Status & Emergency Kill Switch
+- **Quota & Slot Occupancy**: `GET https://panic.andrewwangdev.com/api/user/stats` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
+- **Emergency Global Revoke**: `POST https://panic.andrewwangdev.com/api/user/revoke-all` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
+
+### F. Native Remote MCP Endpoint (Streamable HTTP)
+If your agent client supports MCP natively without shell access, connect directly to:
+- **URL**: `https://panic.andrewwangdev.com/api/mcp`
+- **Header**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
+- **Tools**: `panic_mint_chaos_token`, `panic_list_chaos_tokens`, `panic_revoke_chaos_token`, `panic_revoke_all_chaos_tokens`, `panic_get_quota_status`, `panic_query_audit_logs`.
+
 ---
 
 ## 4. Agent Error Handling & Best Practices

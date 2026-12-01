@@ -1,0 +1,481 @@
+import { getPrisma } from '@/lib/prisma';
+import { checkAndUpdateQuota, refundQuota } from '@/lib/quota';
+import {
+  isPrivateIp,
+  isValidTargetHost,
+  parseTargetHost,
+  resolveHostIps
+} from '@/lib/security';
+import {
+  ActiveTokenSummary,
+  countActiveTokens,
+  D1DatabaseLike,
+  mintTokenWithCap,
+  requireChaosJwtSecret,
+  resolveTokenTtlHours
+} from '@/lib/tokenMinting';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { SignJWT } from 'jose';
+
+export const ALLOWED_FAULTS = new Set(['502', '504', '429', '444', 'latency']);
+export const ALLOWED_SCOPES = new Set(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']);
+export const ALLOWED_DISTRIBUTIONS = new Set(['Uniform', 'Normal', 'Spikes']);
+export const ALLOWED_MUTILATIONS = new Set(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']);
+
+export const GATEWAY_BASE_URL = 'https://gateway.andrewwangdev.com';
+
+export interface EdgeRequestMetadata {
+  rayId?: string;
+  edgeColo?: string;
+}
+
+export function extractEdgeMetadata(headers: Headers): EdgeRequestMetadata {
+  const rayHeader = headers.get('cf-ray') || '';
+  const rayColo = rayHeader.includes('-') ? rayHeader.split('-')[1]?.toUpperCase() : null;
+  const edgeColo = rayColo || headers.get('cf-ipcountry') || 'EDGE';
+  return {
+    rayId: rayHeader || undefined,
+    edgeColo
+  };
+}
+
+export interface MintChaosTokenInput {
+  userId: string;
+  targetHost: unknown;
+  scope?: unknown;
+  fault: unknown;
+  latency?: unknown;
+  jitter?: unknown;
+  distribution?: unknown;
+  packetLoss?: unknown;
+  mutilationStrategy?: unknown;
+  customTtl?: unknown;
+  edgeMeta?: EdgeRequestMetadata;
+}
+
+export type MintChaosTokenResult =
+  | {
+      ok: true;
+      data: {
+        success: true;
+        tokenId: string;
+        tokenHint: string;
+        jwtToken: string;
+        gatewayUrl: string;
+        expiresAt: string;
+        usageExample: string;
+        activeTokensCount: number;
+        remainingSlots: number;
+        remainingActiveSlots: number;
+      };
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      message: string;
+      activeTokens?: ActiveTokenSummary[];
+    };
+
+/**
+ * Validates parameters, checks SSRF & quota, atomically mints an ephemeral chaos JWT token,
+ * and records an AGENT_API minting audit log. Shared by REST M2M endpoints and MCP tools.
+ */
+export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise<MintChaosTokenResult> {
+  const {
+    userId,
+    targetHost,
+    scope = 'Global',
+    fault,
+    latency = 0,
+    jitter = 0,
+    distribution = 'Uniform',
+    packetLoss = 0,
+    mutilationStrategy = 'None',
+    customTtl,
+    edgeMeta
+  } = input;
+
+  const cleanHost = typeof targetHost === 'string' ? targetHost.trim().toLowerCase() : '';
+  if (!cleanHost || !fault) {
+    return { ok: false, status: 400, error: 'MISSING_PARAMETERS', message: 'targetHost and fault are required.' };
+  }
+
+  if (typeof fault !== 'string' || !ALLOWED_FAULTS.has(fault)) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Invalid fault type.' };
+  }
+  if (scope !== undefined && (typeof scope !== 'string' || !ALLOWED_SCOPES.has(scope))) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Invalid scope value.' };
+  }
+  if (distribution !== undefined && (typeof distribution !== 'string' || !ALLOWED_DISTRIBUTIONS.has(distribution))) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Invalid distribution value.' };
+  }
+  if (mutilationStrategy !== undefined && (typeof mutilationStrategy !== 'string' || !ALLOWED_MUTILATIONS.has(mutilationStrategy))) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Invalid mutilation strategy.' };
+  }
+  if (typeof latency !== 'number' || !Number.isFinite(latency) || latency < 0 || latency > 10000) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Latency must be between 0 and 10000 ms.' };
+  }
+  if (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < 0 || jitter > 10000) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Jitter must be between 0 and 10000 ms.' };
+  }
+  if (fault === 'latency' && jitter > latency) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Jitter cannot exceed base latency.' };
+  }
+  if (typeof packetLoss !== 'number' || !Number.isFinite(packetLoss) || packetLoss < 0 || packetLoss > 100) {
+    return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Packet loss must be between 0 and 100%.' };
+  }
+
+  let ttlHours = 0.25;
+  if (customTtl !== undefined && customTtl !== null) {
+    if (typeof customTtl !== 'number' || !Number.isFinite(customTtl) || customTtl < 0.05 || customTtl > 2) {
+      return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Agent TTL must be between 0.05 and 2 hours.' };
+    }
+    ttlHours = customTtl;
+  }
+
+  if (!isValidTargetHost(cleanHost)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'INVALID_TARGET_HOST',
+      message: 'Target host is invalid or resolves to a private, loopback, or restricted network.'
+    };
+  }
+
+  const parsedTarget = parseTargetHost(cleanHost);
+  const resolvedHost = await resolveHostIps(cleanHost);
+  if (!parsedTarget?.isIp && resolvedHost.error) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'DNS_RESOLUTION_FAILED',
+      message: 'DNS lookup encountered an error or network timeout. Failing closed for security.'
+    };
+  }
+  if (!parsedTarget?.isIp && resolvedHost.ips.length === 0) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'DNS_RESOLUTION_FAILED',
+      message: 'Target domain could not be resolved to any valid IP address.'
+    };
+  }
+  if (resolvedHost.ips.some((ip) => isPrivateIp(ip))) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'SSRF_DETECTED',
+      message: 'Target host resolves to a private or restricted IP address.'
+    };
+  }
+
+  const prisma = getPrisma();
+  const { activeCount, activeTokens: trulyActiveTokens, windowStart: maxActiveWindowStart } =
+    await countActiveTokens(prisma, userId);
+
+  if (activeCount >= 5) {
+    return {
+      ok: false,
+      status: 403,
+      error: 'CONCURRENT_CAP_EXCEEDED',
+      message: 'Account active token limit reached (5 tokens max). Revoke an existing token with DELETE /api/v1/chaos/tokens/:id before creating a new one.',
+      activeTokens: trulyActiveTokens
+    };
+  }
+
+  const { env } = getCloudflareContext();
+  const authSecret = requireChaosJwtSecret(env);
+  if (!authSecret) {
+    console.error('[SECURITY FATAL] Dedicated CHAOS_JWT_SECRET is missing. Request rejected (Fail-Closed SEC-03-EXT).');
+    return {
+      ok: false,
+      status: 500,
+      error: 'SERVER_MISCONFIGURATION',
+      message: 'Server misconfiguration: CHAOS_JWT_SECRET is required'
+    };
+  }
+
+  const quota = await checkAndUpdateQuota(userId);
+  if (!quota.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'QUOTA_EXCEEDED',
+      message: quota.reason || 'Quota exceeded'
+    };
+  }
+
+  let quotaDeducted = true;
+  const quotaDeductedAt = new Date();
+
+  try {
+    const userRecord = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { jwtSalt: true }
+    });
+
+    if (!userRecord) {
+      await refundQuota(userId, quotaDeductedAt);
+      quotaDeducted = false;
+      return { ok: false, status: 404, error: 'USER_NOT_FOUND', message: 'User not found' };
+    }
+
+    const configStr = JSON.stringify({
+      fault,
+      scope,
+      latency,
+      jitter,
+      distribution,
+      packetLoss,
+      mutilationStrategy,
+      ttlHours
+    });
+
+    const expSeconds = Math.floor(ttlHours * 3600);
+    const secret = new TextEncoder().encode(authSecret);
+
+    const mintResult = await mintTokenWithCap({
+      d1: (env as { DB?: D1DatabaseLike } | undefined)?.DB,
+      prisma,
+      userId,
+      targetHost: cleanHost,
+      config: configStr,
+      issuedWithSalt: userRecord.jwtSalt,
+      maxActiveWindowStart,
+      signJwt: (tokenId) =>
+        new SignJWT({
+          tokenId,
+          targetHost: cleanHost,
+          fault,
+          scope,
+          latency,
+          jitter,
+          distribution,
+          packetLoss,
+          mutilationStrategy,
+          ttlHours,
+          source: 'AGENT_API',
+          userId,
+          jwtSalt: userRecord.jwtSalt,
+          issuedWithSalt: userRecord.jwtSalt
+        })
+          .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+          .setIssuedAt()
+          .setExpirationTime(`${expSeconds}s`)
+          .sign(secret)
+    });
+
+    if (!mintResult.created) {
+      await refundQuota(userId, quotaDeductedAt);
+      quotaDeducted = false;
+      return {
+        ok: false,
+        status: 403,
+        error: 'CONCURRENT_CAP_EXCEEDED',
+        message: 'Maximum limit of 5 concurrent active tokens reached.'
+      };
+    }
+
+    const { jwt: jwtToken, tokenHint, token } = mintResult;
+
+    await prisma.chaosLog.create({
+      data: {
+        userId,
+        targetUrl: cleanHost,
+        injectedFault: 'TOKEN_MINTED',
+        source: 'AGENT_API',
+        tokenId: token.id,
+        tokenHint,
+        edgeColo: edgeMeta?.edgeColo || 'EDGE',
+        statusCode: 200,
+        latencyMs: latency,
+        rayId: edgeMeta?.rayId
+      }
+    }).catch(err => console.error('Failed to write mint audit log:', err));
+
+    return {
+      ok: true,
+      data: {
+        success: true,
+        tokenId: token.id,
+        tokenHint,
+        jwtToken,
+        gatewayUrl: GATEWAY_BASE_URL,
+        expiresAt: new Date(Date.now() + ttlHours * 3600 * 1000).toISOString(),
+        usageExample: `curl -H "X-Chaos-Token: ${jwtToken}" ${GATEWAY_BASE_URL}/your-endpoint`,
+        activeTokensCount: activeCount + 1,
+        remainingSlots: Math.max(0, 4 - activeCount),
+        remainingActiveSlots: Math.max(0, 4 - activeCount)
+      }
+    };
+  } catch (error) {
+    if (quotaDeducted) {
+      try {
+        await refundQuota(userId, quotaDeductedAt);
+      } catch {}
+    }
+    throw error;
+  }
+}
+
+export interface ChaosTokenListItem {
+  id: string;
+  targetHost: string;
+  tokenHint: string;
+  isRevoked: boolean;
+  isExpired: boolean;
+  status: 'active' | 'expired' | 'revoked';
+  createdAt: string;
+}
+
+export interface ListChaosTokensResult {
+  success: true;
+  activeTokensCount: number;
+  remainingSlots: number;
+  tokens: ChaosTokenListItem[];
+}
+
+/**
+ * Lists recent tokens and computes accurate unexpired active slot counts for a user.
+ */
+export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
+  const prisma = getPrisma();
+  const now = Date.now();
+
+  const { activeCount: trueActiveCount } = await countActiveTokens(prisma, userId, now);
+
+  const dbTokens = await prisma.token.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    take: 50
+  });
+
+  const tokens: ChaosTokenListItem[] = dbTokens.map(t => {
+    const ttlHours = resolveTokenTtlHours(t.config);
+    const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
+    const isExpired = expiresAt <= now;
+
+    return {
+      id: t.id,
+      targetHost: t.targetHost,
+      tokenHint: t.tokenHint,
+      isRevoked: t.isRevoked,
+      isExpired,
+      status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
+      createdAt: new Date(t.createdAt).toISOString()
+    };
+  });
+
+  return {
+    success: true,
+    activeTokensCount: trueActiveCount,
+    remainingSlots: Math.max(0, 5 - trueActiveCount),
+    tokens
+  };
+}
+
+export type RevokeChaosTokenResult =
+  | { ok: true; data: { success: true; message: string; tokenId: string } }
+  | { ok: false; status: number; error: string; message: string };
+
+/**
+ * Revokes a single token owned by `userId` and records an AGENT_API revocation audit log.
+ */
+export async function revokeChaosTokenForUser(
+  userId: string,
+  tokenId: string,
+  edgeMeta?: EdgeRequestMetadata
+): Promise<RevokeChaosTokenResult> {
+  if (!tokenId || typeof tokenId !== 'string' || tokenId.trim().length === 0) {
+    return { ok: false, status: 400, error: 'INVALID_ID', message: 'Token ID is required.' };
+  }
+
+  const prisma = getPrisma();
+  const token = await prisma.token.findFirst({
+    where: {
+      id: tokenId.trim(),
+      userId
+    }
+  });
+
+  if (!token) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'NOT_FOUND',
+      message: 'Token not found or does not belong to this account.'
+    };
+  }
+
+  if (!token.isRevoked) {
+    await prisma.token.update({
+      where: { id: token.id },
+      data: { isRevoked: true }
+    });
+
+    await prisma.chaosLog.create({
+      data: {
+        userId,
+        targetUrl: token.targetHost,
+        injectedFault: 'TOKEN_REVOKED',
+        source: 'AGENT_API',
+        tokenId: token.id,
+        tokenHint: token.tokenHint,
+        edgeColo: edgeMeta?.edgeColo || 'EDGE',
+        statusCode: 200,
+        rayId: edgeMeta?.rayId
+      }
+    }).catch(err => console.error('Failed to log token revocation audit:', err));
+  }
+
+  return {
+    ok: true,
+    data: {
+      success: true,
+      message: 'Token revoked successfully.',
+      tokenId: token.id
+    }
+  };
+}
+
+/**
+ * Atomically increments User.jwtSalt and marks all unrevoked tokens as revoked in one D1 transaction.
+ */
+export async function revokeAllChaosTokensForUser(
+  userId: string,
+  source: 'WEB_DASHBOARD' | 'AGENT_API',
+  edgeMeta?: EdgeRequestMetadata
+): Promise<{ success: true }> {
+  const prisma = getPrisma();
+
+  await prisma.$transaction([
+    prisma.user.update({
+      where: { id: userId },
+      data: { jwtSalt: { increment: 1 } }
+    }),
+    prisma.token.updateMany({
+      where: {
+        userId,
+        isRevoked: false
+      },
+      data: {
+        isRevoked: true
+      }
+    })
+  ]);
+
+  await prisma.chaosLog.create({
+    data: {
+      userId,
+      targetUrl: 'ALL_ACTIVE_TOKENS',
+      injectedFault: 'TOKEN_REVOKED',
+      source,
+      edgeColo: edgeMeta?.edgeColo || 'EDGE',
+      statusCode: 200,
+      rayId: edgeMeta?.rayId
+    }
+  }).catch(err => console.error('Failed to log global revocation audit:', err));
+
+  return { success: true };
+}

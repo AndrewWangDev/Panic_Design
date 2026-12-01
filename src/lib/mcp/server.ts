@@ -1,0 +1,372 @@
+import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
+import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker';
+import * as z from 'zod/v4';
+import { queryAuditLogsForUser } from '@/lib/services/auditLogs';
+import {
+  EdgeRequestMetadata,
+  GATEWAY_BASE_URL,
+  listChaosTokensForUser,
+  mintChaosTokenForUser,
+  revokeAllChaosTokensForUser,
+  revokeChaosTokenForUser
+} from '@/lib/services/chaosTokens';
+import { getUserQuotaStats } from '@/lib/services/userStats';
+
+const CHARACTER_LIMIT = 25_000;
+
+export interface ChaosMcpServerContext {
+  userId: string;
+  edgeMeta?: EdgeRequestMetadata;
+}
+
+const FAULT_MATRIX_SPEC = {
+  service: 'Panic Design Chaos Engineering Gateway',
+  controlPlaneUrl: 'https://panic.andrewwangdev.com',
+  dataPlaneUrl: GATEWAY_BASE_URL,
+  dataPlaneAuthHeaders: ['X-Chaos-Token: <jwt>', 'Authorization: Bearer <jwt>', '?token=<jwt>'],
+  faultTypes: {
+    '502': 'Bad Gateway (bad_gateway) — immediate edge connection refused simulation',
+    '504': 'Gateway Timeout (gateway_timeout) — 2000ms stall before timeout response',
+    '429': 'Too Many Requests (rate_limit_exceeded) — simulated rate limiting',
+    '444': 'No Response — instant connection drop with empty body',
+    latency: 'Dynamic latency injection (0-10000ms) with optional jitter, packetLoss, distribution, and payload mutilation'
+  },
+  distributions: ['Uniform', 'Normal', 'Spikes'],
+  mutilationStrategies: ['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'],
+  scopes: ['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only'],
+  observabilityHeaders: {
+    'x-panic-colo': 'Cloudflare edge PoP executing the fault',
+    'x-panic-t2': 'Actual injected latency in ms',
+    'x-panic-t3': 'Upstream origin round-trip time in ms'
+  },
+  limits: {
+    maxConcurrentActiveTokens: 5,
+    agentTokenTtlHoursRange: '0.05 to 2.0 (default 0.25)',
+    hourlyQuota: 30,
+    dailyQuota: 100,
+    ssrfPolicy: 'Dual-stack A + AAAA private/loopback/link-local IP blocking (Fail-Closed)'
+  }
+};
+
+function toolError(message: string) {
+  return {
+    isError: true as const,
+    content: [{ type: 'text' as const, text: message }]
+  };
+}
+
+function toolJsonSuccess<T extends Record<string, unknown>>(data: T) {
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }],
+    structuredContent: data
+  };
+}
+
+/**
+ * Creates a fresh per-request McpServer instance bound to a single authenticated Panic Design user.
+ * Uses CfWorkerJsonSchemaValidator to remain strictly free of dynamic code generation in Cloudflare Workers.
+ */
+export function createChaosMcpServer(context: ChaosMcpServerContext): McpServer {
+  const { userId, edgeMeta } = context;
+
+  const server = new McpServer(
+    {
+      name: 'panic-design-mcp-server',
+      version: '1.0.0'
+    },
+    {
+      jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
+      instructions:
+        'Use Panic Design MCP tools to manage ephemeral chaos tokens and inspect gateway telemetry. Send actual test HTTP traffic directly to https://gateway.andrewwangdev.com with header X-Chaos-Token: <jwtToken>.'
+    }
+  );
+
+  // 1. Mint Chaos Token
+  server.registerTool(
+    'panic_mint_chaos_token',
+    {
+      title: 'Mint Chaos Token',
+      description: `Mint a short-lived signed JWT Chaos Token for injecting simulated faults via https://gateway.andrewwangdev.com.
+
+Examples:
+  - Inject 502 error against api.example.com: targetHost="api.example.com", fault="502"
+  - Inject 600ms latency with 100ms jitter and 10% drops: targetHost="api.example.com", fault="latency", latency=600, jitter=100, packetLoss=10
+
+Note: When fault is "latency", jitter must be <= latency. Accounts are limited to 5 concurrent active tokens; if CONCURRENT_CAP_EXCEEDED is returned, call panic_list_chaos_tokens and panic_revoke_chaos_token first.`,
+      inputSchema: z.strictObject({
+        targetHost: z.string().min(1).describe('Public domain or IP[:port] of upstream service (private/loopback/internal hosts blocked). Example: "httpbin.org" or "api.example.com:8443"'),
+        fault: z.enum(['502', '504', '429', '444', 'latency']).describe('Simulated fault mode'),
+        scope: z.enum(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']).default('Global').describe('Edge PoP / traffic matching scope'),
+        latency: z.number().min(0).max(10000).default(0).describe('Injected base delay in ms (0-10000)'),
+        jitter: z.number().min(0).max(10000).default(0).describe('Latency variance in ms (0-10000; must be <= latency when fault="latency")'),
+        distribution: z.enum(['Uniform', 'Normal', 'Spikes']).default('Uniform').describe('Statistical latency distribution'),
+        packetLoss: z.number().min(0).max(100).default(0).describe('Packet drop rate percentage (0-100)'),
+        mutilationStrategy: z.enum(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']).default('None').describe('Response payload corruption mode'),
+        customTtl: z.number().min(0.05).max(2).default(0.25).describe('Token lifetime in hours (0.05 to 2.0, default 0.25h)')
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true
+      }
+    },
+    async (args) => {
+      const result = await mintChaosTokenForUser({
+        userId,
+        targetHost: args.targetHost,
+        scope: args.scope,
+        fault: args.fault,
+        latency: args.latency,
+        jitter: args.jitter,
+        distribution: args.distribution,
+        packetLoss: args.packetLoss,
+        mutilationStrategy: args.mutilationStrategy,
+        customTtl: args.customTtl,
+        edgeMeta
+      });
+
+      if (!result.ok) {
+        if (result.error === 'CONCURRENT_CAP_EXCEEDED') {
+          const activeList = result.activeTokens?.map(t => `${t.id} (${t.hint || 'no-hint'})`).join(', ') || 'call panic_list_chaos_tokens';
+          return toolError(
+            `${result.error}: ${result.message} Active tokens: [${activeList}]. Call panic_revoke_chaos_token to free a slot before minting.`
+          );
+        }
+        return toolError(`${result.error}: ${result.message}`);
+      }
+
+      return toolJsonSuccess(result.data);
+    }
+  );
+
+  // 2. List Chaos Tokens
+  server.registerTool(
+    'panic_list_chaos_tokens',
+    {
+      title: 'List Chaos Tokens',
+      description: 'List recent chaos tokens and inspect current concurrent slot occupancy (max 5 active tokens allowed). Use this before minting if you need remainingSlots or token IDs to revoke.',
+      inputSchema: z.strictObject({}),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      }
+    },
+    async () => {
+      const data = await listChaosTokensForUser(userId);
+      return toolJsonSuccess(data as unknown as Record<string, unknown>);
+    }
+  );
+
+  // 3. Revoke Single Chaos Token
+  server.registerTool(
+    'panic_revoke_chaos_token',
+    {
+      title: 'Revoke Chaos Token',
+      description: 'Immediately revoke a specific Chaos Token by tokenId and free up a concurrent active token slot. Call panic_list_chaos_tokens if you do not have the tokenId.',
+      inputSchema: z.strictObject({
+        tokenId: z.string().min(1).describe('ID of the token to revoke (from panic_mint_chaos_token or panic_list_chaos_tokens)')
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false
+      }
+    },
+    async ({ tokenId }) => {
+      const result = await revokeChaosTokenForUser(userId, tokenId, edgeMeta);
+      if (!result.ok) {
+        return toolError(`${result.error}: ${result.message} Call panic_list_chaos_tokens to inspect valid token IDs.`);
+      }
+      return toolJsonSuccess(result.data);
+    }
+  );
+
+  // 4. Revoke All Chaos Tokens (Emergency Kill Switch)
+  server.registerTool(
+    'panic_revoke_all_chaos_tokens',
+    {
+      title: 'Revoke All Chaos Tokens',
+      description: 'Emergency kill switch: atomically rotate the account jwtSalt and revoke ALL active chaos tokens immediately. Requires confirm=true.',
+      inputSchema: z.strictObject({
+        confirm: z.literal(true).describe('Must be explicitly set to true to confirm global revocation of all active chaos tokens')
+      }),
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false
+      }
+    },
+    async () => {
+      const result = await revokeAllChaosTokensForUser(userId, 'AGENT_API', edgeMeta);
+      return toolJsonSuccess({
+        ...result,
+        message: 'All active chaos tokens have been revoked and account jwtSalt rotated.'
+      });
+    }
+  );
+
+  // 5. Get Quota & Occupancy Status
+  server.registerTool(
+    'panic_get_quota_status',
+    {
+      title: 'Get Quota Status',
+      description: 'Check current active token slots (max 5) plus hourly (max 30) and daily (max 100) minting quota usage and UTC reset timestamps.',
+      inputSchema: z.strictObject({}),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      }
+    },
+    async () => {
+      const result = await getUserQuotaStats(userId);
+      if (!result.ok) {
+        return toolError(result.error);
+      }
+      return toolJsonSuccess(result.data as unknown as Record<string, unknown>);
+    }
+  );
+
+  // 6. Query Audit Logs
+  server.registerTool(
+    'panic_query_audit_logs',
+    {
+      title: 'Query Audit Logs',
+      description: 'Query paginated ChaosLog records and aggregated KPI summary metrics. Useful after sending traffic through gateway.andrewwangdev.com (filter with source="DIRECT_DATA_PLANE") to verify injected faults, edgeColo, statusCode, and latencyMs.',
+      inputSchema: z.strictObject({
+        source: z.enum(['WEB_DASHBOARD', 'AGENT_API', 'DIRECT_DATA_PLANE']).optional().describe('Optional ingress source filter'),
+        fault: z.string().optional().describe('Optional injectedFault filter (e.g. "502", "504", "429", "444", "latency", "TOKEN_MINTED")'),
+        target: z.string().optional().describe('Optional targetUrl substring filter'),
+        page: z.number().int().min(1).default(1).describe('1-based page number'),
+        limit: z.number().int().min(1).max(50).default(20).describe('Page size (1-50, default 20)')
+      }),
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false
+      }
+    },
+    async ({ source, fault, target, page, limit }) => {
+      const data = await queryAuditLogsForUser({
+        userId,
+        source: source ?? null,
+        fault: fault ?? null,
+        target: target ?? null,
+        page,
+        limit
+      });
+
+      // Enforce context character budget by reducing returned log slice rather than corrupting JSON.
+      let logs = data.logs;
+      let payload = { ...data, logs, truncatedForContextBudget: false };
+      let serialized = JSON.stringify(payload, null, 2);
+
+      while (logs.length > 1 && serialized.length > CHARACTER_LIMIT) {
+        logs = logs.slice(0, Math.ceil(logs.length / 2));
+        payload = { ...data, logs, truncatedForContextBudget: true };
+        serialized = JSON.stringify(payload, null, 2);
+      }
+
+      return {
+        content: [{ type: 'text' as const, text: serialized }],
+        structuredContent: payload as unknown as Record<string, unknown>
+      };
+    }
+  );
+
+  // Resources
+  server.registerResource(
+    'fault_matrix_spec',
+    'panic://specs/fault-matrix',
+    {
+      title: 'Panic Design Fault Matrix & Gateway Spec',
+      description: 'Supported fault injection types, headers, edge observability metadata, and safety limits.',
+      mimeType: 'application/json'
+    },
+    async (uri) => ({
+      contents: [
+        {
+          uri: uri.href,
+          mimeType: 'application/json',
+          text: JSON.stringify(FAULT_MATRIX_SPEC, null, 2)
+        }
+      ]
+    })
+  );
+
+  server.registerResource(
+    'active_tokens_snapshot',
+    'panic://tokens/active',
+    {
+      title: 'Active Chaos Tokens Snapshot',
+      description: 'Live snapshot of active chaos tokens and remaining concurrent slots for the authenticated account.',
+      mimeType: 'application/json'
+    },
+    async (uri) => {
+      try {
+        const result = await listChaosTokensForUser(userId);
+        return {
+          contents: [
+            {
+              uri: uri.href,
+              mimeType: 'application/json',
+              text: JSON.stringify(
+                {
+                  activeTokensCount: result.activeTokensCount,
+                  remainingSlots: result.remainingSlots,
+                  activeTokens: result.tokens.filter(t => t.status === 'active')
+                },
+                null,
+                2
+              )
+            }
+          ]
+        };
+      } catch (err) {
+        throw new ProtocolError(
+          ProtocolErrorCode.InternalError,
+          err instanceof Error ? err.message : 'Failed to load active tokens'
+        );
+      }
+    }
+  );
+
+  // Prompt
+  server.registerPrompt(
+    'chaos_resilience_experiment',
+    {
+      title: 'Chaos Resilience Experiment Workflow',
+      description: 'Step-by-step workflow to run a controlled fault-injection test against an upstream host and verify client resilience.',
+      argsSchema: z.object({
+        targetHost: z.string().describe('Target upstream hostname (e.g. api.example.com)'),
+        faultScenario: z.string().describe('Desired scenario (e.g. "502 Bad Gateway", "800ms latency with 20% drop")')
+      })
+    },
+    ({ targetHost, faultScenario }) => ({
+      messages: [
+        {
+          role: 'user' as const,
+          content: {
+            type: 'text' as const,
+            text: `Run a controlled Chaos Engineering experiment against "${targetHost}" simulating "${faultScenario}":
+
+1. Call \`panic_get_quota_status\` to check remaining active slots and quota.
+2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first).
+3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\` headers.
+4. Call \`panic_query_audit_logs\` with \`source="DIRECT_DATA_PLANE"\` to confirm the gateway recorded the fault telemetry.
+5. Call \`panic_revoke_chaos_token\` with the \`tokenId\` once verification finishes so the slot is cleanly released.`
+          }
+        }
+      ]
+    })
+  );
+
+  return server;
+}

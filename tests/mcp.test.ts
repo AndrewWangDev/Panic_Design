@@ -1,0 +1,441 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { _clearRateLimitStore } from '../src/lib/rateLimit';
+
+const mockAuthenticateApiKey = vi.fn();
+const mockCheckAndUpdateQuota = vi.fn();
+const mockRefundQuota = vi.fn();
+const mockResolveHostIps = vi.fn();
+const mockTokenFindMany = vi.fn();
+const mockTokenCreate = vi.fn();
+const mockTokenFindFirst = vi.fn();
+const mockTokenUpdate = vi.fn();
+const mockTokenUpdateMany = vi.fn();
+const mockChaosLogCreate = vi.fn();
+const mockChaosLogFindMany = vi.fn();
+const mockChaosLogCount = vi.fn();
+const mockUserFindUnique = vi.fn();
+const mockUserFindFirst = vi.fn();
+const mockUserUpdate = vi.fn();
+const mockTransaction = vi.fn();
+
+vi.mock('@/lib/apiKey', () => ({
+  authenticateApiKey: (auth: string | null) => mockAuthenticateApiKey(auth)
+}));
+
+vi.mock('@/lib/quota', () => ({
+  checkAndUpdateQuota: (id: string) => mockCheckAndUpdateQuota(id),
+  refundQuota: (id: string, dt?: Date) => mockRefundQuota(id, dt)
+}));
+
+vi.mock('@/lib/security', async () => {
+  const actual = await vi.importActual<typeof import('../src/lib/security')>('../src/lib/security');
+  return {
+    ...actual,
+    resolveHostIps: (...args: unknown[]) => mockResolveHostIps(...args)
+  };
+});
+
+vi.mock('@/lib/prisma', () => ({
+  getPrisma: () => ({
+    token: {
+      findMany: mockTokenFindMany,
+      create: mockTokenCreate,
+      findFirst: mockTokenFindFirst,
+      update: mockTokenUpdate,
+      updateMany: mockTokenUpdateMany
+    },
+    chaosLog: {
+      create: mockChaosLogCreate,
+      findMany: mockChaosLogFindMany,
+      count: mockChaosLogCount
+    },
+    user: {
+      findUnique: mockUserFindUnique,
+      findFirst: mockUserFindFirst,
+      update: mockUserUpdate
+    },
+    $transaction: mockTransaction
+  })
+}));
+
+vi.mock('@opennextjs/cloudflare', () => ({
+  getCloudflareContext: () => ({
+    env: {
+      CHAOS_JWT_SECRET: 'test-mcp-chaos-jwt-secret-at-least-32-chars'
+    }
+  })
+}));
+
+async function parseMcpRpcResponse(res: Response): Promise<Record<string, any>> {
+  const ct = res.headers.get('content-type') || '';
+  const text = await res.text();
+  if (ct.includes('text/event-stream')) {
+    const dataLines = text
+      .split('\n')
+      .map(line => line.trim())
+      .filter(line => line.startsWith('data:'))
+      .map(line => line.slice(5).trim())
+      .filter(Boolean);
+    const lastPayload = dataLines[dataLines.length - 1];
+    return JSON.parse(lastPayload);
+  }
+  return JSON.parse(text);
+}
+
+function buildMcpPostRequest(body: unknown, headers: Record<string, string> = {}) {
+  return new Request('https://panic.andrewwangdev.com/api/mcp', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: 'Bearer pd_live_mcp_test_key_1234567890',
+      'cf-ray': 'ray_mcp_1-NRT',
+      ...headers
+    },
+    body: JSON.stringify(body)
+  });
+}
+
+describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    _clearRateLimitStore();
+    mockAuthenticateApiKey.mockResolvedValue({ id: 'user_mcp_1', username: 'mcp_dev', email: 'dev@example.com' });
+    mockCheckAndUpdateQuota.mockResolvedValue({ allowed: true });
+    mockRefundQuota.mockResolvedValue(undefined);
+    mockResolveHostIps.mockResolvedValue({ ips: ['93.184.216.34'], primaryIp: '93.184.216.34', error: false });
+    mockTokenFindMany.mockResolvedValue([]);
+    mockTokenCreate.mockImplementation(async ({ data }: any) => ({
+      id: 'tok_mcp_123',
+      ...data,
+      createdAt: new Date()
+    }));
+    mockTokenUpdate.mockResolvedValue({});
+    mockTokenUpdateMany.mockResolvedValue({ count: 2 });
+    mockUserFindUnique.mockResolvedValue({ jwtSalt: 1 });
+    mockUserFindFirst.mockResolvedValue({
+      id: 'user_mcp_1',
+      githubId: 12345,
+      dailyQuota: 4,
+      hourlyQuota: 2,
+      lastQuotaReset: new Date()
+    });
+    mockUserUpdate.mockResolvedValue({ id: 'user_mcp_1' });
+    mockChaosLogCreate.mockResolvedValue({ id: 'log_mcp_1' });
+    mockChaosLogFindMany.mockResolvedValue([]);
+    mockChaosLogCount.mockResolvedValue(0);
+    mockTransaction.mockImplementation((ops: any[]) => Promise.all(ops));
+  });
+
+  it('rejects GET and DELETE with 405 Method Not Allowed', async () => {
+    const { GET, DELETE } = await import('../src/app/api/mcp/route');
+    const getRes = await GET();
+    const delRes = await DELETE();
+
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get('allow')).toBe('POST');
+    expect(delRes.status).toBe(405);
+  });
+
+  it('enforces Content-Type 415, Bearer Auth 401, cross-origin browser 403, and burst rate limit 429', async () => {
+    const { POST } = await import('../src/app/api/mcp/route');
+
+    // 403 Cross-Origin Browser Request
+    const crossOriginReq = new Request('https://panic.andrewwangdev.com/api/mcp', {
+      method: 'POST',
+      headers: {
+        origin: 'https://evil.example.com',
+        host: 'panic.andrewwangdev.com',
+        'content-type': 'application/json',
+        authorization: 'Bearer pd_live_mcp_test_key_1234567890'
+      },
+      body: '{}'
+    });
+    expect((await POST(crossOriginReq)).status).toBe(403);
+
+    // 415 Non-JSON
+    const badCtReq = new Request('https://panic.andrewwangdev.com/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'text/plain',
+        authorization: 'Bearer pd_live_mcp_test_key_1234567890'
+      },
+      body: 'hello'
+    });
+    expect((await POST(badCtReq)).status).toBe(415);
+
+    // 401 Missing / Invalid API Key
+    mockAuthenticateApiKey.mockResolvedValueOnce(null);
+    const res401 = await POST(buildMcpPostRequest({ jsonrpc: '2.0', id: 1, method: 'tools/list' }));
+    expect(res401.status).toBe(401);
+    expect(res401.headers.get('www-authenticate')).toContain('Bearer');
+
+    // 429 Burst Rate Limit (>60 requests / min)
+    for (let i = 0; i < 60; i++) {
+      await POST(buildMcpPostRequest({ jsonrpc: '2.0', id: i + 10, method: 'ping' }));
+    }
+    const res429 = await POST(buildMcpPostRequest({ jsonrpc: '2.0', id: 999, method: 'ping' }));
+    expect(res429.status).toBe(429);
+  });
+
+  it('completes initialize, tools/list, resources, and prompts discovery', async () => {
+    const { POST } = await import('../src/app/api/mcp/route');
+
+    // 1. initialize
+    const initRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'vitest-mcp-client', version: '1.0.0' }
+        }
+      })
+    );
+    expect(initRes.status).toBe(200);
+    const initJson = await parseMcpRpcResponse(initRes);
+    expect(initJson.result.serverInfo.name).toBe('panic-design-mcp-server');
+
+    // 2. tools/list
+    const toolsRes = await POST(
+      buildMcpPostRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    );
+    expect(toolsRes.status).toBe(200);
+    const toolsJson = await parseMcpRpcResponse(toolsRes);
+    const toolNames = toolsJson.result.tools.map((t: any) => t.name);
+    expect(toolNames).toEqual(
+      expect.arrayContaining([
+        'panic_mint_chaos_token',
+        'panic_list_chaos_tokens',
+        'panic_revoke_chaos_token',
+        'panic_revoke_all_chaos_tokens',
+        'panic_get_quota_status',
+        'panic_query_audit_logs'
+      ])
+    );
+
+    // 3. resources/list & resources/read
+    const resRead = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'resources/read',
+        params: { uri: 'panic://specs/fault-matrix' }
+      })
+    );
+    expect(resRead.status).toBe(200);
+    const resJson = await parseMcpRpcResponse(resRead);
+    expect(resJson.result.contents[0].text).toContain('gateway.andrewwangdev.com');
+
+    // 4. prompts/get
+    const promptRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'prompts/get',
+        params: {
+          name: 'chaos_resilience_experiment',
+          arguments: { targetHost: 'api.example.com', faultScenario: '502 Bad Gateway' }
+        }
+      })
+    );
+    expect(promptRes.status).toBe(200);
+    const promptJson = await parseMcpRpcResponse(promptRes);
+    expect(promptJson.result.messages[0].content.text).toContain('panic_mint_chaos_token');
+  });
+
+  it('executes panic_mint_chaos_token and enforces jitter/cap rules with actionable recovery errors', async () => {
+    const { POST } = await import('../src/app/api/mcp/route');
+
+    // 1. Valid mint
+    const mintRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 10,
+        method: 'tools/call',
+        params: {
+          name: 'panic_mint_chaos_token',
+          arguments: {
+            targetHost: 'httpbin.org',
+            fault: '502',
+            customTtl: 0.5
+          }
+        }
+      })
+    );
+    expect(mintRes.status).toBe(200);
+    const mintJson = await parseMcpRpcResponse(mintRes);
+    expect(mintJson.result.isError).toBeFalsy();
+    expect(mintJson.result.structuredContent.tokenId).toBe('tok_mcp_123');
+    expect(mintJson.result.structuredContent.jwtToken).toBeDefined();
+    expect(mockChaosLogCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          source: 'AGENT_API',
+          injectedFault: 'TOKEN_MINTED',
+          edgeColo: 'NRT'
+        })
+      })
+    );
+
+    // 2. Reject jitter > latency for latency fault
+    const badJitterRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 11,
+        method: 'tools/call',
+        params: {
+          name: 'panic_mint_chaos_token',
+          arguments: {
+            targetHost: 'httpbin.org',
+            fault: 'latency',
+            latency: 100,
+            jitter: 500
+          }
+        }
+      })
+    );
+    const badJitterJson = await parseMcpRpcResponse(badJitterRes);
+    expect(badJitterJson.result.isError).toBe(true);
+    expect(badJitterJson.result.content[0].text).toContain('INVALID_PARAMETERS');
+
+    // 3. Concurrent cap exceeded actionable error
+    mockTokenFindMany.mockResolvedValueOnce(
+      Array.from({ length: 5 }, (_, i) => ({
+        id: `tok_full_${i}`,
+        tokenHint: `hint_${i}`,
+        createdAt: new Date(),
+        config: JSON.stringify({ ttlHours: 1 })
+      }))
+    );
+    const capRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 12,
+        method: 'tools/call',
+        params: {
+          name: 'panic_mint_chaos_token',
+          arguments: { targetHost: 'httpbin.org', fault: '504' }
+        }
+      })
+    );
+    const capJson = await parseMcpRpcResponse(capRes);
+    expect(capJson.result.isError).toBe(true);
+    expect(capJson.result.content[0].text).toContain('CONCURRENT_CAP_EXCEEDED');
+    expect(capJson.result.content[0].text).toContain('panic_revoke_chaos_token');
+  });
+
+  it('executes list, revoke, revoke-all, quota status, and query_audit_logs tools', async () => {
+    const { POST } = await import('../src/app/api/mcp/route');
+
+    // 1. panic_get_quota_status
+    const quotaRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 20,
+        method: 'tools/call',
+        params: { name: 'panic_get_quota_status', arguments: {} }
+      })
+    );
+    const quotaJson = await parseMcpRpcResponse(quotaRes);
+    expect(quotaJson.result.structuredContent.dailyUsage).toBe(4);
+    expect(quotaJson.result.structuredContent.hourlyUsage).toBe(2);
+
+    // 2. panic_revoke_chaos_token (success)
+    mockTokenFindFirst.mockResolvedValueOnce({
+      id: 'tok_mcp_123',
+      userId: 'user_mcp_1',
+      targetHost: 'httpbin.org',
+      tokenHint: 'eyJhbGci...abcd',
+      isRevoked: false
+    });
+    const revRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 21,
+        method: 'tools/call',
+        params: { name: 'panic_revoke_chaos_token', arguments: { tokenId: 'tok_mcp_123' } }
+      })
+    );
+    const revJson = await parseMcpRpcResponse(revRes);
+    expect(revJson.result.structuredContent.success).toBe(true);
+    expect(mockTokenUpdate).toHaveBeenCalledWith({
+      where: { id: 'tok_mcp_123' },
+      data: { isRevoked: true }
+    });
+
+    // 3. panic_revoke_all_chaos_tokens requires confirm=true
+    const badRevAllRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 22,
+        method: 'tools/call',
+        params: { name: 'panic_revoke_all_chaos_tokens', arguments: { confirm: false } }
+      })
+    );
+    const badRevAllJson = await parseMcpRpcResponse(badRevAllRes);
+    expect(badRevAllJson.result.isError).toBe(true);
+    expect(mockTransaction).not.toHaveBeenCalled();
+
+    const revAllRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 23,
+        method: 'tools/call',
+        params: { name: 'panic_revoke_all_chaos_tokens', arguments: { confirm: true } }
+      })
+    );
+    const revAllJson = await parseMcpRpcResponse(revAllRes);
+    expect(revAllJson.result.structuredContent.success).toBe(true);
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+    expect(mockChaosLogCreate).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          source: 'AGENT_API',
+          targetUrl: 'ALL_ACTIVE_TOKENS',
+          injectedFault: 'TOKEN_REVOKED'
+        })
+      })
+    );
+
+    // 4. panic_query_audit_logs
+    mockChaosLogFindMany
+      .mockResolvedValueOnce([
+        {
+          id: 'log_1',
+          source: 'DIRECT_DATA_PLANE',
+          targetUrl: 'https://httpbin.org/get',
+          injectedFault: '502',
+          tokenId: 'tok_mcp_123',
+          tokenHint: 'eyJhbGci...abcd',
+          edgeColo: 'NRT',
+          statusCode: 502,
+          latencyMs: 0,
+          rayId: 'ray_1-NRT',
+          executedAt: new Date('2026-12-01T12:00:00Z')
+        }
+      ])
+      .mockResolvedValueOnce([
+        { injectedFault: '502', targetUrl: 'https://httpbin.org/get', tokenId: 'tok_mcp_123', latencyMs: 0 }
+      ]);
+    mockChaosLogCount.mockResolvedValueOnce(1).mockResolvedValueOnce(1).mockResolvedValueOnce(1);
+
+    const logsRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 24,
+        method: 'tools/call',
+        params: {
+          name: 'panic_query_audit_logs',
+          arguments: { source: 'DIRECT_DATA_PLANE', page: 1, limit: 10 }
+        }
+      })
+    );
+    const logsJson = await parseMcpRpcResponse(logsRes);
+    expect(logsJson.result.structuredContent.logs.length).toBe(1);
+    expect(logsJson.result.structuredContent.logs[0].edgeColo).toBe('NRT');
+    expect(logsJson.result.structuredContent.summary.totalInjections).toBe(1);
+  });
+});

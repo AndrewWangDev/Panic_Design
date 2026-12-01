@@ -248,15 +248,31 @@ export default function Docs() {
         </table>
 
         {/* 4. AI Agent & Codex Integration */}
-        <div style={{ marginBottom: '80px' }}>
+        <div id="agent-integration" style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
             <Terminal size={28} color="#10b981" />
-            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>4. AI Agent & Codex Integration (M2M Skill)</h2>
+            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>4. AI Agent &amp; Remote MCP Integration</h2>
           </div>
 
           <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '1rem', marginBottom: '24px' }}>
-            AI Coding Agents (such as <strong>Codex</strong>, <strong>Muse</strong>, <strong>Cursor</strong>, or <strong>Claude Code</strong>) can execute chaos engineering tasks autonomously without touching the web dashboard. By providing an Account Developer API Key (<code style={codeStyle}>pd_live_...</code>), agents can programmatically mint short-lived JWT tokens and inject simulated edge failures during automated testing.
+            AI Coding Agents (such as <strong>Cursor</strong>, <strong>Claude Code</strong>, <strong>Codex</strong>, or <strong>Antigravity</strong>) can integrate either via the native <strong>Remote Streamable HTTP MCP endpoint</strong> (<code style={codeStyle}>https://panic.andrewwangdev.com/api/mcp</code>) or via M2M REST API + <code style={codeStyle}>SKILL.md</code> using your Account Developer API Key (<code style={codeStyle}>pd_live_...</code>).
           </p>
+
+          <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '12px', padding: '24px', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: '#10b981', fontWeight: 600, fontSize: '0.95rem' }}>
+              <Code2 size={18} />
+              <span>Remote MCP Server (Stateless Streamable HTTP)</span>
+            </div>
+            <p style={{ color: '#d4d4d8', lineHeight: 1.7, fontSize: '0.9rem', margin: '0 0 12px 0' }}>
+              Endpoint: <code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code> with header <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code>.
+            </p>
+            <ul style={{ color: '#a1a1aa', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
+              <li><strong>Tools</strong>: <code style={codeStyle}>panic_mint_chaos_token</code>, <code style={codeStyle}>panic_list_chaos_tokens</code>, <code style={codeStyle}>panic_revoke_chaos_token</code>, <code style={codeStyle}>panic_revoke_all_chaos_tokens</code>, <code style={codeStyle}>panic_get_quota_status</code>, <code style={codeStyle}>panic_query_audit_logs</code>.</li>
+              <li><strong>Resources</strong>: <code style={codeStyle}>panic://specs/fault-matrix</code>, <code style={codeStyle}>panic://tokens/active</code>.</li>
+              <li><strong>Prompt</strong>: <code style={codeStyle}>chaos_resilience_experiment</code>.</li>
+              <li><strong>REST Parity</strong>: <code style={codeStyle}>GET /api/user/stats</code> and <code style={codeStyle}>POST /api/user/revoke-all</code> also accept <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code>.</li>
+            </ul>
+          </div>
 
           <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '12px', padding: '24px', marginBottom: '32px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#10b981', fontWeight: 600, fontSize: '0.95rem' }}>

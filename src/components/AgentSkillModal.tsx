@@ -12,7 +12,8 @@ import {
   FileCode,
   ArrowRight,
   Sparkles,
-  Download
+  Download,
+  Plug
 } from 'lucide-react';
 import styles from './AgentSkillModal.module.css';
 
@@ -21,10 +22,10 @@ interface AgentSkillModalProps {
   onClose: () => void;
 }
 
-type TabType = 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
+type TabType = 'mcp' | 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
 
 export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProps) {
-  const [activeTab, setActiveTab] = useState<TabType>('cursor');
+  const [activeTab, setActiveTab] = useState<TabType>('mcp');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   useEffect(() => {
@@ -59,6 +60,18 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
   const antigravityWorkspaceCmd = `mkdir -p .gemini/skills/panic-design-chaos && curl -sSL https://panic.andrewwangdev.com/SKILL.md -o .gemini/skills/panic-design-chaos/SKILL.md`;
   const envCmd = `export PANIC_DESIGN_API_KEY="pd_live_..."`;
   const rawUrl = `https://panic.andrewwangdev.com/SKILL.md`;
+  const mcpEndpoint = `https://panic.andrewwangdev.com/api/mcp`;
+  const mcpJsonConfig = `{
+  "mcpServers": {
+    "panic-design": {
+      "url": "https://panic.andrewwangdev.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer \${PANIC_DESIGN_API_KEY}"
+      }
+    }
+  }
+}`;
+  const mcpClaudeCmd = `claude mcp add --transport http panic-design https://panic.andrewwangdev.com/api/mcp --header "Authorization: Bearer $PANIC_DESIGN_API_KEY"`;
 
   return (
     <div className={styles.overlay} onClick={onClose} role="dialog" aria-modal="true">
@@ -83,6 +96,13 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
         {/* Ecosystem Tabs */}
         <div className={styles.tabs}>
+          <button
+            className={`${styles.tab} ${activeTab === 'mcp' ? styles.activeTab : ''}`}
+            onClick={() => setActiveTab('mcp')}
+          >
+            <Plug size={15} />
+            <span>Remote MCP</span>
+          </button>
           <button
             className={`${styles.tab} ${activeTab === 'cursor' ? styles.activeTab : ''}`}
             onClick={() => setActiveTab('cursor')}
@@ -122,6 +142,87 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
         {/* Tab Body */}
         <div className={styles.body}>
+          {activeTab === 'mcp' && (
+            <>
+              <p className={styles.tabDesc}>
+                Connect natively via <strong>Remote Streamable HTTP MCP</strong> — zero local CLI installation required. Exposes typed tools (<code>panic_mint_chaos_token</code>, <code>panic_list_chaos_tokens</code>, <code>panic_revoke_chaos_token</code>, <code>panic_revoke_all_chaos_tokens</code>, <code>panic_get_quota_status</code>, <code>panic_query_audit_logs</code>).
+              </p>
+
+              <div className={styles.codeSection}>
+                <div className={styles.codeLabel}>
+                  <span>1. Remote MCP Endpoint URL</span>
+                </div>
+                <div className={styles.codeBox}>
+                  <div className={styles.codeText}>{mcpEndpoint}</div>
+                  <button
+                    className={`${styles.copyBtn} ${copiedKey === 'mcp-url' ? styles.copiedBtn : ''}`}
+                    onClick={() => copyToClipboard(mcpEndpoint, 'mcp-url')}
+                  >
+                    {copiedKey === 'mcp-url' ? (
+                      <>
+                        <Check size={13} /> Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className={styles.codeSection}>
+                <div className={styles.codeLabel}>
+                  <span>2. Cursor / Antigravity / MCP JSON Config (.cursor/mcp.json)</span>
+                </div>
+                <div className={styles.codeBox}>
+                  <pre className={styles.codeText} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mcpJsonConfig}</pre>
+                  <button
+                    className={`${styles.copyBtn} ${copiedKey === 'mcp-json' ? styles.copiedBtn : ''}`}
+                    onClick={() => copyToClipboard(mcpJsonConfig, 'mcp-json')}
+                  >
+                    {copiedKey === 'mcp-json' ? (
+                      <>
+                        <Check size={13} /> Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className={styles.codeSection}>
+                <div className={styles.codeLabel}>
+                  <span>3. Claude Code CLI One-Liner</span>
+                </div>
+                <div className={styles.codeBox}>
+                  <div className={styles.codeText}>{mcpClaudeCmd}</div>
+                  <button
+                    className={`${styles.copyBtn} ${copiedKey === 'mcp-claude' ? styles.copiedBtn : ''}`}
+                    onClick={() => copyToClipboard(mcpClaudeCmd, 'mcp-claude')}
+                  >
+                    {copiedKey === 'mcp-claude' ? (
+                      <>
+                        <Check size={13} /> Copied!
+                      </>
+                    ) : (
+                      <>
+                        <Copy size={13} /> Copy
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <div className={styles.tipBox}>
+                <strong>⚡ Best Practice:</strong> Pair Remote MCP (for typed token &amp; telemetry tools) with <code>SKILL.md</code> (for chaos experiment workflows), then route test traffic through <code>https://gateway.andrewwangdev.com</code> with <code>X-Chaos-Token</code>.
+              </div>
+            </>
+          )}
+
           {activeTab === 'cursor' && (
             <>
               <p className={styles.tabDesc}>
