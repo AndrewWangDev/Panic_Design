@@ -48,7 +48,14 @@ export async function POST(req: Request) {
     }
 
     const result = await revokeAllChaosTokensForUser(userId, source, extractEdgeMetadata(req.headers));
-    return NextResponse.json(result);
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error, message: result.message },
+        { status: result.status, headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+      );
+    }
+
+    return NextResponse.json(result.data);
   } catch (error) {
     console.error('Revoke All Tokens Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

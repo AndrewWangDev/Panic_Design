@@ -855,6 +855,17 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
               const row = stmt.get(...(values as Array<string | number | null>)) as T | undefined;
               return row ?? null;
             }
+            if (query.trim().startsWith('SELECT COUNT')) {
+              const [countUserId] = values as [string];
+              const nowMs = Date.now();
+              const cnt = fallbackRows.filter(r => {
+                if (r.userId !== countUserId || r.isRevoked !== 0) return false;
+                let ttl = 0.25;
+                try { ttl = JSON.parse(r.config).ttlHours || 0.25; } catch { ttl = 0.25; }
+                return new Date(r.createdAt).getTime() + ttl * 3600 * 1000 > nowMs;
+              }).length;
+              return { cnt } as unknown as T;
+            }
             // Serialized D1 fallback for Node < 22 CI runners
             const [id, uId, host, cfg, hint, salt, countUserId, cap] = values as [string, string, string, string, string, number, string, number];
             const nowMs = Date.now();
@@ -918,6 +929,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       const rejected = results.filter(r => !r.created);
       expect(succeeded.length).toBe(1);
       expect(rejected.length).toBe(2);
+      expect(succeeded[0].created ? succeeded[0].activeCount : undefined).toBe(5);
 
       // Total active (unrevoked, unexpired) tokens must strictly equal 5 (4 seed + 1 minted)
       if (db) {

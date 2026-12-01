@@ -203,8 +203,11 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     },
     async () => {
       const result = await revokeAllChaosTokensForUser(userId, 'AGENT_API', edgeMeta);
+      if (!result.ok) {
+        return toolError(`${result.error}: ${result.message}`);
+      }
       return toolJsonSuccess({
-        ...result,
+        ...result.data,
         message: 'All active chaos tokens have been revoked and account jwtSalt rotated.'
       });
     }
@@ -254,7 +257,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
       }
     },
     async ({ source, fault, target, page, limit }) => {
-      const data = await queryAuditLogsForUser({
+      const result = await queryAuditLogsForUser({
         userId,
         source: source ?? null,
         fault: fault ?? null,
@@ -263,6 +266,11 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
         limit
       });
 
+      if (!result.ok) {
+        return toolError(`${result.error}: ${result.message}`);
+      }
+
+      const data = result.data;
       // Enforce context character budget by reducing returned log slice rather than corrupting JSON.
       let logs = data.logs;
       let payload = { ...data, logs, truncatedForContextBudget: false };

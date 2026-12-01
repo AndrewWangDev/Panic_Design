@@ -1,7 +1,12 @@
 import NextAuth from "next-auth"
 import GitHub from "next-auth/providers/github"
+import { cookies } from "next/headers"
 import { getPrisma } from "@/lib/prisma"
 import { getCloudflareContext } from "@opennextjs/cloudflare"
+import {
+  TURNSTILE_PROOF_COOKIE_NAME,
+  verifyTurnstileProofToken,
+} from "@/lib/turnstileProof"
 
 let cachedAuth: ReturnType<typeof NextAuth> | null = null;
 
@@ -35,6 +40,29 @@ function getAuthInstance() {
     async signIn({ user, account, profile }) {
       if (account?.provider === "github") {
         if (!profile?.id) return false;
+
+        // Enforce server-verified Turnstile HMAC proof cookie in production when Turnstile is active (PD-SEC-03)
+        const turnstileSecret = processEnv.TURNSTILE_SECRET_KEY || env.TURNSTILE_SECRET_KEY;
+        const proofSecret = processEnv.AUTH_SECRET || env.AUTH_SECRET;
+        if (process.env.NODE_ENV === "production" && turnstileSecret && proofSecret) {
+          let proofCookie: string | undefined;
+          try {
+            const cookieStore = await cookies();
+            proofCookie = cookieStore.get(TURNSTILE_PROOF_COOKIE_NAME)?.value;
+          } catch {
+            proofCookie = undefined;
+          }
+          const hasValidProof = await verifyTurnstileProofToken(proofCookie, proofSecret);
+          if (!hasValidProof) {
+            return "/?error=TurnstileRequired";
+          }
+          try {
+            const cookieStore = await cookies();
+            cookieStore.delete(TURNSTILE_PROOF_COOKIE_NAME);
+          } catch {
+            // Ignore read-only cookie store outside mutable response contexts
+          }
+        }
         
         const githubId = Number(profile.id);
         const login = profile.login as string;

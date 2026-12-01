@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { _clearRateLimitStore } from '../src/lib/rateLimit';
 
 const mockAuthenticateApiKey = vi.fn();
 const mockCheckAndUpdateQuota = vi.fn();
@@ -59,6 +60,7 @@ vi.mock('@opennextjs/cloudflare', () => ({
 describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearRateLimitStore();
     mockAuthenticateApiKey.mockResolvedValue({ id: 'user_agent_1', username: 'agent_user' });
     mockCheckAndUpdateQuota.mockResolvedValue({ allowed: true, remaining: 10 });
     mockTokenFindMany.mockResolvedValue([]);

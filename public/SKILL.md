@@ -119,7 +119,7 @@ When testing completes or when you need to free up an active slot:
 ### F. Native Remote MCP Endpoint (Streamable HTTP)
 If your agent client supports MCP natively without shell access, connect directly to:
 - **URL**: `https://panic.andrewwangdev.com/api/mcp`
-- **Header**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
+- **Headers**: `Authorization: Bearer $PANIC_DESIGN_API_KEY` and `Accept: application/json, text/event-stream` (non-browser CLI/IDE MCP clients only; browser CORS headers are not exposed)
 - **Tools**: `panic_mint_chaos_token`, `panic_list_chaos_tokens`, `panic_revoke_chaos_token`, `panic_revoke_all_chaos_tokens`, `panic_get_quota_status`, `panic_query_audit_logs`.
 
 ---

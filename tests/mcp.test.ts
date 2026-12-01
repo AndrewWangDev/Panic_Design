@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { _clearRateLimitStore } from '../src/lib/rateLimit';
 
+const mockAuth = vi.fn().mockResolvedValue(null);
 const mockAuthenticateApiKey = vi.fn();
 const mockCheckAndUpdateQuota = vi.fn();
 const mockRefundQuota = vi.fn();
@@ -17,6 +18,10 @@ const mockUserFindUnique = vi.fn();
 const mockUserFindFirst = vi.fn();
 const mockUserUpdate = vi.fn();
 const mockTransaction = vi.fn();
+
+vi.mock('@/auth', () => ({
+  auth: () => mockAuth()
+}));
 
 vi.mock('@/lib/apiKey', () => ({
   authenticateApiKey: (auth: string | null) => mockAuthenticateApiKey(auth)
@@ -437,5 +442,214 @@ describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
     expect(logsJson.result.structuredContent.logs.length).toBe(1);
     expect(logsJson.result.structuredContent.logs[0].edgeColo).toBe('NRT');
     expect(logsJson.result.structuredContent.summary.totalInjections).toBe(1);
+  });
+
+  it('shares mint, audit-logs, and revoke-all rate limits across MCP and REST routes (PD-MCP-01)', async () => {
+    const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+    const { POST: restMintPost } = await import('../src/app/api/v1/chaos/tokens/route');
+    const { GET: restAuditGet } = await import('../src/app/api/audit/logs/route');
+    const { POST: restRevokeAllPost } = await import('../src/app/api/user/revoke-all/route');
+
+    // 1. Burn 15 mint calls via MCP (even failing pre-cap calls should consume rate limit before DoH/D1)
+    mockTokenFindMany.mockResolvedValue(
+      Array.from({ length: 5 }, (_, i) => ({
+        id: `tok_cap_${i}`,
+        targetHost: 'httpbin.org',
+        isRevoked: false,
+        tokenHint: `hint_${i}`,
+        createdAt: new Date(),
+        config: JSON.stringify({ ttlHours: 1 })
+      }))
+    );
+
+    for (let i = 0; i < 15; i++) {
+      const res = await mcpPost(
+        buildMcpPostRequest({
+          jsonrpc: '2.0',
+          id: 100 + i,
+          method: 'tools/call',
+          params: {
+            name: 'panic_mint_chaos_token',
+            arguments: { targetHost: 'httpbin.org', fault: '502' }
+          }
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+    expect(mockResolveHostIps).toHaveBeenCalledTimes(15);
+
+    // 16th call via MCP is rate-limited BEFORE DoH lookup
+    const mcpRateLimited = await mcpPost(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 116,
+        method: 'tools/call',
+        params: {
+          name: 'panic_mint_chaos_token',
+          arguments: { targetHost: 'httpbin.org', fault: '502' }
+        }
+      })
+    );
+    const mcpRateJson = await parseMcpRpcResponse(mcpRateLimited);
+    expect(mcpRateJson.result.isError).toBe(true);
+    expect(mcpRateJson.result.content[0].text).toContain('RATE_LIMIT_EXCEEDED');
+    expect(mockResolveHostIps).toHaveBeenCalledTimes(15);
+
+    // 17th attempt via REST v1/chaos/tokens shares the same mint:userId bucket -> HTTP 429
+    const restMintLimited = await restMintPost(
+      new Request('https://panic.andrewwangdev.com/api/v1/chaos/tokens', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer pd_live_mcp_test_key_1234567890'
+        },
+        body: JSON.stringify({ targetHost: 'httpbin.org', fault: '502' })
+      })
+    );
+    expect(restMintLimited.status).toBe(429);
+    expect(Number(restMintLimited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+
+    // 2. Burn 30 audit-log queries via MCP, verify 31st REST GET /api/audit/logs returns HTTP 429
+    for (let i = 0; i < 30; i++) {
+      const res = await mcpPost(
+        buildMcpPostRequest({
+          jsonrpc: '2.0',
+          id: 200 + i,
+          method: 'tools/call',
+          params: { name: 'panic_query_audit_logs', arguments: { page: 1, limit: 10 } }
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const restAuditLimited = await restAuditGet(
+      new Request('https://panic.andrewwangdev.com/api/audit/logs?limit=10', {
+        headers: { authorization: 'Bearer pd_live_mcp_test_key_1234567890' }
+      })
+    );
+    expect(restAuditLimited.status).toBe(429);
+    expect(Number(restAuditLimited.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+
+    // 3. Burn 10 revoke-all calls via REST, verify 11th MCP panic_revoke_all_chaos_tokens is blocked
+    for (let i = 0; i < 10; i++) {
+      const res = await restRevokeAllPost(
+        new Request('https://panic.andrewwangdev.com/api/user/revoke-all', {
+          method: 'POST',
+          headers: { authorization: 'Bearer pd_live_mcp_test_key_1234567890' }
+        })
+      );
+      expect(res.status).toBe(200);
+    }
+
+    const mcpRevokeLimited = await mcpPost(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 300,
+        method: 'tools/call',
+        params: { name: 'panic_revoke_all_chaos_tokens', arguments: { confirm: true } }
+      })
+    );
+    const mcpRevokeJson = await parseMcpRpcResponse(mcpRevokeLimited);
+    expect(mcpRevokeJson.result.isError).toBe(true);
+    expect(mcpRevokeJson.result.content[0].text).toContain('RATE_LIMIT_EXCEEDED');
+  });
+
+  it('preserves older active tokens when >50 newer revoked tokens exist and reports real-time post-mint counts (PD-MCP-02, PD-MCP-03)', async () => {
+    const { POST: mcpPost } = await import('../src/app/api/mcp/route');
+    const now = Date.now();
+
+    const olderActive = [
+      {
+        id: 'tok_old_active_1',
+        targetHost: 'alpha.example.com',
+        tokenHint: 'hint_old_1',
+        isRevoked: false,
+        config: JSON.stringify({ fault: '502', ttlHours: 24 }),
+        createdAt: new Date(now - 3600_000)
+      },
+      {
+        id: 'tok_old_active_2',
+        targetHost: 'beta.example.com',
+        tokenHint: 'hint_old_2',
+        isRevoked: false,
+        config: JSON.stringify({ fault: '504', ttlHours: 24 }),
+        createdAt: new Date(now - 3500_000)
+      }
+    ];
+
+    const newerRevoked = Array.from({ length: 55 }, (_, i) => ({
+      id: `tok_rev_${i}`,
+      targetHost: 'revoked.example.com',
+      tokenHint: `hint_rev_${i}`,
+      isRevoked: true,
+      config: JSON.stringify({ fault: '500', ttlHours: 1 }),
+      createdAt: new Date(now - i * 1000)
+    }));
+
+    // countActiveTokens calls findMany(isRevoked=false), then listChaosTokensForUser calls findMany(take: 50)
+    mockTokenFindMany
+      .mockResolvedValueOnce(olderActive)
+      .mockResolvedValueOnce(newerRevoked.slice(0, 50));
+
+    const listRes = await mcpPost(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 400,
+        method: 'tools/call',
+        params: { name: 'panic_list_chaos_tokens', arguments: {} }
+      })
+    );
+    const listJson = await parseMcpRpcResponse(listRes);
+    const listedIds = listJson.result.structuredContent.tokens.map((t: any) => t.id);
+    expect(listedIds).toContain('tok_old_active_1');
+    expect(listedIds).toContain('tok_old_active_2');
+    expect(listJson.result.structuredContent.activeTokensCount).toBe(2);
+
+    // panic://tokens/active resource also preserves both older active tokens
+    mockTokenFindMany
+      .mockResolvedValueOnce(olderActive)
+      .mockResolvedValueOnce(newerRevoked.slice(0, 50));
+    const snapRes = await mcpPost(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 401,
+        method: 'resources/read',
+        params: { uri: 'panic://tokens/active' }
+      })
+    );
+    const snapJson = await parseMcpRpcResponse(snapRes);
+    const snapData = JSON.parse(snapJson.result.contents[0].text);
+    expect(snapData.activeTokensCount).toBe(2);
+    expect(snapData.activeTokens.map((t: any) => t.id)).toEqual(['tok_old_active_2', 'tok_old_active_1']);
+
+    // PD-MCP-03: minting when 2 active tokens exist returns activeTokensCount=3 and remainingSlots=2
+    mockTokenFindMany
+      .mockResolvedValueOnce(olderActive) // pre-check (2)
+      .mockResolvedValueOnce([
+        ...olderActive,
+        {
+          id: 'tok_mcp_123',
+          targetHost: 'httpbin.org',
+          isRevoked: false,
+          tokenHint: 'eyJhbGci...abcd',
+          createdAt: new Date(),
+          config: JSON.stringify({ ttlHours: 1 })
+        }
+      ]); // post-check (3)
+
+    const mintRes = await mcpPost(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 402,
+        method: 'tools/call',
+        params: {
+          name: 'panic_mint_chaos_token',
+          arguments: { targetHost: 'httpbin.org', fault: '502' }
+        }
+      })
+    );
+    const mintJson = await parseMcpRpcResponse(mintRes);
+    expect(mintJson.result.structuredContent.activeTokensCount).toBe(3);
+    expect(mintJson.result.structuredContent.remainingSlots).toBe(2);
   });
 });

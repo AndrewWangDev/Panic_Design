@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { _clearRateLimitStore } from '../src/lib/rateLimit';
 
 const mockAuth = vi.fn();
 const mockAuthenticateApiKey = vi.fn();
@@ -41,6 +42,7 @@ vi.mock('@/lib/prisma', () => ({
 describe('User Lifecycle APIs: revoke-all and delete', () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    _clearRateLimitStore();
     mockAuth.mockResolvedValue(null);
     mockAuthenticateApiKey.mockResolvedValue(null);
     mockTransaction.mockImplementation((promises: any[]) => Promise.all(promises));
@@ -86,6 +88,22 @@ describe('User Lifecycle APIs: revoke-all and delete', () => {
           source: 'WEB_DASHBOARD'
         })
       }));
+    });
+
+    it('enforces 10 req/min per-user rate limit with Retry-After on revoke-all (PD-MCP-01)', async () => {
+      const { POST } = await import('../src/app/api/user/revoke-all/route');
+      for (let i = 0; i < 10; i++) {
+        mockAuth.mockResolvedValueOnce({ user: { id: 'user_rl_revoke' } });
+        mockUserFindFirst.mockResolvedValueOnce({ id: 'user_rl_revoke', githubId: 'gh_rl' });
+        const res = await POST(new Request('https://panic.andrewwangdev.com/api/user/revoke-all', { method: 'POST' }));
+        expect(res.status).toBe(200);
+      }
+
+      mockAuth.mockResolvedValueOnce({ user: { id: 'user_rl_revoke' } });
+      mockUserFindFirst.mockResolvedValueOnce({ id: 'user_rl_revoke', githubId: 'gh_rl' });
+      const blocked = await POST(new Request('https://panic.andrewwangdev.com/api/user/revoke-all', { method: 'POST' }));
+      expect(blocked.status).toBe(429);
+      expect(Number(blocked.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
     });
   });
 

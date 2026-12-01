@@ -1,5 +1,6 @@
 import { getPrisma } from '@/lib/prisma';
 import { checkAndUpdateQuota, refundQuota } from '@/lib/quota';
+import { checkRateLimit } from '@/lib/rateLimit';
 import {
   isPrivateIp,
   isValidTargetHost,
@@ -74,12 +75,14 @@ export type MintChaosTokenResult =
       status: number;
       error: string;
       message: string;
+      retryAfterSeconds?: number;
       activeTokens?: ActiveTokenSummary[];
     };
 
 /**
- * Validates parameters, checks SSRF & quota, atomically mints an ephemeral chaos JWT token,
- * and records an AGENT_API minting audit log. Shared by REST M2M endpoints and MCP tools.
+ * Validates parameters, enforces shared user rate limiting (15/min), checks SSRF & quota,
+ * atomically mints an ephemeral chaos JWT token, and records an AGENT_API minting audit log.
+ * Shared by REST M2M endpoints and MCP tools.
  */
 export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise<MintChaosTokenResult> {
   const {
@@ -95,6 +98,19 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     customTtl,
     edgeMeta
   } = input;
+
+  // Shared user-level rate limit across REST and MCP BEFORE DoH/D1 lookups (PD-MCP-01)
+  const rate = checkRateLimit(`mint:${userId}`, 15, 60000);
+  if (!rate.allowed) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(rate.resetMs / 1000));
+    return {
+      ok: false,
+      status: 429,
+      error: 'RATE_LIMIT_EXCEEDED',
+      message: `Too many token mint requests. Try again in ${retryAfterSeconds} seconds.`,
+      retryAfterSeconds
+    };
+  }
 
   const cleanHost = typeof targetHost === 'string' ? targetHost.trim().toLowerCase() : '';
   if (!cleanHost || !fault) {
@@ -277,7 +293,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
       };
     }
 
-    const { jwt: jwtToken, tokenHint, token } = mintResult;
+    const { jwt: jwtToken, tokenHint, token, activeCount: postActiveCount } = mintResult;
 
     await prisma.chaosLog.create({
       data: {
@@ -304,9 +320,9 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
         gatewayUrl: GATEWAY_BASE_URL,
         expiresAt: new Date(Date.now() + ttlHours * 3600 * 1000).toISOString(),
         usageExample: `curl -H "X-Chaos-Token: ${jwtToken}" ${GATEWAY_BASE_URL}/your-endpoint`,
-        activeTokensCount: activeCount + 1,
-        remainingSlots: Math.max(0, 4 - activeCount),
-        remainingActiveSlots: Math.max(0, 4 - activeCount)
+        activeTokensCount: postActiveCount,
+        remainingSlots: Math.max(0, 5 - postActiveCount),
+        remainingActiveSlots: Math.max(0, 5 - postActiveCount)
       }
     };
   } catch (error) {
@@ -337,21 +353,30 @@ export interface ListChaosTokensResult {
 }
 
 /**
- * Lists recent tokens and computes accurate unexpired active slot counts for a user.
+ * Lists recent tokens and ensures ALL currently active (unrevoked & unexpired) tokens
+ * within the 7-day window are always included without 50-row truncation blindness (PD-MCP-02).
  */
 export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
   const prisma = getPrisma();
   const now = Date.now();
 
-  const { activeCount: trueActiveCount } = await countActiveTokens(prisma, userId, now);
+  const [{ activeCount: trueActiveCount, activeRecords }, dbTokens] = await Promise.all([
+    countActiveTokens(prisma, userId, now),
+    prisma.token.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50
+    })
+  ]);
 
-  const dbTokens = await prisma.token.findMany({
-    where: { userId },
-    orderBy: { createdAt: 'desc' },
-    take: 50
-  });
-
-  const tokens: ChaosTokenListItem[] = dbTokens.map(t => {
+  const mapTokenItem = (t: {
+    id: string;
+    targetHost: string;
+    tokenHint: string;
+    isRevoked: boolean;
+    createdAt: Date | string;
+    config: string;
+  }): ChaosTokenListItem => {
     const ttlHours = resolveTokenTtlHours(t.config);
     const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
     const isExpired = expiresAt <= now;
@@ -365,7 +390,29 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
       status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
       createdAt: new Date(t.createdAt).toISOString()
     };
-  });
+  };
+
+  // Deduplicate active tokens + recent history, guaranteeing all active tokens appear first or are never truncated out
+  const mergedById = new Map<string, ChaosTokenListItem>();
+  for (const activeRec of activeRecords) {
+    mergedById.set(activeRec.id, mapTokenItem(activeRec));
+  }
+  for (const hist of dbTokens) {
+    if (!mergedById.has(hist.id)) {
+      mergedById.set(hist.id, mapTokenItem(hist));
+    }
+  }
+
+  const allItems = Array.from(mergedById.values());
+  const activeItems = allItems
+    .filter(item => item.status === 'active')
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  const historicalItems = allItems
+    .filter(item => item.status !== 'active')
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const nonActiveSlots = Math.max(0, 50 - activeItems.length);
+  const tokens = [...activeItems, ...historicalItems.slice(0, nonActiveSlots)];
 
   return {
     success: true,
@@ -439,14 +486,31 @@ export async function revokeChaosTokenForUser(
   };
 }
 
+export type RevokeAllChaosTokensResult =
+  | { ok: true; data: { success: true } }
+  | { ok: false; status: 429; error: 'RATE_LIMIT_EXCEEDED'; message: string; retryAfterSeconds: number };
+
 /**
  * Atomically increments User.jwtSalt and marks all unrevoked tokens as revoked in one D1 transaction.
+ * Enforces a shared 10 req/min rate limit per user across REST and MCP (PD-MCP-01).
  */
 export async function revokeAllChaosTokensForUser(
   userId: string,
   source: 'WEB_DASHBOARD' | 'AGENT_API',
   edgeMeta?: EdgeRequestMetadata
-): Promise<{ success: true }> {
+): Promise<RevokeAllChaosTokensResult> {
+  const rate = checkRateLimit(`revoke-all:${userId}`, 10, 60000);
+  if (!rate.allowed) {
+    const retryAfterSeconds = Math.max(1, Math.ceil(rate.resetMs / 1000));
+    return {
+      ok: false,
+      status: 429,
+      error: 'RATE_LIMIT_EXCEEDED',
+      message: `Too many global revocation requests. Try again in ${retryAfterSeconds} seconds.`,
+      retryAfterSeconds
+    };
+  }
+
   const prisma = getPrisma();
 
   await prisma.$transaction([
@@ -477,5 +541,5 @@ export async function revokeAllChaosTokensForUser(
     }
   }).catch(err => console.error('Failed to log global revocation audit:', err));
 
-  return { success: true };
+  return { ok: true, data: { success: true } };
 }

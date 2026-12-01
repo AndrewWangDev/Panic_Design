@@ -30,19 +30,6 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    // Enforces rate limiting (max 30 req/min per user) to safeguard D1 read capacity.
-    const { checkRateLimit } = await import('@/lib/rateLimit');
-    const rateCheck = checkRateLimit(`audit-logs:${userId}`, 30, 60000);
-    if (!rateCheck.allowed) {
-      return NextResponse.json({
-        error: 'RATE_LIMIT_EXCEEDED',
-        message: 'Too many audit log requests. Please limit polling interval.'
-      }, {
-        status: 429,
-        headers: { 'Retry-After': '2' }
-      });
-    }
-
     const { searchParams } = new URL(req.url);
     const rawPage = parseInt(searchParams.get('page') || '', 10);
     const rawLimit = parseInt(searchParams.get('limit') || '', 10);
@@ -56,7 +43,14 @@ export async function GET(req: Request) {
       target: searchParams.get('target')
     });
 
-    return NextResponse.json(result);
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error, message: result.message },
+        { status: result.status, headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+      );
+    }
+
+    return NextResponse.json(result.data);
   } catch (error) {
     console.error('Fetch Audit Logs Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

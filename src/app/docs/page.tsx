@@ -69,6 +69,7 @@ export default function Docs() {
             <ul style={{ color: 'var(--text-secondary)', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.95rem', margin: 0 }}>
               <li><strong>Control Plane (Token Minting & M2M API)</strong>: Authenticate with your persistent Developer API Key (<code style={codeStyle}>pd_live_...</code>) via <code style={codeStyle}>Authorization: Bearer pd_live_...</code>.</li>
               <li><strong>Data Plane (Edge Gateway Ingress)</strong>: Pass the ephemeral chaos JWT via <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> (recommended) or <code style={codeStyle}>Authorization: Bearer &lt;jwt&gt;</code>. The gateway validates the token against <code style={codeStyle}>CHAOS_JWT_SECRET</code> and automatically scrubs <code style={codeStyle}>X-Chaos-Token</code> before forwarding to your upstream.</li>
+              <li><strong>Gateway CORS Policy (Non-Credentialed)</strong>: The Data Plane reflects arbitrary request <code style={codeStyle}>Origin</code> headers with <code style={codeStyle}>Access-Control-Allow-Origin</code> strictly without <code style={codeStyle}>Access-Control-Allow-Credentials</code>, relying on stateless bearer chaos JWTs rather than browser cookies.</li>
             </ul>
           </div>
 
@@ -264,7 +265,7 @@ export default function Docs() {
               <span>Remote MCP Server (Stateless Streamable HTTP)</span>
             </div>
             <p style={{ color: '#d4d4d8', lineHeight: 1.7, fontSize: '0.9rem', margin: '0 0 12px 0' }}>
-              Endpoint: <code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code> with header <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code>.
+              Endpoint: <code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code> with headers <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code> and <code style={codeStyle}>Accept: application/json, text/event-stream</code> (designed for non-browser M2M CLI/IDE MCP clients; no browser CORS headers).
             </p>
             <ul style={{ color: '#a1a1aa', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               <li><strong>Tools</strong>: <code style={codeStyle}>panic_mint_chaos_token</code>, <code style={codeStyle}>panic_list_chaos_tokens</code>, <code style={codeStyle}>panic_revoke_chaos_token</code>, <code style={codeStyle}>panic_revoke_all_chaos_tokens</code>, <code style={codeStyle}>panic_get_quota_status</code>, <code style={codeStyle}>panic_query_audit_logs</code>.</li>
@@ -341,7 +342,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
               <tr style={{ borderBottom: '1px solid #222' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>limit</code></td>
                 <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
-                <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>50</td>
+                <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>25</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Max records to return (1-100).</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #222' }}>

@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { authenticateApiKey } from '@/lib/apiKey';
-import { checkRateLimit } from '@/lib/rateLimit';
 import {
   extractEdgeMetadata,
   listChaosTokensForUser,
@@ -33,15 +32,6 @@ export async function POST(req: Request) {
         error: 'UNAUTHORIZED',
         message: 'Valid API key required in Authorization: Bearer pd_live_...'
       }, { status: 401 });
-    }
-
-    // Rate Limiting (Token Bucket per User: 15 req/min)
-    const rate = checkRateLimit(`agent:${user.id}`, 15, 60000);
-    if (!rate.allowed) {
-      return NextResponse.json({
-        error: 'RATE_LIMIT_EXCEEDED',
-        message: `Too many token requests. Try again in ${Math.ceil(rate.resetMs / 1000)} seconds.`
-      }, { status: 429 });
     }
 
     const contentType = req.headers.get('content-type') || '';
@@ -77,7 +67,10 @@ export async function POST(req: Request) {
           message: result.message,
           ...(result.activeTokens ? { activeTokens: result.activeTokens } : {})
         },
-        { status: result.status }
+        {
+          status: result.status,
+          ...(result.retryAfterSeconds ? { headers: { 'Retry-After': String(result.retryAfterSeconds) } } : {})
+        }
       );
     }
 

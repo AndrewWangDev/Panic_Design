@@ -1,4 +1,6 @@
 import { getPrisma } from '@/lib/prisma';
+import { checkRateLimit } from '@/lib/rateLimit';
+import { parseTargetHost } from '@/lib/security';
 
 export interface QueryAuditLogsInput {
   userId: string;
@@ -31,7 +33,7 @@ export interface AuditLogItem {
   executedAt: string;
 }
 
-export interface QueryAuditLogsResult {
+export interface AuditLogsPayload {
   success: true;
   logs: AuditLogItem[];
   pagination: {
@@ -50,12 +52,48 @@ export interface QueryAuditLogsResult {
   };
 }
 
+export type QueryAuditLogsResult =
+  | { ok: true; data: AuditLogsPayload }
+  | { ok: false; status: 429; error: 'RATE_LIMIT_EXCEEDED'; message: string; retryAfterSeconds: number };
+
+/**
+ * Normalizes targetUrl values across Web (`https://host:port`), Gateway (`https://host:port/path`),
+ * and Agent/MCP (`host:port`) into a consistent hostname for topTargets aggregation (PD-INFO-02).
+ */
+export function extractTargetHostname(rawTarget: string | null | undefined): string {
+  const value = (rawTarget || '').trim();
+  if (!value) return 'unknown';
+
+  if (value.startsWith('http://') || value.startsWith('https://')) {
+    try {
+      return new URL(value).hostname;
+    } catch {
+      return value;
+    }
+  }
+
+  const parsed = parseTargetHost(value);
+  return parsed?.hostname || value;
+}
+
 /**
  * Queries paginated chaos audit logs and aggregated KPI summary metrics for a user.
- * Shared by GET /api/audit/logs and the MCP `panic_query_audit_logs` tool.
+ * Enforces a shared 30 req/min rate limit across GET /api/audit/logs and MCP `panic_query_audit_logs`.
  */
 export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise<QueryAuditLogsResult> {
   const { userId, source, fault, target } = input;
+
+  const rateCheck = checkRateLimit(`audit-logs:${userId}`, 30, 60000);
+  if (!rateCheck.allowed) {
+    return {
+      ok: false,
+      status: 429,
+      error: 'RATE_LIMIT_EXCEEDED',
+      message: 'Too many audit log requests. Please limit polling interval.',
+      retryAfterSeconds: Math.max(2, Math.ceil(rateCheck.resetMs / 1000))
+    };
+  }
+
   const page = typeof input.page === 'number' && Number.isFinite(input.page) && input.page >= 1 ? Math.floor(input.page) : 1;
   const limit = typeof input.limit === 'number' && Number.isFinite(input.limit)
     ? Math.min(Math.max(Math.floor(input.limit), 1), 100)
@@ -157,12 +195,7 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
       }
     }
 
-    let host = item.targetUrl || 'unknown';
-    try {
-      if (host.startsWith('http://') || host.startsWith('https://')) {
-        host = new URL(host).hostname;
-      }
-    } catch {}
+    const host = extractTargetHostname(item.targetUrl);
     targetCounts[host] = (targetCounts[host] || 0) + 1;
   }
 
@@ -172,78 +205,81 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
     .map(([targetHost, count]) => ({ target: targetHost, count }));
 
   return {
-    success: true,
-    logs: logs.map(l => {
-      let derivedColo = l.edgeColo;
-      if (!derivedColo || derivedColo === 'UNKNOWN' || derivedColo === 'ANYCAST' || derivedColo === 'GLOBAL-EDGE') {
-        if (l.rayId && l.rayId.includes('-')) {
-          derivedColo = l.rayId.split('-')[1]?.toUpperCase() || null;
-        }
-      }
-      if (!derivedColo || derivedColo === 'UNKNOWN' || derivedColo === 'ANYCAST') {
-        derivedColo = 'EDGE';
-      }
-
-      const cleanTarget = l.targetUrl || '';
-      const cleanTokenHint = l.tokenHint || '';
-
-      let conf = (l.tokenId && tokenConfigMap[l.tokenId]) || null;
-      const logWithToken = l as unknown as { token?: { config?: string } };
-      if (!conf && logWithToken.token?.config) {
-        try {
-          conf = JSON.parse(logWithToken.token.config);
-        } catch {}
-      }
-
-      const isMetaFault = ['PASSTHROUGH', 'FAIL_OPEN', 'TOKEN_MINTED', 'TOKEN_REVOKED'].includes(l.injectedFault);
-      const effectiveFault = isMetaFault ? l.injectedFault : (String(conf?.fault || '') || l.injectedFault);
-
-      const faultPolicy = conf
-        ? {
-            fault: effectiveFault,
-            latency: typeof conf.latency === 'number' ? conf.latency : (l.latencyMs ?? 0),
-            jitter: typeof conf.jitter === 'number' ? conf.jitter : 0,
-            packetLoss: typeof conf.packetLoss === 'number' ? conf.packetLoss : 0,
-            distribution: typeof conf.distribution === 'string' ? conf.distribution : 'Normal',
-            mutilationStrategy: typeof conf.mutilationStrategy === 'string' ? conf.mutilationStrategy : 'None'
+    ok: true,
+    data: {
+      success: true,
+      logs: logs.map(l => {
+        let derivedColo = l.edgeColo;
+        if (!derivedColo || derivedColo === 'UNKNOWN' || derivedColo === 'ANYCAST' || derivedColo === 'GLOBAL-EDGE') {
+          if (l.rayId && l.rayId.includes('-')) {
+            derivedColo = l.rayId.split('-')[1]?.toUpperCase() || null;
           }
-        : {
-            fault: effectiveFault,
-            latency: l.latencyMs ?? 0,
-            jitter: 0,
-            packetLoss: 0,
-            distribution: 'Normal',
-            mutilationStrategy: 'None'
-          };
+        }
+        if (!derivedColo || derivedColo === 'UNKNOWN' || derivedColo === 'ANYCAST') {
+          derivedColo = 'EDGE';
+        }
 
-      return {
-        id: l.id,
-        source: l.source,
-        targetUrl: cleanTarget,
-        injectedFault: l.injectedFault,
-        faultPolicy,
-        tokenId: l.tokenId,
-        tokenHint: cleanTokenHint,
-        edgeColo: derivedColo,
-        statusCode: l.statusCode,
-        latencyMs: l.latencyMs,
-        rayId: l.rayId,
-        executedAt: l.executedAt.toISOString()
-      };
-    }),
-    pagination: {
-      page,
-      limit,
-      total: filteredCount,
-      totalPages: Math.ceil(filteredCount / limit)
-    },
-    summary: {
-      totalInjections: totalCount,
-      todayInjections: todayCount,
-      topTargets: sortedTargets,
-      faultCounts,
-      sampledRecords: allUserLogs.length,
-      isSampled: totalCount > 500
+        const cleanTarget = l.targetUrl || '';
+        const cleanTokenHint = l.tokenHint || '';
+
+        let conf = (l.tokenId && tokenConfigMap[l.tokenId]) || null;
+        const logWithToken = l as unknown as { token?: { config?: string } };
+        if (!conf && logWithToken.token?.config) {
+          try {
+            conf = JSON.parse(logWithToken.token.config);
+          } catch {}
+        }
+
+        const isMetaFault = ['PASSTHROUGH', 'FAIL_OPEN', 'TOKEN_MINTED', 'TOKEN_REVOKED'].includes(l.injectedFault);
+        const effectiveFault = isMetaFault ? l.injectedFault : (String(conf?.fault || '') || l.injectedFault);
+
+        const faultPolicy = conf
+          ? {
+              fault: effectiveFault,
+              latency: typeof conf.latency === 'number' ? conf.latency : (l.latencyMs ?? 0),
+              jitter: typeof conf.jitter === 'number' ? conf.jitter : 0,
+              packetLoss: typeof conf.packetLoss === 'number' ? conf.packetLoss : 0,
+              distribution: typeof conf.distribution === 'string' ? conf.distribution : 'Normal',
+              mutilationStrategy: typeof conf.mutilationStrategy === 'string' ? conf.mutilationStrategy : 'None'
+            }
+          : {
+              fault: effectiveFault,
+              latency: l.latencyMs ?? 0,
+              jitter: 0,
+              packetLoss: 0,
+              distribution: 'Normal',
+              mutilationStrategy: 'None'
+            };
+
+        return {
+          id: l.id,
+          source: l.source,
+          targetUrl: cleanTarget,
+          injectedFault: l.injectedFault,
+          faultPolicy,
+          tokenId: l.tokenId,
+          tokenHint: cleanTokenHint,
+          edgeColo: derivedColo,
+          statusCode: l.statusCode,
+          latencyMs: l.latencyMs,
+          rayId: l.rayId,
+          executedAt: l.executedAt.toISOString()
+        };
+      }),
+      pagination: {
+        page,
+        limit,
+        total: filteredCount,
+        totalPages: Math.ceil(filteredCount / limit)
+      },
+      summary: {
+        totalInjections: totalCount,
+        todayInjections: todayCount,
+        topTargets: sortedTargets,
+        faultCounts,
+        sampledRecords: allUserLogs.length,
+        isSampled: totalCount > 500
+      }
     }
   };
 }

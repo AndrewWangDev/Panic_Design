@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { _clearRateLimitStore } from '../src/lib/rateLimit';
 
 const mockAuth = vi.fn();
 const mockAuthenticateApiKey = vi.fn();
@@ -33,6 +34,7 @@ vi.mock('@/lib/prisma', () => ({
 describe('Audit Logs API (GET /api/audit/logs)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    _clearRateLimitStore();
     mockUserFindFirst.mockResolvedValue({ id: 'user_session_1', githubId: 'gh_1' });
   });
 
@@ -375,5 +377,26 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
       where: { id: { in: expect.any(Array) } },
       select: { id: true, config: true }
     });
+  });
+
+  it('normalizes bare host and host:port targetUrl values into consistent target breakdown hostnames (PD-INFO-02)', async () => {
+    mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
+    mockChaosLogFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { injectedFault: '502', targetUrl: 'https://api.example.com:8443/v1/orders', tokenId: null, latencyMs: 0 },
+        { injectedFault: 'TOKEN_MINTED', targetUrl: 'api.example.com:8443', tokenId: null, latencyMs: null },
+        { injectedFault: '504', targetUrl: 'httpbin.org', tokenId: null, latencyMs: 0 }
+      ]);
+    mockChaosLogCount.mockResolvedValueOnce(0).mockResolvedValueOnce(3).mockResolvedValueOnce(3);
+
+    const { GET } = await import('../src/app/api/audit/logs/route');
+    const res = await GET(new Request('https://panic.andrewwangdev.com/api/audit/logs'));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.summary.topTargets).toEqual([
+      { target: 'api.example.com', count: 2 },
+      { target: 'httpbin.org', count: 1 }
+    ]);
   });
 });

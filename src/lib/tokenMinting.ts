@@ -52,14 +52,29 @@ export interface ActiveTokenSummary {
   hint: string | null;
 }
 
+export interface ActiveTokenFullRecord {
+  id: string;
+  targetHost: string;
+  tokenHint: string;
+  isRevoked: boolean;
+  createdAt: Date | string;
+  config: string;
+}
+
 /**
- * Counts currently unexpired, unrevoked tokens for a user within the bounded active window.
+ * Counts currently unexpired, unrevoked tokens for a user within the bounded active window
+ * and returns both concise summaries and full records for exact list merging.
  */
 export async function countActiveTokens(
   prisma: PrismaClient,
   userId: string,
   nowMs: number = Date.now()
-): Promise<{ activeCount: number; activeTokens: ActiveTokenSummary[]; windowStart: Date }> {
+): Promise<{
+  activeCount: number;
+  activeTokens: ActiveTokenSummary[];
+  activeRecords: ActiveTokenFullRecord[];
+  windowStart: Date;
+}> {
   const windowStart = new Date(nowMs - ACTIVE_TOKEN_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   const unrevoked = await prisma.token.findMany({
     where: {
@@ -69,23 +84,55 @@ export async function countActiveTokens(
     },
     select: {
       id: true,
+      targetHost: true,
       tokenHint: true,
+      isRevoked: true,
       createdAt: true,
       config: true
     }
   });
 
   const activeTokens: ActiveTokenSummary[] = [];
+  const activeRecords: ActiveTokenFullRecord[] = [];
   for (const t of unrevoked) {
     const ttlHours = resolveTokenTtlHours(t.config);
     const expiresAtMs = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
     if (expiresAtMs > nowMs) {
       activeTokens.push({ id: t.id, hint: t.tokenHint ?? null });
+      activeRecords.push({
+        id: t.id,
+        targetHost: (t as { targetHost?: string }).targetHost || 'unknown',
+        tokenHint: t.tokenHint || '',
+        isRevoked: Boolean((t as { isRevoked?: boolean }).isRevoked),
+        createdAt: t.createdAt,
+        config: t.config
+      });
     }
   }
 
-  return { activeCount: activeTokens.length, activeTokens, windowStart };
+  return { activeCount: activeTokens.length, activeTokens, activeRecords, windowStart };
 }
+
+const ACTIVE_COUNT_WHERE_SQL = `
+  "userId" = ?
+    AND "isRevoked" = 0
+    AND "createdAt" >= strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', '-8 days')
+    AND (
+      (CASE
+        WHEN typeof("createdAt") IN ('integer', 'real') THEN ("createdAt" / 1000.0)
+        ELSE COALESCE(unixepoch("createdAt", 'subsec'), 0)
+      END)
+      +
+      (CASE
+        WHEN json_valid("config") THEN COALESCE(
+          NULLIF(CAST(json_extract("config", '$.ttlHours') AS REAL), 0),
+          NULLIF(CAST(json_extract("config", '$.ttl') AS REAL), 0),
+          0.25
+        )
+        ELSE 0.25
+      END) * 3600.0
+    ) > unixepoch('now', 'subsec')
+`.trim();
 
 /**
  * Atomic single-statement D1 SQL enforcing concurrent active token cap (<= cap)
@@ -107,26 +154,15 @@ SELECT ?, ?, ?, ?, ?, ?, 0, strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
 WHERE (
   SELECT COUNT(*)
   FROM "Token"
-  WHERE "userId" = ?
-    AND "isRevoked" = 0
-    AND "createdAt" >= strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', '-8 days')
-    AND (
-      (CASE
-        WHEN typeof("createdAt") IN ('integer', 'real') THEN ("createdAt" / 1000.0)
-        ELSE COALESCE(unixepoch("createdAt", 'subsec'), 0)
-      END)
-      +
-      (CASE
-        WHEN json_valid("config") THEN COALESCE(
-          NULLIF(CAST(json_extract("config", '$.ttlHours') AS REAL), 0),
-          NULLIF(CAST(json_extract("config", '$.ttl') AS REAL), 0),
-          0.25
-        )
-        ELSE 0.25
-      END) * 3600.0
-    ) > unixepoch('now', 'subsec')
+  WHERE ${ACTIVE_COUNT_WHERE_SQL}
 ) < ?
 RETURNING "id", "createdAt"
+`.trim();
+
+const ATOMIC_COUNT_SQL = `
+SELECT COUNT(*) AS "cnt"
+FROM "Token"
+WHERE ${ACTIVE_COUNT_WHERE_SQL}
 `.trim();
 
 export interface MintTokenParams {
@@ -153,7 +189,7 @@ export interface PersistedTokenRecord {
 }
 
 export type MintTokenResult =
-  | { created: true; jwt: string; tokenHint: string; token: PersistedTokenRecord }
+  | { created: true; jwt: string; tokenHint: string; token: PersistedTokenRecord; activeCount: number }
   | { created: false };
 
 /**
@@ -198,10 +234,25 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
       return { created: false };
     }
 
+    let postActiveCount = 1;
+    try {
+      const countRow = await d1
+        .prepare(ATOMIC_COUNT_SQL)
+        .bind(userId)
+        .first<{ cnt: number }>();
+      if (countRow && typeof countRow.cnt === 'number') {
+        postActiveCount = countRow.cnt;
+      }
+    } catch {
+      // Fall back to safe lower bound if mock D1 does not handle second count query
+      postActiveCount = 1;
+    }
+
     return {
       created: true,
       jwt,
       tokenHint,
+      activeCount: postActiveCount,
       token: {
         id: inserted.id,
         userId,
@@ -289,6 +340,7 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
     created: true,
     jwt,
     tokenHint,
+    activeCount: Math.min(cap, Math.max(1, activeTokens.length)),
     token: {
       ...token,
       tokenHint

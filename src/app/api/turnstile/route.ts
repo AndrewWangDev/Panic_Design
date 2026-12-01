@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { verifyTurnstileToken } from '@/lib/turnstile';
+import {
+  buildTurnstileProofSetCookieHeader,
+  createTurnstileProofToken,
+} from '@/lib/turnstileProof';
 import { checkRateLimit } from '@/lib/rateLimit';
 
 export async function POST(req: Request) {
@@ -36,7 +41,20 @@ export async function POST(req: Request) {
     const isValid = await verifyTurnstileToken(token);
     if (!isValid) return NextResponse.json({ success: false, error: 'Invalid turnstile token' }, { status: 403 });
 
-    return NextResponse.json({ success: true });
+    const response = NextResponse.json({ success: true });
+    let cfEnv: Record<string, string | undefined> = {};
+    try {
+      cfEnv = (getCloudflareContext().env as unknown as Record<string, string | undefined>) || {};
+    } catch {
+      // Fallback outside Cloudflare Workers runtime
+    }
+    const authSecret = process['env']?.AUTH_SECRET || cfEnv.AUTH_SECRET;
+    if (authSecret) {
+      const proofToken = await createTurnstileProofToken(authSecret);
+      response.headers.append('Set-Cookie', buildTurnstileProofSetCookieHeader(proofToken));
+    }
+
+    return response;
   } catch (e: unknown) {
     console.error('Turnstile verification error:', e);
     return NextResponse.json({ success: false, error: 'Security verification service error' }, { status: 500 });
