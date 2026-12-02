@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     try {
       const contentType = req.headers.get('content-type') || '';
       if (contentType.toLowerCase().includes('application/json')) {
-        const body = (await req.json()) as any;
+        const body = (await req.json()) as { cascadeRevokeTokens?: unknown };
         if (body && typeof body === 'object' && body.cascadeRevokeTokens === true) {
           cascadeRevokeTokens = true;
         }

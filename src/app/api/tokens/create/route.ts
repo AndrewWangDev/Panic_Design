@@ -54,9 +54,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
     }
 
-    let body: any;
+    let body: Record<string, unknown>;
     try {
-      body = await req.json();
+      body = (await req.json()) as Record<string, unknown>;
     } catch {
       return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
@@ -109,12 +109,13 @@ export async function POST(req: Request) {
     }
 
     // Turnstile Check
-    if (process.env.NODE_ENV !== 'development' && !turnstileToken) {
+    const turnstileStr = typeof turnstileToken === 'string' ? turnstileToken : '';
+    if (process.env.NODE_ENV !== 'development' && !turnstileStr) {
       return NextResponse.json({ error: 'Security verification missing' }, { status: 403 });
     }
-    if (turnstileToken) {
+    if (turnstileStr) {
       const { verifyTurnstileToken } = await import('@/lib/turnstile');
-      const isValid = await verifyTurnstileToken(turnstileToken);
+      const isValid = await verifyTurnstileToken(turnstileStr);
       if (!isValid) return NextResponse.json({ error: 'Security verification failed' }, { status: 403 });
     }
 

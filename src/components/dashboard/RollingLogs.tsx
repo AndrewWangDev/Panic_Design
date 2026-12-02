@@ -143,7 +143,8 @@ export const RollingLogs = () => {
       return;
     }
 
-    const userName = session?.user?.name || (session?.user as any)?.username || 'Developer';
+    const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
+    const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
     setStream([
       { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Connected as @${userName} to Cloudflare D1 stream.`, prefixColor: '#10b981' },
       { key: 'init-2', text: `[${formatAuditTime()}] [MESH] Global anycast edge gateway online. Awaiting ingress...`, prefixColor: '#06b6d4' }
@@ -173,7 +174,8 @@ export const RollingLogs = () => {
 
           if (data.logs.length > 0) {
             // Render latest logs immediately on the screen
-            const userName = session?.user?.name || (session?.user as any)?.username || 'Developer';
+            const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
+    const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
             const recentLines = data.logs.slice(0, 6).reverse().map(item => {
               const formatted = formatAuditItemToText(item);
               return {

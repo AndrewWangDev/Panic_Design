@@ -19,7 +19,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json() as any;
+    const body = (await req.json()) as { id?: unknown };
     const { id } = body;
 
     if (!id || typeof id !== 'string' || id.trim().length === 0) {

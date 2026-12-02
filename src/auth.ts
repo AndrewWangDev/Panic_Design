@@ -95,9 +95,13 @@ function getAuthInstance() {
               avatarUrl: user.image,
             }
           });
-        } catch (upsertErr: any) {
+        } catch (upsertErr: unknown) {
+          const prismaErr = (upsertErr && typeof upsertErr === 'object' ? upsertErr : null) as {
+            code?: string;
+            message?: string;
+          } | null;
           // Gracefully handle P2002 email unique constraint collision without failing login
-          if (upsertErr?.code === 'P2002' || String(upsertErr?.message || '').includes('Unique constraint')) {
+          if (prismaErr?.code === 'P2002' || String(prismaErr?.message || '').includes('Unique constraint')) {
             console.warn('[NextAuth] Email unique constraint collision in signIn upsert, falling back safely:', upsertErr);
             await prisma.user.upsert({
               where: { githubId },
@@ -163,14 +167,18 @@ function getAuthInstance() {
   return cachedAuth;
 }
 
-type AuthHandlers = ReturnType<typeof getAuthInstance>["handlers"];
+type AuthResult = ReturnType<typeof NextAuth>;
+type AuthHandlers = AuthResult["handlers"];
 export const handlers: AuthHandlers = {
   GET: (req) => getAuthInstance().handlers.GET(req),
   POST: (req) => getAuthInstance().handlers.POST(req),
 };
-export const signIn: ReturnType<typeof NextAuth>["signIn"] = (...args: any[]) => (getAuthInstance().signIn as any)(...args);
-export const signOut: ReturnType<typeof NextAuth>["signOut"] = (...args: any[]) => (getAuthInstance().signOut as any)(...args);
-export const auth: ReturnType<typeof NextAuth>["auth"] = (...args: any[]) => (getAuthInstance().auth as any)(...args);
+export const signIn: AuthResult["signIn"] = ((...args: unknown[]) =>
+  Reflect.apply(getAuthInstance().signIn as (...a: unknown[]) => unknown, undefined, args)) as AuthResult["signIn"];
+export const signOut: AuthResult["signOut"] = ((...args: unknown[]) =>
+  Reflect.apply(getAuthInstance().signOut as (...a: unknown[]) => unknown, undefined, args)) as AuthResult["signOut"];
+export const auth: AuthResult["auth"] = ((...args: unknown[]) =>
+  Reflect.apply(getAuthInstance().auth as (...a: unknown[]) => unknown, undefined, args)) as AuthResult["auth"];
 
 
 

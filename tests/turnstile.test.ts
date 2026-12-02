@@ -176,7 +176,8 @@ describe('Turnstile API (POST /api/turnstile)', () => {
 
     expect(await verifyTurnstileProofToken(proof, mockCfEnv.AUTH_SECRET!)).toBe(true);
     expect(await verifyTurnstileProofToken(proof, 'wrong-secret')).toBe(false);
-    expect(await verifyTurnstileProofToken(`${proof.slice(0, -1)}f`, mockCfEnv.AUTH_SECRET!)).toBe(false);
+    const tamperedProof = `${proof.slice(0, -1)}${proof.endsWith('f') ? '0' : 'f'}`;
+    expect(await verifyTurnstileProofToken(tamperedProof, mockCfEnv.AUTH_SECRET!)).toBe(false);
 
     const expiredProof = await createTurnstileProofToken(mockCfEnv.AUTH_SECRET!, Date.now() - 400_000);
     expect(await verifyTurnstileProofToken(expiredProof, mockCfEnv.AUTH_SECRET!)).toBe(false);

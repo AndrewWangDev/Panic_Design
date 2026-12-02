@@ -35,7 +35,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
     }
 
-    const { env } = getCloudflareContext() as any;
+    const { env } = getCloudflareContext() as unknown as {
+      env?: { AI?: { run: (model: string, input: unknown) => Promise<{ response?: unknown } | string | null> } };
+    };
     if (!env || !env.AI) {
       return NextResponse.json({ error: 'Cloudflare AI environment not found' }, { status: 500 });
     }
@@ -191,14 +193,14 @@ ${instruction}
 
     let parsedJson = null;
 
-    if (response && typeof response === 'object' && response.response && typeof response.response === 'object') {
+    if (response && typeof response === 'object' && 'response' in response && response.response && typeof response.response === 'object') {
       parsedJson = response.response;
     } else {
       let aiResponse = '';
       if (typeof response === 'string') {
         aiResponse = response;
       } else if (response && typeof response === 'object') {
-        if (typeof response.response === 'string') {
+        if ('response' in response && typeof response.response === 'string') {
           aiResponse = response.response;
         } else {
           aiResponse = JSON.stringify(response);
@@ -211,7 +213,7 @@ ${instruction}
       if (jsonMatch) {
         try {
           parsedJson = JSON.parse(jsonMatch[0]);
-        } catch (e) {
+        } catch {
           console.error('Failed to parse AI output:', jsonMatch[0]);
         }
       }
@@ -235,7 +237,7 @@ ${instruction}
     const validatedResponse = validateAIOpsResponse(parsedJson);
     return NextResponse.json(validatedResponse);
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('AI Ops Error:', error);
     if (quotaDeducted && userId) {
       try {

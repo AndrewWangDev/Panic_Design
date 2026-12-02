@@ -2,30 +2,115 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, RotateCcw, X } from 'lucide-react';
+import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
 import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
-import WorldMap from '@/components/WorldMap';
+import WorldMap, { type AiMapData } from '@/components/WorldMap';
 import dynamic from 'next/dynamic';
+import type { TurnstileInstance } from '@marsidev/react-turnstile';
 
 const Turnstile = dynamic(
   () => import('@marsidev/react-turnstile').then(mod => mod.Turnstile),
   { ssr: false }
 );
 
-const MOCK_LOGS = [
-  "[SYSTEM] Initiating global telemetry stream...",
-  "[ANYCAST] Routing optimization complete. PoP instances: 24 active.",
-  "[HEARTBEAT] Node FRA (Frankfurt): 12ms latency, Status: OK",
-  "[HEARTBEAT] Node SJC (San Jose): 8ms latency, Status: OK",
-  "[HEARTBEAT] Node NRT (Tokyo): 24ms latency, Status: OK",
-  "[MESH] Edge Gateway online. Listening on 0.0.0.0:443",
-  "[AUDIT] 0 active chaos rules in the current deployment.",
-  "[TELEMETRY] Inbound traffic: 342 req/s. Fault injection rate: 0.00%",
-  "[SYSTEM] Awaiting control plane commands...",
-  "[SYSTEM] Syncing with Cloudflare D1 distributed database... OK."
-];
-import { EDGE_TOPOLOGY, haversineDist, calculateBearing, findBestColo, generateMockSignature, interpolateGreatCircle } from '@/lib/lgpa';
+import { findBestColo, generateMockSignature, interpolateGreatCircle } from '@/lib/lgpa';
+
+interface TokenFaultConfig {
+  fault?: string;
+  latency?: number;
+  jitter?: number;
+  packetLoss?: number;
+  distribution?: string;
+  mutilationStrategy?: string;
+  ttlHours?: number;
+}
+
+interface ActiveTokenItem {
+  id: string;
+  tokenHint: string;
+  target: string;
+  fault: TokenFaultConfig;
+  issuedAt: string;
+  issuedAtFull: string;
+  isRevoked: boolean;
+  isExpired: boolean;
+  status?: string;
+  issuedWithSalt?: number;
+  lastUsedAt?: string;
+}
+
+interface TelemetryMetrics {
+  t1?: number;
+  t2?: number;
+  t3?: number;
+  w1?: [number, number] | null;
+  w2?: [number, number] | null;
+  w3?: [number, number] | null;
+  colo?: string;
+  w1_colo?: string;
+  w2_colo?: string;
+  w3_colo?: string;
+  w2_distance?: number;
+  alpha_weight?: number | null;
+  isHysteresisTriggered?: boolean;
+  t1DeltaPercent?: number;
+  t1DeltaSign?: string;
+  resolvedIp?: string;
+  actualPacketLossRate?: string;
+  mutilated?: boolean;
+  mutilatedStrategy?: string | null;
+  responseBody?: string;
+  chaosReason?: string | null;
+  totalLatency?: number;
+  status?: number;
+  isNxDomain?: boolean;
+  isAuthError?: boolean;
+  [key: string]: unknown;
+}
+
+type TestLogEntry = string | { type: 'payload'; content: string };
+
+interface AutoFillPayload {
+  status?: 'idle' | 'turnstile' | 'loading' | 'success' | 'warning' | 'error';
+  error?: string;
+  error_message?: string;
+  conflict_reason?: string;
+  resolution?: string;
+  data?: {
+    targetHostname?: string;
+    scope?: string;
+    tokenTtl?: number;
+    faultType?: '502' | '504' | '429' | '444' | 'latency';
+    distribution?: 'Uniform' | 'Normal' | 'Spikes' | null;
+    baseLatency?: number | null;
+    jitter?: number | null;
+    packetLoss?: number | null;
+    mutilationStrategy?: 'None' | 'Unexpected EOF' | 'Type Poisoning' | 'Empty Shell' | null;
+  } | null;
+}
+
+interface AiOpsInsight {
+  sloBudgetImpact?: string;
+  w1Colo?: string;
+  w2Colo?: string;
+  w3Ip?: string;
+  packetLoss?: string;
+  secondaryRisks?: string;
+  suggestion?: string;
+  influence?: Array<{ object?: string; severity?: string; content?: string }>;
+  [key: string]: unknown;
+}
+
+interface AiOpsResult {
+  error?: string;
+  error_code?: string;
+  error_message?: string;
+  warning_code?: string | null;
+  warning_message?: string | null;
+  map_data?: AiMapData | null;
+  insight?: AiOpsInsight | null;
+}
 
 const syntaxHighlight = (json: string) => {
   const sanitized = json
@@ -50,7 +135,7 @@ const syntaxHighlight = (json: string) => {
   });
 };
 
-const renderFaultBadges = (config: any, isRevoked?: boolean) => {
+const renderFaultBadges = (config: TokenFaultConfig | null | undefined, isRevoked?: boolean) => {
   if (!config || config.fault === 'unknown') return <span className={styles.badgeNeutral}>Unknown</span>;
   
   const getBadgeClass = (defaultClass: string) => isRevoked ? styles.badgeNeutral : defaultClass;
@@ -59,8 +144,8 @@ const renderFaultBadges = (config: any, isRevoked?: boolean) => {
     return (
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
         <span className={getBadgeClass(styles.badgeAmber)}>Lat: {config.latency}ms</span>
-        {config.jitter > 0 && <span className={getBadgeClass(styles.badgeAmber)}>Jit: ±{config.jitter}ms</span>}
-        {config.packetLoss > 0 && <span className={getBadgeClass(styles.badgeRed)}>Drop: {config.packetLoss}%</span>}
+        {(config.jitter ?? 0) > 0 && <span className={getBadgeClass(styles.badgeAmber)}>Jit: ±{config.jitter}ms</span>}
+        {(config.packetLoss ?? 0) > 0 && <span className={getBadgeClass(styles.badgeRed)}>Drop: {config.packetLoss}%</span>}
         {config.distribution && <span className={styles.badgeNeutral}>{config.distribution}</span>}
         {config.mutilationStrategy && config.mutilationStrategy !== 'None' && (
           <span className={getBadgeClass(styles.badgeRed)}>{config.mutilationStrategy}</span>
@@ -137,11 +222,11 @@ const LoadingCycleText = () => {
   return <span>{steps[stepIdx]}</span>;
 };
 
-const TypewriterPayload = ({ fullToken, targetHost, isSimulating, onSimulationStart, onTelemetryReceived, fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, isSimulating: boolean, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: any) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+const TypewriterPayload = ({ fullToken, targetHost, isSimulating, onSimulationStart, onTelemetryReceived, fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, isSimulating: boolean, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
   const [testState, setTestState] = useState<'idle' | 'testing' | 'done'>('idle');
-  const [testLogs, setTestLogs] = useState<any[]>([]);
+  const [testLogs, setTestLogs] = useState<TestLogEntry[]>([]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const activeTestIdRef = useRef<number>(0);
 
@@ -223,15 +308,26 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: fullToken })
       });
-      const data = await res.json() as any;
+      const data = (await res.json()) as {
+        resolvedIp?: string;
+        telemetry?: TelemetryMetrics;
+        status?: number;
+        statusText?: string;
+        responseBody?: string;
+        totalLatency: number;
+        chaosReason?: string | null;
+        isAuthError?: boolean;
+        isGatewayError?: boolean;
+        [key: string]: unknown;
+      };
       const isNxDomain = data.resolvedIp === 'Unresolved';
       
-      let realTelemetry = data.telemetry || { t1: t1, t2: t2, t3: t3 };
+      let realTelemetry: TelemetryMetrics = data.telemetry || { t1: t1, t2: t2, t3: t3 };
       let estimatedColo = data.telemetry?.colo || 'UNKNOWN';
 
       if (data.telemetry) {
-        const T1 = data.telemetry.t1 * 2; 
-        const T3 = data.telemetry.t3 * 2;
+        const T1 = (data.telemetry.t1 ?? 0) * 2; 
+        const T3 = (data.telemetry.t3 ?? 0) * 2;
         const w1 = data.telemetry.w1;
         const w3 = data.telemetry.w3;
 
@@ -271,8 +367,9 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
             minDistance = result.distance;
           } else {
             // If no W3, offset W2 slightly from W1
-            data.telemetry.w2 = [w1[0] + 1.5, w1[1] - 1.5];
-            estimatedColo = data.telemetry.colo;
+            const baseW1 = w1 ?? [-118.2437, 34.0522];
+            data.telemetry.w2 = [baseW1[0] + 1.5, baseW1[1] - 1.5];
+            estimatedColo = data.telemetry.colo || 'UNKNOWN';
           }
           // Update baseline
           baselineT1Ref.current = T1;
@@ -324,16 +421,16 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
         });
       }
       
-      const t1_latency = Math.round(realTelemetry.t1 * 2);
-      const t3_latency = Math.round(realTelemetry.t3 * 2);
+      const t1_latency = Math.round((realTelemetry.t1 ?? 0) * 2);
+      const t3_latency = Math.round((realTelemetry.t3 ?? 0) * 2);
       const w1_colo = realTelemetry.w1_colo || 'UNKNOWN';
       const w2_colo = realTelemetry.w2_colo || 'UNKNOWN';
       const w3_colo = data.resolvedIp || 'Target';
-      const alpha_weight = realTelemetry.alpha_weight !== undefined ? realTelemetry.alpha_weight.toFixed(3) : 'N/A';
-      const snap_error_km = realTelemetry.w2_distance !== undefined ? Math.round(realTelemetry.w2_distance) : 0;
+      const alpha_weight = typeof realTelemetry.alpha_weight === 'number' ? realTelemetry.alpha_weight.toFixed(3) : 'N/A';
+      const snap_error_km = typeof realTelemetry.w2_distance === 'number' ? Math.round(realTelemetry.w2_distance) : 0;
       
       const isHys = realTelemetry.isHysteresisTriggered;
-      const t1DeltaStr = realTelemetry.t1DeltaPercent ? realTelemetry.t1DeltaPercent.toFixed(1) : '0.0';
+      const t1DeltaStr = typeof realTelemetry.t1DeltaPercent === 'number' ? realTelemetry.t1DeltaPercent.toFixed(1) : '0.0';
       const t1Sign = realTelemetry.t1DeltaSign || '+';
       const baseT1 = baselineT1Ref.current ? Math.round(baselineT1Ref.current) : t1_latency;
 
@@ -421,14 +518,14 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
             formattedBody = JSON.stringify(parsed, null, 2);
             lines.push(`< Content-Type: application/json`);
             lines.push(`<`);
-          } catch(e) {}
-          lines.push({ type: 'payload', content: formattedBody } as any);
+          } catch {}
+          lines.push({ type: 'payload', content: formattedBody } as unknown as string);
         }
         lines.push('');
         
-        const t1_rtt = Math.round(realTelemetry.t1 * 2);
-        const t2_rtt = Math.round(realTelemetry.t2);
-        const t3_rtt = Math.round(realTelemetry.t3 * 2);
+        const t1_rtt = Math.round((realTelemetry.t1 ?? 0) * 2);
+        const t2_rtt = Math.round(realTelemetry.t2 ?? 0);
+        const t3_rtt = Math.round((realTelemetry.t3 ?? 0) * 2);
 
         if (data.status === 444) {
           lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
@@ -467,9 +564,10 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
       if (activeTestIdRef.current === testId) {
         setTestState('done');
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       if (activeTestIdRef.current === testId) {
-        setTestLogs(prev => [...prev, `< Error: ${e.message}`, `[System] Test Failed.`]);
+        const errMsg = e instanceof Error ? e.message : String(e);
+        setTestLogs(prev => [...prev, `< Error: ${errMsg}`, `[System] Test Failed.`]);
         setTestState('done');
       }
     }
@@ -508,7 +606,7 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
               else if (l.startsWith('>')) color = '#38bdf8';
             }
             
-            return <div key={i} style={{ marginBottom: '4px', color }}>{l}</div>;
+            return <div key={i} style={{ marginBottom: '4px', color }}>{typeof l === 'string' ? l : l.content}</div>;
           })}
         </div>
       )}
@@ -686,13 +784,13 @@ const AiAutofillModal = ({
 }: { 
   isOpen: boolean, 
   onClose: () => void, 
-  currentFormState: any, 
-  onApply: (data: any) => void,
+  currentFormState: Record<string, unknown>, 
+  onApply: (data: NonNullable<AutoFillPayload['data']>) => void,
   requestTurnstileToken: () => Promise<string>
 }) => {
   const [instruction, setInstruction] = useState('');
   const [status, setStatus] = useState<'idle' | 'turnstile' | 'loading' | 'success' | 'warning' | 'error'>('idle');
-  const [aiData, setAiData] = useState<any>(null);
+  const [aiData, setAiData] = useState<AutoFillPayload | null>(null);
   const typingIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -764,9 +862,9 @@ const AiAutofillModal = ({
             setStatus('error');
             setAiData({ error_message: 'Failed to parse AI output structure.' });
           }
-        } catch (e: any) {
+        } catch (e: unknown) {
           setStatus('error');
-          setAiData({ error_message: e.message || 'Network error occurred.' });
+          setAiData({ error_message: e instanceof Error ? e.message : 'Network error occurred.' });
         }
       }, 50);
     });
@@ -890,7 +988,7 @@ export default function Dashboard() {
   const [simulationKey, setSimulationKey] = useState(0);
 
   const turnstileTokenRef = useRef<string | null>(null);
-  const turnstileRef = useRef<any>(null);
+  const turnstileRef = useRef<TurnstileInstance | null>(null);
   const [showTurnstile, setShowTurnstile] = useState(false);
   const turnstileResolveRef = useRef<((token: string) => void) | null>(null);
 
@@ -974,7 +1072,7 @@ export default function Dashboard() {
 
   const [generatedToken, setGeneratedToken] = useState('');
   const [copied, setCopied] = useState(false);
-  const [showTokenModal, setShowTokenModal] = useState(false);
+  const [showTokenModal] = useState(false);
   const [modalCopied, setModalCopied] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [latestFullToken, setLatestFullToken] = useState('');
@@ -1009,7 +1107,7 @@ export default function Dashboard() {
     }, 400); 
   };
   
-  const handleAiApply = (data: any) => {
+  const handleAiApply = (data: NonNullable<AutoFillPayload['data']>) => {
     if (data.targetHostname !== undefined) setTargetHost(data.targetHostname);
     if (data.scope !== undefined) setScope(data.scope);
     if (data.tokenTtl !== undefined) {
@@ -1032,7 +1130,7 @@ export default function Dashboard() {
     setGeneratedToken('');
   }, [targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl]);
   
-  const [activeTokens, setActiveTokens] = useState<any[]>([]);
+  const [activeTokens, setActiveTokens] = useState<ActiveTokenItem[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const pageSize = 5;
@@ -1041,7 +1139,7 @@ export default function Dashboard() {
     setCurrentPage(1);
   }, [searchQuery]);
 
-  const [telemetryData, setTelemetryData] = useState<any>(null);
+  const [telemetryData, setTelemetryData] = useState<TelemetryMetrics | null>(null);
   const [postMortemStats, setPostMortemStats] = useState({
     fastFailCount: 0,
     mutilationCount: 0,
@@ -1090,7 +1188,12 @@ export default function Dashboard() {
     }, 20);
   };
 
-  const [aiState, setAiState] = useState<{ isLoading: boolean, isTurnstile?: boolean, data: any, baseline?: any }>({ isLoading: false, isTurnstile: false, data: null });
+  const [aiState, setAiState] = useState<{
+    isLoading: boolean;
+    isTurnstile?: boolean;
+    data: AiOpsResult | null;
+    baseline?: TelemetryMetrics;
+  }>({ isLoading: false, isTurnstile: false, data: null });
 
   const handleAiSubmit = async () => {
     if (!aiInputValue.trim() || !isSimulating) return;
@@ -1167,7 +1270,7 @@ export default function Dashboard() {
       let data;
       try {
         data = JSON.parse(textResponse);
-      } catch (parseError) {
+      } catch {
         throw new Error(textResponse || 'Unknown Error');
       }
 
@@ -1183,9 +1286,9 @@ export default function Dashboard() {
       }
 
       setAiState(prev => ({ ...prev, isLoading: false, data }));
-    } catch (e: any) {
+    } catch (e: unknown) {
       setAiState({ isLoading: false, isTurnstile: false, data: null });
-      setGlobalError({ title: 'AIOps Error', message: e.message || 'Simulation failed' });
+      setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
     }
       }, 50);
     });
@@ -1207,7 +1310,7 @@ export default function Dashboard() {
         if (state.mutilationStrategy !== undefined) setMutilationStrategy(state.mutilationStrategy);
         if (state.ttl !== undefined) setTtl(state.ttl);
         if (state.customTtl !== undefined) setCustomTtl(state.customTtl);
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
@@ -1233,10 +1336,23 @@ export default function Dashboard() {
         return;
       }
       if (res.ok) {
-        const data = await res.json() as any;
-        const formattedTokens = data.tokens.map((t: any) => {
-          let config: any = { fault: 'unknown' };
-          try { config = JSON.parse(t.config); } catch(e){}
+        const data = (await res.json()) as {
+          tokens: Array<{
+            id: string;
+            tokenHint: string;
+            targetHost: string;
+            config: string;
+            createdAt: string;
+            isRevoked: boolean;
+            isExpired: boolean;
+            status?: string;
+            issuedWithSalt?: number;
+            lastUsedAt?: string | null;
+          }>;
+        };
+        const formattedTokens: ActiveTokenItem[] = data.tokens.map((t) => {
+          let config: TokenFaultConfig = { fault: 'unknown' };
+          try { config = JSON.parse(t.config) as TokenFaultConfig; } catch {}
           
           return {
             id: t.id,
@@ -1304,7 +1420,7 @@ export default function Dashboard() {
       try {
         const url = new URL(host);
         host = url.hostname;
-      } catch(e) {}
+      } catch {}
     } else if (host.includes('/')) {
       host = host.split('/')[0];
     }
@@ -1320,7 +1436,7 @@ export default function Dashboard() {
       try {
         const url = new URL(pasted);
         extracted = url.hostname;
-      } catch(err) {
+      } catch {
         if (pasted.includes('/')) extracted = pasted.split('/')[0];
       }
       setTargetHost(extracted);
@@ -1385,14 +1501,14 @@ export default function Dashboard() {
       });
 
       if (res.ok) {
-        const data = await res.json() as any;
+        const data = (await res.json()) as { jwt: string };
         const fullToken = data.jwt;
         setGeneratedToken(fullToken);
         setLatestFullToken(fullToken);
         setShowModal(true);
         fetchTokens();
       } else {
-        const errData = await res.json() as any;
+        const errData = (await res.json()) as { error?: string; message?: string };
         if (res.status === 429 || errData.error === 'QUOTA_EXCEEDED') {
           setQuotaError(errData.message || 'Rate limit exceeded');
         } else if (errData.error === 'CONCURRENT_CAP_EXCEEDED') {
@@ -1460,7 +1576,7 @@ export default function Dashboard() {
     let faultString = '';
     try {
       faultString = typeof t.fault === 'string' ? t.fault : JSON.stringify(t.fault || {});
-    } catch(e) {}
+    } catch {}
     
     const faultMatch = faultString.toLowerCase().includes(q);
     return targetMatch || faultMatch;
@@ -1760,11 +1876,11 @@ export default function Dashboard() {
                         <span className={styles.label}>Payload Mutilation Strategy</span>
                       </div>
                       <div className={styles.capsuleGroup} style={{ marginTop: '12px' }}>
-                        {['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'].map(strat => (
+                        {(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'] as const).map(strat => (
                           <button 
                             key={strat}
                             className={`${styles.capsuleBtn} ${mutilationStrategy === strat ? styles.active : ''} ${isFlashing && strat === 'Unexpected EOF' ? styles.inputFlash : ''}`}
-                            onClick={() => setMutilationStrategy(strat as any)}
+                            onClick={() => setMutilationStrategy(strat)}
                           >
                             {strat}
                           </button>
@@ -1782,7 +1898,7 @@ export default function Dashboard() {
                             <CustomSelect 
                               options={distOptions}
                               value={distribution}
-                              onChange={(val) => setDistribution(val as any)}
+                              onChange={(val) => setDistribution(val as 'Uniform' | 'Normal' | 'Spikes')}
                               className={isFlashing ? styles.inputFlash : ''}
                             />
                           </div>
@@ -1967,14 +2083,14 @@ export default function Dashboard() {
                         w3={telemetryData ? telemetryData.w3 : null}
                         t1={['429', '502'].includes(fault || '') && !telemetryData?.chaosReason ? Math.round(telemetryData?.totalLatency || 0) : Math.round((telemetryData?.t1 || 0) * 2)}
                         t2={telemetryData ? telemetryData.t2 : 0}
-                        t3={telemetryData ? Math.round(telemetryData.t3 * 2) : 0}
+                        t3={telemetryData?.t3 ? Math.round(telemetryData.t3 * 2) : 0}
                         colo={aiState.data?.insight?.w2Colo || (telemetryData ? (telemetryData.w2_colo || telemetryData.colo) : 'UNKNOWN')}
                         w1Colo={aiState.data?.insight?.w1Colo || (telemetryData ? telemetryData.w1_colo : 'UNKNOWN')}
                         fault={telemetryData?.chaosReason ? 'latency' : (fault || 'latency')}
                         targetHost={targetHost}
                         latencyParams={{ base: latency, jitter: jitter, distribution: distribution }}
                         mutilationStrategy={mutilationStrategy}
-                        aiMapData={aiState.data?.map_data}
+                        aiMapData={aiState.data?.map_data ?? undefined}
                         isNxDomain={nxDomainTriggered}
                     />
                   )}
@@ -1996,7 +2112,7 @@ export default function Dashboard() {
                       targetHost={targetHost} 
                       isSimulating={isSimulating}
                       isInvalid={jitter < 0 || jitter > latency}
-                      onSimulationStart={(isFirst) => {
+                      onSimulationStart={() => {
                         setIsSimulating(true);
                         setIsTestPending(true);
                         setSimulationKey(prev => prev + 1);
@@ -2014,7 +2130,7 @@ export default function Dashboard() {
                           next.totalRequests++;
                           next.receivedCount++;
                           
-                          if ([502, 504, 429].includes(data.status)) {
+                          if (typeof data.status === 'number' && [502, 504, 429].includes(data.status)) {
                             next.fastFailCount++;
                           }
 
@@ -2026,13 +2142,14 @@ export default function Dashboard() {
                             next.packetDropCount++;
                           }
                           
-                          if (data.mutilatedStrategy || (data.responseBody && (
-                            data.responseBody.includes('Unexpected EOF') || 
-                            data.responseBody.includes('Type Poisoning') || 
-                            data.responseBody.includes('Empty Shell') || 
-                            data.responseBody.includes('_chaos_intercept') || 
-                            data.responseBody.includes('_Poisoned') || 
-                            data.responseBody.includes('ERR_TCP_RESET')
+                          const resBody = typeof data.responseBody === 'string' ? data.responseBody : '';
+                          if (data.mutilatedStrategy || (resBody && (
+                            resBody.includes('Unexpected EOF') || 
+                            resBody.includes('Type Poisoning') || 
+                            resBody.includes('Empty Shell') || 
+                            resBody.includes('_chaos_intercept') || 
+                            resBody.includes('_Poisoned') || 
+                            resBody.includes('ERR_TCP_RESET')
                           ))) {
                             next.mutilationCount++;
                           }
@@ -2042,8 +2159,8 @@ export default function Dashboard() {
                             next.t1Count++;
                           }
 
-                          if (data.t3 > 0 && ![502, 504, 429, 444].includes(data.status)) {
-                            next.t3Sum += data.t3 * 2;
+                          if ((data.t3 ?? 0) > 0 && (typeof data.status !== 'number' || ![502, 504, 429, 444].includes(data.status))) {
+                            next.t3Sum += (data.t3 ?? 0) * 2;
                             next.t3Count++;
                           }
 
@@ -2316,7 +2433,7 @@ export default function Dashboard() {
                                     
                                     <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
                                       <div style={{ color: '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>Influence:</div>
-                                      {aiState.data.insight.influence?.map((inf: any, idx: number) => (
+                                      {aiState.data.insight.influence?.map((inf, idx: number) => (
                                         <div key={idx} style={{ paddingLeft: '8px', marginBottom: '4px' }}>
                                           ► <span style={{ color: '#cbd5e1' }}>{inf.object}:</span> {inf.severity} {inf.content}
                                         </div>
@@ -2497,7 +2614,7 @@ export default function Dashboard() {
             <div className={styles.modalTitle}>Critical Payload</div>
             <div className={styles.modalWarning}>
               Make sure to copy your personal access token now.<br/>
-              <strong>You won't be able to see it again!</strong>
+              <strong>You won&apos;t be able to see it again!</strong>
             </div>
             
             <div className={styles.modalTokenBox}>

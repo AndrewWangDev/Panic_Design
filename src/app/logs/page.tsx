@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSession, signIn } from 'next-auth/react';
-import { Activity, RefreshCw, Filter, Search, Terminal, Globe, Shield, ArrowUpRight, X } from 'lucide-react';
+import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
 import CustomSelect from '@/app/dashboard/CustomSelect';
 import styles from './logs.module.css';
 
@@ -326,7 +326,7 @@ export default function AuditLogsPage() {
         </div>
 
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Today's Invocations</div>
+          <div className={styles.kpiLabel}>Today&apos;s Invocations</div>
           <div className={styles.kpiValue} style={{ color: '#10b981' }}>
             {summary?.todayInjections ?? 0}
           </div>

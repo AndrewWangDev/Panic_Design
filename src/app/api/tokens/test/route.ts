@@ -55,7 +55,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const { token } = await req.json() as any;
+    const { token } = (await req.json()) as { token?: unknown };
     if (!token || typeof token !== 'string') {
       return NextResponse.json({ error: 'Missing token' }, { status: 400 });
     }
@@ -67,11 +67,18 @@ export async function POST(req: Request) {
       return missingChaosJwtSecretResponse();
     }
 
-    let payload: any;
+    let payload: Record<string, unknown> & {
+      userId?: string;
+      targetHost?: string;
+      fault?: string;
+      latency?: number;
+      jitter?: number;
+      w3?: [number, number];
+    };
     try {
       const secret = new TextEncoder().encode(authSecret);
       const verified = await jwtVerify(token, secret, { algorithms: ['HS256'] });
-      payload = verified.payload;
+      payload = verified.payload as typeof payload;
     } catch {
       return NextResponse.json({
         error: 'INVALID_TOKEN',
@@ -97,7 +104,7 @@ export async function POST(req: Request) {
     quotaDeductedAt = new Date();
     userId = session.user.id;
 
-    const baseUrl = (env as any)?.DATA_PLANE_URL || process.env.DATA_PLANE_URL || 'https://gateway.andrewwangdev.com';
+    const baseUrl = (env as unknown as Record<string, string | undefined>)?.DATA_PLANE_URL || process.env.DATA_PLANE_URL || 'https://gateway.andrewwangdev.com';
     const gatewayUrl = `${baseUrl.replace(/\/$/, '')}/?token=${encodeURIComponent(token)}`;
     
     const startTime = Date.now();
@@ -164,9 +171,10 @@ export async function POST(req: Request) {
       } else {
         responseBody = '';
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Data Plane probe failed:', e);
-      const isTimeout = e.name === 'TimeoutError' || (e.message && e.message.toLowerCase().includes('timeout'));
+      const errObj = (e && typeof e === 'object' ? e : null) as { name?: string; message?: string } | null;
+      const isTimeout = errObj?.name === 'TimeoutError' || Boolean(errObj?.message && errObj.message.toLowerCase().includes('timeout'));
       status = isTimeout ? 504 : 503;
       statusText = isTimeout
         ? `Gateway Timeout (Exceeded ${probeTimeoutMs / 1000}s probe window)`

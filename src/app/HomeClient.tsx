@@ -87,7 +87,7 @@ function HomeContent() {
         return;
       }
       signIn('github', { callbackUrl: '/dashboard' });
-    } catch (e) {
+    } catch {
       alert('Security verification error.');
       setIsLoggingIn(false);
     }
@@ -153,7 +153,7 @@ function HomeContent() {
             <div className={styles.betaTag}>[ Beta ] Edge-Native Chaos Gateway</div>
             <h1 className={styles.heroTitle}>Design the <span className="glow-text">Panic.</span></h1>
             <p className={styles.heroSubtitle}>
-              Don't wait for routing anomalies. Engineer them.<br/>
+              Don&apos;t wait for routing anomalies. Engineer them.<br/>
               A serverless control plane to inject precise network degradation across global edge nodes.
             </p>
             <div className={styles.heroActions}>
@@ -222,7 +222,7 @@ function HomeContent() {
                     {terminalStep >= 0 && (
                       <div className={styles.typingLine}>
                         <span className={styles.commandPrompt} />
-                        curl -i "https://gateway.andrewwangdev.com/?token=eyJhbGciOiJI..."
+                        curl -i &quot;https://gateway.andrewwangdev.com/?token=eyJhbGciOiJI...&quot;
                       </div>
                     )}
                     {terminalStep >= 1 && (
@@ -255,7 +255,7 @@ function HomeContent() {
                     <div className={styles.outputLine}>&lt; x-panic-trace-id: panic_req_9f8a7b6c</div>
                     <div className={styles.outputLine}>&lt; x-panic-action: latency_2000ms, status_502_override</div>
                     <div className={styles.outputLine}>&lt;</div>
-                    <div className={styles.typingLine}>&#123;"panic_status": "Outage Successfully Executed at Edge Node SJC"&#125;</div>
+                    <div className={styles.typingLine}>&#123;&quot;panic_status&quot;: &quot;Outage Successfully Executed at Edge Node SJC&quot;&#125;</div>
                     <span className={styles.blinkingCursor}>_</span>
                   </>
                 )}
