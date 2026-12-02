@@ -41,10 +41,14 @@ function getAuthInstance() {
       if (account?.provider === "github") {
         if (!profile?.id) return false;
 
-        // Enforce server-verified Turnstile HMAC proof cookie in production when Turnstile is active (PD-SEC-03)
+        // Enforce server-verified Turnstile HMAC proof cookie in production (Fail-Closed PD-SEC-03 / PD-INFO-04)
         const turnstileSecret = processEnv.TURNSTILE_SECRET_KEY || env.TURNSTILE_SECRET_KEY;
         const proofSecret = processEnv.AUTH_SECRET || env.AUTH_SECRET;
-        if (process.env.NODE_ENV === "production" && turnstileSecret && proofSecret) {
+        if (process.env.NODE_ENV === "production") {
+          if (!turnstileSecret || !proofSecret) {
+            console.error("[NextAuth Security] TURNSTILE_SECRET_KEY or AUTH_SECRET missing in production. Rejecting sign-in (Fail-Closed).");
+            return "/?error=TurnstileRequired";
+          }
           let proofCookie: string | undefined;
           try {
             const cookieStore = await cookies();

@@ -399,4 +399,25 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
       { target: 'httpbin.org', count: 1 }
     ]);
   });
+
+  it('normalizes bracketed, protocol-prefixed, and bare IPv6 targetUrl values consistently (PD-INFO-06)', async () => {
+    mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
+    mockChaosLogFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([
+        { injectedFault: '502', targetUrl: 'https://[2606:4700:4700::1111]/v1/ping', tokenId: null, latencyMs: 0 },
+        { injectedFault: 'TOKEN_MINTED', targetUrl: 'https://2606:4700:4700::1111', tokenId: null, latencyMs: null },
+        { injectedFault: 'TOKEN_MINTED', targetUrl: '[2606:4700:4700::1111]:8443', tokenId: null, latencyMs: null },
+        { injectedFault: 'TOKEN_MINTED', targetUrl: '2606:4700:4700::1111', tokenId: null, latencyMs: null }
+      ]);
+    mockChaosLogCount.mockResolvedValueOnce(0).mockResolvedValueOnce(4).mockResolvedValueOnce(4);
+
+    const { GET } = await import('../src/app/api/audit/logs/route');
+    const res = await GET(new Request('https://panic.andrewwangdev.com/api/audit/logs'));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.summary.topTargets).toEqual([
+      { target: '2606:4700:4700::1111', count: 4 }
+    ]);
+  });
 });

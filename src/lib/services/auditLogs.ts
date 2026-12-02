@@ -56,9 +56,17 @@ export type QueryAuditLogsResult =
   | { ok: true; data: AuditLogsPayload }
   | { ok: false; status: 429; error: 'RATE_LIMIT_EXCEEDED'; message: string; retryAfterSeconds: number };
 
+function normalizeExtractedHostname(rawHostname: string): string {
+  const lower = rawHostname.trim().toLowerCase();
+  if (lower.startsWith('[') && lower.endsWith(']')) {
+    return lower.slice(1, -1);
+  }
+  return lower;
+}
+
 /**
  * Normalizes targetUrl values across Web (`https://host:port`), Gateway (`https://host:port/path`),
- * and Agent/MCP (`host:port`) into a consistent hostname for topTargets aggregation (PD-INFO-02).
+ * and Agent/MCP (`host:port` / IPv6) into a consistent unbracketed hostname for topTargets aggregation (PD-INFO-02, PD-INFO-06).
  */
 export function extractTargetHostname(rawTarget: string | null | undefined): string {
   const value = (rawTarget || '').trim();
@@ -66,14 +74,16 @@ export function extractTargetHostname(rawTarget: string | null | undefined): str
 
   if (value.startsWith('http://') || value.startsWith('https://')) {
     try {
-      return new URL(value).hostname;
+      return normalizeExtractedHostname(new URL(value).hostname);
     } catch {
-      return value;
+      const withoutScheme = value.replace(/^https?:\/\//i, '').split(/[/?#]/)[0];
+      const fallbackParsed = parseTargetHost(withoutScheme);
+      return fallbackParsed?.hostname || normalizeExtractedHostname(withoutScheme) || value;
     }
   }
 
   const parsed = parseTargetHost(value);
-  return parsed?.hostname || value;
+  return parsed?.hostname || normalizeExtractedHostname(value);
 }
 
 /**

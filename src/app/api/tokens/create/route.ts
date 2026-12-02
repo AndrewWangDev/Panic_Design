@@ -239,12 +239,15 @@ export async function POST(req: Request) {
 
     const { jwt, tokenHint, token } = mintResult;
 
-    // Record Audit Log for Token Minting (PD-BUG-04)
+    // Record Audit Log for Token Minting (PD-BUG-04, PD-INFO-06)
     if (prisma.chaosLog && typeof prisma.chaosLog.create === 'function') {
+      const targetUrlHost = parsedTarget?.isIpv6 && !cleanHost.startsWith('[')
+        ? `[${cleanHost}]`
+        : cleanHost;
       await prisma.chaosLog.create({
         data: {
           userId: authedUserId,
-          targetUrl: `https://${cleanHost}`,
+          targetUrl: `https://${targetUrlHost}`,
           injectedFault: 'TOKEN_MINTED',
           source: 'WEB_DASHBOARD',
           tokenId: token.id,

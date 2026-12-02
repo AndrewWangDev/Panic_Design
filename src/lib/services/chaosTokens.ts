@@ -352,14 +352,29 @@ export interface ListChaosTokensResult {
   tokens: ChaosTokenListItem[];
 }
 
-/**
- * Lists recent tokens and ensures ALL currently active (unrevoked & unexpired) tokens
- * within the 7-day window are always included without 50-row truncation blindness (PD-MCP-02).
- */
-export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
-  const prisma = getPrisma();
-  const now = Date.now();
+export interface WebChaosTokenListItem extends ChaosTokenListItem {
+  config: string;
+  issuedWithSalt: number;
+  lastUsedAt: Date | string | null;
+}
 
+interface RawTokenRow {
+  id: string;
+  targetHost: string;
+  tokenHint: string;
+  isRevoked: boolean;
+  createdAt: Date | string;
+  config: string;
+  issuedWithSalt?: number;
+  lastUsedAt?: Date | string | null;
+}
+
+async function mergeActiveAndHistoricalTokens<T extends { status: string; createdAt: Date | string }>(
+  userId: string,
+  now: number,
+  mapRow: (row: RawTokenRow) => T
+): Promise<{ trueActiveCount: number; tokens: T[] }> {
+  const prisma = getPrisma();
   const [{ activeCount: trueActiveCount, activeRecords }, dbTokens] = await Promise.all([
     countActiveTokens(prisma, userId, now),
     prisma.token.findMany({
@@ -369,37 +384,13 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
     })
   ]);
 
-  const mapTokenItem = (t: {
-    id: string;
-    targetHost: string;
-    tokenHint: string;
-    isRevoked: boolean;
-    createdAt: Date | string;
-    config: string;
-  }): ChaosTokenListItem => {
-    const ttlHours = resolveTokenTtlHours(t.config);
-    const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
-    const isExpired = expiresAt <= now;
-
-    return {
-      id: t.id,
-      targetHost: t.targetHost,
-      tokenHint: t.tokenHint,
-      isRevoked: t.isRevoked,
-      isExpired,
-      status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
-      createdAt: new Date(t.createdAt).toISOString()
-    };
-  };
-
-  // Deduplicate active tokens + recent history, guaranteeing all active tokens appear first or are never truncated out
-  const mergedById = new Map<string, ChaosTokenListItem>();
+  const mergedById = new Map<string, T>();
   for (const activeRec of activeRecords) {
-    mergedById.set(activeRec.id, mapTokenItem(activeRec));
+    mergedById.set(activeRec.id, mapRow(activeRec));
   }
   for (const hist of dbTokens) {
     if (!mergedById.has(hist.id)) {
-      mergedById.set(hist.id, mapTokenItem(hist));
+      mergedById.set(hist.id, mapRow(hist));
     }
   }
 
@@ -412,7 +403,37 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   const nonActiveSlots = Math.max(0, 50 - activeItems.length);
-  const tokens = [...activeItems, ...historicalItems.slice(0, nonActiveSlots)];
+  return {
+    trueActiveCount,
+    tokens: [...activeItems, ...historicalItems.slice(0, nonActiveSlots)]
+  };
+}
+
+/**
+ * Lists recent tokens and ensures ALL currently active (unrevoked & unexpired) tokens
+ * within the 7-day window are always included without 50-row truncation blindness (PD-MCP-02).
+ */
+export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
+  const now = Date.now();
+  const { trueActiveCount, tokens } = await mergeActiveAndHistoricalTokens<ChaosTokenListItem>(
+    userId,
+    now,
+    (t) => {
+      const ttlHours = resolveTokenTtlHours(t.config);
+      const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
+      const isExpired = expiresAt <= now;
+
+      return {
+        id: t.id,
+        targetHost: t.targetHost,
+        tokenHint: t.tokenHint,
+        isRevoked: t.isRevoked,
+        isExpired,
+        status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
+        createdAt: new Date(t.createdAt).toISOString()
+      };
+    }
+  );
 
   return {
     success: true,
@@ -420,6 +441,38 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
     remainingSlots: Math.max(0, 5 - trueActiveCount),
     tokens
   };
+}
+
+/**
+ * Lists tokens for the Web Dashboard `/api/tokens` endpoint with full UI fields and
+ * active-token preservation identical to MCP/M2M (`PD-INFO-07`).
+ */
+export async function listWebChaosTokensForUser(userId: string): Promise<WebChaosTokenListItem[]> {
+  const now = Date.now();
+  const { tokens } = await mergeActiveAndHistoricalTokens<WebChaosTokenListItem>(
+    userId,
+    now,
+    (t) => {
+      const ttlHours = resolveTokenTtlHours(t.config);
+      const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
+      const isExpired = expiresAt <= now;
+
+      return {
+        id: t.id,
+        targetHost: t.targetHost,
+        tokenHint: t.tokenHint,
+        config: t.config,
+        isRevoked: t.isRevoked,
+        isExpired,
+        status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
+        issuedWithSalt: t.issuedWithSalt ?? 0,
+        lastUsedAt: t.lastUsedAt ?? null,
+        createdAt: new Date(t.createdAt).toISOString()
+      };
+    }
+  );
+
+  return tokens;
 }
 
 export type RevokeChaosTokenResult =

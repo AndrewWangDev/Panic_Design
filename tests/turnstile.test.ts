@@ -221,6 +221,33 @@ describe('Turnstile API (POST /api/turnstile)', () => {
       });
       expect(okResult).toBe(true);
       expect(mockCookieDelete).toHaveBeenCalledWith(TURNSTILE_PROOF_COOKIE_NAME);
+
+      // PD-INFO-04: Missing TURNSTILE_SECRET_KEY or AUTH_SECRET in production must Fail-Closed
+      const origTurnstileKey = mockCfEnv.TURNSTILE_SECRET_KEY;
+      const origAuthSecret = mockCfEnv.AUTH_SECRET;
+      try {
+        delete mockCfEnv.TURNSTILE_SECRET_KEY;
+        mockCookieGet.mockReturnValueOnce({ value: validProof });
+        const missingTurnstileSecretRes = await signInCb({
+          user: { name: 'Dev', email: 'dev@example.com' },
+          account: { provider: 'github' },
+          profile: { id: 123, login: 'dev' }
+        });
+        expect(missingTurnstileSecretRes).toBe('/?error=TurnstileRequired');
+
+        mockCfEnv.TURNSTILE_SECRET_KEY = origTurnstileKey;
+        delete mockCfEnv.AUTH_SECRET;
+        mockCookieGet.mockReturnValueOnce({ value: validProof });
+        const missingAuthSecretRes = await signInCb({
+          user: { name: 'Dev', email: 'dev@example.com' },
+          account: { provider: 'github' },
+          profile: { id: 123, login: 'dev' }
+        });
+        expect(missingAuthSecretRes).toBe('/?error=TurnstileRequired');
+      } finally {
+        mockCfEnv.TURNSTILE_SECRET_KEY = origTurnstileKey;
+        mockCfEnv.AUTH_SECRET = origAuthSecret;
+      }
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }

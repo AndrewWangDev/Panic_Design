@@ -7,6 +7,7 @@ const mockRefundQuota = vi.fn();
 const mockTokenCreate = vi.fn();
 const mockTokenFindMany = vi.fn().mockResolvedValue([]);
 const mockTokenUpdate = vi.fn().mockResolvedValue({});
+const mockChaosLogCreate = vi.fn().mockResolvedValue({});
 const mockUserFindFirst = vi.fn().mockResolvedValue({ id: 'user_1', jwtSalt: 'salt', githubId: 'gh_1' });
 const mockVerifyTurnstile = vi.fn().mockResolvedValue(true);
 
@@ -25,6 +26,9 @@ vi.mock('@/lib/prisma', () => ({
       findMany: (...args: unknown[]) => mockTokenFindMany(...args),
       create: mockTokenCreate,
       update: (...args: unknown[]) => mockTokenUpdate(...args),
+    },
+    chaosLog: {
+      create: (...args: unknown[]) => mockChaosLogCreate(...args),
     },
     user: {
       findUnique: vi.fn().mockResolvedValue({ jwtSalt: 'salt' }),
@@ -945,5 +949,100 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       uuidSpy.mockRestore();
       db?.close();
     }
+  });
+
+  it('writes bracketed RFC-3986 IPv6 targetUrl to audit log when creating a token for a bare IPv6 target (PD-INFO-06)', async () => {
+    mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
+    mockCheckQuota.mockResolvedValueOnce({ allowed: true });
+    mockTokenFindMany.mockResolvedValue([]);
+    mockTokenCreate.mockResolvedValueOnce({
+      id: 'tok_ipv6_1',
+      userId: 'user_1',
+      targetHost: '2606:4700:4700::1111',
+      config: JSON.stringify({ fault: '502', ttlHours: 1 }),
+      tokenHint: '',
+      issuedWithSalt: 0,
+      isRevoked: false,
+      createdAt: new Date()
+    });
+    mockChaosLogCreate.mockClear();
+
+    const prevEnv = process.env.NODE_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
+    try {
+      const { POST } = await import('../src/app/api/tokens/create/route');
+      const res = await POST(new Request('https://panic.andrewwangdev.com/api/tokens/create', {
+        method: 'POST',
+        headers: {
+          host: 'panic.andrewwangdev.com',
+          origin: 'https://panic.andrewwangdev.com',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({ targetHost: '2606:4700:4700::1111', fault: '502', customTtl: 1 })
+      }));
+      expect(res.status).toBe(200);
+      expect(mockChaosLogCreate).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          targetUrl: 'https://[2606:4700:4700::1111]',
+          injectedFault: 'TOKEN_MINTED'
+        })
+      }));
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+    }
+  });
+
+  it('preserves older active tokens with full UI fields in GET /api/tokens when >50 newer revoked tokens exist (PD-INFO-07)', async () => {
+    const { GET } = await import('../src/app/api/tokens/route');
+
+    // Unauthenticated rejected
+    mockAuth.mockResolvedValueOnce(null);
+    const unauthRes = await GET();
+    expect(unauthRes.status).toBe(401);
+
+    // Older active token + 55 newer revoked tokens
+    mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
+    mockUserFindFirst.mockResolvedValueOnce({ id: 'user_1', githubId: 'gh_1' });
+
+    const now = Date.now();
+    const olderActive = [
+      {
+        id: 'tok_web_active_1',
+        targetHost: 'api.web.example.com',
+        tokenHint: 'eyJhbGci...web1',
+        isRevoked: false,
+        config: JSON.stringify({ fault: '502', ttlHours: 24 }),
+        issuedWithSalt: 3,
+        lastUsedAt: new Date(now - 60_000),
+        createdAt: new Date(now - 7200_000)
+      }
+    ];
+    const newerRevoked = Array.from({ length: 50 }, (_, i) => ({
+      id: `tok_web_rev_${i}`,
+      targetHost: 'revoked.web.example.com',
+      tokenHint: `hint_${i}`,
+      isRevoked: true,
+      config: JSON.stringify({ fault: '500', ttlHours: 1 }),
+      issuedWithSalt: 3,
+      lastUsedAt: null,
+      createdAt: new Date(now - i * 1000)
+    }));
+
+    mockTokenFindMany
+      .mockResolvedValueOnce(olderActive)
+      .mockResolvedValueOnce(newerRevoked);
+
+    const res = await GET();
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.tokens.length).toBe(50);
+    expect(json.tokens[0]).toEqual(expect.objectContaining({
+      id: 'tok_web_active_1',
+      status: 'active',
+      isExpired: false,
+      issuedWithSalt: 3,
+      config: expect.any(String)
+    }));
+    expect(json.tokens[0].lastUsedAt).toBeTruthy();
   });
 });

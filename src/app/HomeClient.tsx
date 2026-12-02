@@ -53,6 +53,8 @@ function HomeContent() {
   const turnstileRef = React.useRef<TurnstileInstance>(null);
   const [dismissedLimitModal, setDismissedLimitModal] = useState(false);
   const showLimitModal = (searchParams?.get('error') === 'EnrollmentFull') && !dismissedLimitModal;
+  const [dismissedTurnstileModal, setDismissedTurnstileModal] = useState(false);
+  const showTurnstileModal = (searchParams?.get('error') === 'TurnstileRequired') && !dismissedTurnstileModal;
 
   const handleLogin = () => {
     setIsLoggingIn(true);
@@ -135,6 +137,40 @@ function HomeContent() {
               <a href="mailto:support@andrewwangdev.com?subject=panic.design Beta Access Request" style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,59,48,0.1)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.3)', textDecoration: 'none', fontWeight: 600, display: 'inline-block' }}>
                 CONTACT ADMINISTRATOR
               </a>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showTurnstileModal && (
+        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
+          <div style={{ background: '#111', border: '1px solid rgba(245,158,11,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
+            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#f59e0b', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
+              <ShieldAlert size={24} /> SECURITY VERIFICATION REQUIRED
+            </h2>
+            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+              Your anti-bot verification session expired (5-minute window exceeded during GitHub authorization) or the verification cookie was blocked by browser privacy settings. Please retry sign-in to complete Turnstile verification.
+            </p>
+            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+              <button
+                onClick={() => {
+                  setDismissedTurnstileModal(true);
+                  router.replace('/');
+                }}
+                style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}
+              >
+                DISMISS
+              </button>
+              <button
+                onClick={() => {
+                  setDismissedTurnstileModal(true);
+                  router.replace('/');
+                  handleLogin();
+                }}
+                style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.35)', cursor: 'pointer', fontWeight: 600 }}
+              >
+                RETRY SIGN IN
+              </button>
             </div>
           </div>
         </div>

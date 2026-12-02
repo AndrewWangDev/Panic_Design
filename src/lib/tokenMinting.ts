@@ -59,6 +59,8 @@ export interface ActiveTokenFullRecord {
   isRevoked: boolean;
   createdAt: Date | string;
   config: string;
+  issuedWithSalt?: number;
+  lastUsedAt?: Date | string | null;
 }
 
 /**
@@ -88,7 +90,9 @@ export async function countActiveTokens(
       tokenHint: true,
       isRevoked: true,
       createdAt: true,
-      config: true
+      config: true,
+      issuedWithSalt: true,
+      lastUsedAt: true
     }
   });
 
@@ -105,7 +109,9 @@ export async function countActiveTokens(
         tokenHint: t.tokenHint || '',
         isRevoked: Boolean((t as { isRevoked?: boolean }).isRevoked),
         createdAt: t.createdAt,
-        config: t.config
+        config: t.config,
+        issuedWithSalt: (t as { issuedWithSalt?: number }).issuedWithSalt ?? 0,
+        lastUsedAt: (t as { lastUsedAt?: Date | string | null }).lastUsedAt ?? null
       });
     }
   }
