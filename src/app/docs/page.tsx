@@ -349,7 +349,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>source</code></td>
                 <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>ALL</td>
-                <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Filter by ingress origin: <code style={codeStyle}>WEB_DASHBOARD</code>, <code style={codeStyle}>AGENT_API</code>, <code style={codeStyle}>DIRECT_DATA_PLANE</code>.</td>
+                <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Filter by ingress origin: <code style={codeStyle}>WEB_DASHBOARD</code>, <code style={codeStyle}>AGENT_API</code> (inherited by gateway logs for REST/MCP tokens), or <code style={codeStyle}>DIRECT_DATA_PLANE</code> (legacy/direct tokens without source claim).</td>
               </tr>
               <tr style={{ borderBottom: '1px solid #222' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>fault</code></td>
@@ -377,7 +377,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
             lineHeight: 1.6,
             overflowX: 'auto'
           }}>
-{`curl -s "https://panic.andrewwangdev.com/api/audit/logs?limit=10&source=DIRECT_DATA_PLANE" \\
+{`curl -s "https://panic.andrewwangdev.com/api/audit/logs?limit=10&target=api.example.com" \\
   -H "Authorization: Bearer $PANIC_DESIGN_API_KEY"`}
           </pre>
         </div>

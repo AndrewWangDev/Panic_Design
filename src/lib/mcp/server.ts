@@ -241,9 +241,9 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_query_audit_logs',
     {
       title: 'Query Audit Logs',
-      description: 'Query paginated ChaosLog records and aggregated KPI summary metrics. Useful after sending traffic through gateway.andrewwangdev.com (filter with source="DIRECT_DATA_PLANE") to verify injected faults, edgeColo, statusCode, and latencyMs.',
+      description: 'Query paginated ChaosLog records and aggregated KPI summary metrics. Useful after sending traffic through gateway.andrewwangdev.com: filter by target and/or fault (omit source or note that gateway execution logs inherit the minted token source, e.g. AGENT_API for MCP/REST tokens), then correlate matching entries by tokenId, rayId, and executedAt timestamp.',
       inputSchema: z.strictObject({
-        source: z.enum(['WEB_DASHBOARD', 'AGENT_API', 'DIRECT_DATA_PLANE']).optional().describe('Optional ingress source filter'),
+        source: z.enum(['WEB_DASHBOARD', 'AGENT_API', 'DIRECT_DATA_PLANE']).optional().describe('Optional ingress source filter (MCP/REST-minted tokens inherit source="AGENT_API" in gateway execution logs; omit to inspect all sources)'),
         fault: z.string().optional().describe('Optional injectedFault filter (e.g. "502", "504", "429", "444", "latency", "TOKEN_MINTED")'),
         target: z.string().optional().describe('Optional targetUrl substring filter'),
         page: z.number().int().min(1).default(1).describe('1-based page number'),
@@ -367,8 +367,8 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
 
 1. Call \`panic_get_quota_status\` to check remaining active slots and quota.
 2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first).
-3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\` headers.
-4. Call \`panic_query_audit_logs\` with \`source="DIRECT_DATA_PLANE"\` to confirm the gateway recorded the fault telemetry.
+3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
+4. Call \`panic_query_audit_logs\` filtering by \`target="${targetHost}"\` (and optionally \`fault\`; omit \`source\` since gateway logs inherit the minted token's \`source\`, e.g. \`AGENT_API\`), then correlate the returned logs using this run's \`tokenId\`, \`rayId\`, and \`executedAt\` timestamp to confirm \`injectedFault\`, \`edgeColo\`, \`statusCode\`, and \`latencyMs\`.
 5. Call \`panic_revoke_chaos_token\` with the \`tokenId\` once verification finishes so the slot is cleanly released.`
           }
         }

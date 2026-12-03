@@ -652,4 +652,38 @@ describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
     expect(mintJson.result.structuredContent.activeTokensCount).toBe(3);
     expect(mintJson.result.structuredContent.remainingSlots).toBe(2);
   });
+
+  it('guides agents to filter audit logs by target/fault and correlate tokenId, rayId, and executedAt instead of source=DIRECT_DATA_PLANE', async () => {
+    const { POST } = await import('../src/app/api/mcp/route');
+
+    const toolsRes = await POST(buildMcpPostRequest({ jsonrpc: '2.0', id: 500, method: 'tools/list' }));
+    const toolsJson = await parseMcpRpcResponse(toolsRes);
+    const queryTool = toolsJson.result.tools.find((t: { name: string }) => t.name === 'panic_query_audit_logs');
+    expect(queryTool.description).not.toContain('filter with source="DIRECT_DATA_PLANE"');
+    expect(queryTool.description).toContain('target');
+    expect(queryTool.description).toContain('fault');
+    expect(queryTool.description).toContain('tokenId');
+    expect(queryTool.description).toContain('rayId');
+    expect(queryTool.description).toContain('executedAt');
+
+    const promptRes = await POST(
+      buildMcpPostRequest({
+        jsonrpc: '2.0',
+        id: 501,
+        method: 'prompts/get',
+        params: {
+          name: 'chaos_resilience_experiment',
+          arguments: { targetHost: 'api.example.com', faultScenario: '502 Bad Gateway' }
+        }
+      })
+    );
+    const promptJson = await parseMcpRpcResponse(promptRes);
+    const promptText = promptJson.result.messages[0].content.text as string;
+    expect(promptText).not.toContain('source="DIRECT_DATA_PLANE"');
+    expect(promptText).toContain('target="api.example.com"');
+    expect(promptText).toContain('fault');
+    expect(promptText).toContain('tokenId');
+    expect(promptText).toContain('rayId');
+    expect(promptText).toContain('executedAt');
+  });
 });
