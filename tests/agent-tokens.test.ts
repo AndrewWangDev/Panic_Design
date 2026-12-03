@@ -442,4 +442,23 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
   });
+
+  it('preserves M2M fractional packetLoss (e.g. 2.5%) and 0.05h TTL contract (PD-F04a, PD-F04b)', async () => {
+    const { POST } = await import('../src/app/api/v1/chaos/tokens/route');
+    const res = await POST(new Request('https://panic.andrewwangdev.com/api/v1/chaos/tokens', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer pd_live_test',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({
+        targetHost: 'example.com',
+        fault: 'latency',
+        latency: 200,
+        packetLoss: 2.5,
+        customTtl: 0.05
+      })
+    }));
+    expect(res.status).toBe(200);
+  });
 });

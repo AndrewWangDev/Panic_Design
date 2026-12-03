@@ -6,6 +6,7 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { jwtVerify } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { missingChaosJwtSecretResponse, requireChaosJwtSecret } from '@/lib/tokenMinting';
+import { isValidNonZeroCoord, resolveTelemetryW1 } from '@/lib/chaosParams';
 
 async function resolveHostIp(rawHost: string): Promise<string | null> {
   const { ips, primaryIp } = await resolveHostIps(rawHost);
@@ -211,44 +212,43 @@ export async function POST(req: Request) {
       });
     }
 
+    // Extract colo and abort reasons first so missing/0,0 W1 can be disambiguated (PD-F03b)
+    const colo = resHeaders.get('x-panic-colo') || 'UNKNOWN';
+    const chaosReason = resHeaders.get('X-Chaos-Reason');
+    const chaosClientContext = resHeaders.get('X-Chaos-Client-Context');
+    const mutilatedStrategy = resHeaders.get('X-Chaos-Mutilated') || resHeaders.get('x-chaos-mutilated');
+
     // Extract headers for valid edge chaos telemetry
     const hdrW1 = resHeaders.get('x-panic-w1');
     const hdrW3 = resHeaders.get('x-panic-w3');
     const hdrT2 = resHeaders.get('x-panic-t2');
     const hdrT3 = resHeaders.get('x-panic-t3');
 
-    let w1 = [0, 0];
-    let w3 = [0, 0];
+    const { w1, w1Source } = resolveTelemetryW1(hdrW1, colo);
+    let w3: [number, number] | null = null;
     let t2 = 0;
     let t3 = 0;
 
-    if (hdrW1) w1 = hdrW1.split(',').map(Number);
     if (hdrT2) t2 = Math.max(0, Number(hdrT2) || 0);
     if (hdrT3) t3 = Math.max(0, Number(hdrT3) || 0);
 
-    // Fallbacks if data plane headers are missing
-    if (!hdrW1) w1 = [-118.2437, 34.0522]; // Mock CF LAX
-
     // W3 fallback for missing data plane headers
-    if (hdrW3 && hdrW3 !== '0,0') {
-      w3 = hdrW3.split(',').map(Number);
-    } else if (payload.w3 && Array.isArray(payload.w3) && payload.w3.length === 2) {
+    if (hdrW3 && hdrW3 !== '0,0' && hdrW3.toLowerCase() !== 'unknown') {
+      const parsedW3 = hdrW3.split(',').map((s) => Number(s.trim()));
+      w3 = isValidNonZeroCoord(parsedW3) ? parsedW3 : null;
+    } else if (isValidNonZeroCoord(payload.w3)) {
       w3 = payload.w3;
     } else if (payload.targetHost) {
       try {
         const address = await resolveHostIp(payload.targetHost);
         if (address && !isPrivateIp(address)) {
           const coords = await resolveGeoCoordinates(address);
-          w3 = coords || [0, 0];
-        } else {
-          w3 = [0, 0];
+          w3 = isValidNonZeroCoord(coords) ? coords : null;
         }
       } catch (geoErr) {
         console.warn('Fallback W3 resolution failed:', geoErr);
-        w3 = [0, 0];
+        w3 = null;
       }
-    } else {
-      w3 = [0, 0];
     }
 
     // Calculate Final Timings
@@ -258,12 +258,6 @@ export async function POST(req: Request) {
     const t3_visual = t3 / 2; // W2 -> W3 single trip
     let t1_visual = (t1_total_net - t2 - t3) / 2; // W1 -> W2 single trip
     if (t1_visual < 5) t1_visual = 5; // Prevent negative rendering visually
-
-    // Extract colo and abort reasons
-    const colo = resHeaders.get('x-panic-colo') || 'UNKNOWN';
-    const chaosReason = resHeaders.get('X-Chaos-Reason');
-    const chaosClientContext = resHeaders.get('X-Chaos-Client-Context');
-    const mutilatedStrategy = resHeaders.get('X-Chaos-Mutilated') || resHeaders.get('x-chaos-mutilated');
 
     // Resolve IP purely for terminal visual logging
     let resolvedIp = 'Unknown IP';
@@ -287,7 +281,9 @@ export async function POST(req: Request) {
       isGatewayError: false,
       totalLatency: t1_total_net,
       telemetry: {
-         w1, w3,
+         w1,
+         w1Source,
+         w3,
          t1: t1_visual,
          t2: t2,
          t3: t3_visual,

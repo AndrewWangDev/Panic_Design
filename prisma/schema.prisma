@@ -74,4 +74,5 @@ model ChaosLog {
   
   @@index([userId, executedAt]) 
   @@index([userId, source])
+  @@index([executedAt])
 }

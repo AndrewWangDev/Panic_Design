@@ -1,4 +1,16 @@
 import { z } from 'zod';
+import {
+  DEFAULT_JITTER_MS,
+  DEFAULT_LATENCY_MS,
+  JITTER_MAX_MS,
+  JITTER_MIN_MS,
+  LATENCY_MAX_MS,
+  LATENCY_MIN_MS,
+  PACKET_LOSS_MAX,
+  PACKET_LOSS_MIN,
+  WEB_TTL_MINUTES_MAX,
+  WEB_TTL_MINUTES_MIN,
+} from '@/lib/chaosParams';
 
 /**
  * Zod runtime schemas and validation guards for Cloudflare Workers AI outputs.
@@ -53,13 +65,40 @@ export type AIOpsResponse = z.infer<typeof AIOpsResponseSchema>;
 export const AutoFillDataSchema = z.object({
   targetHostname: z.string().default(''),
   scope: z.enum(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']).default('Global'),
-  tokenTtl: z.number().min(1).max(10080).default(60),
+  tokenTtl: z.number().int().min(WEB_TTL_MINUTES_MIN).max(WEB_TTL_MINUTES_MAX).default(60),
   faultType: z.enum(['latency', '502', '504', '429', '444']).default('latency'),
   distribution: z.enum(['Uniform', 'Normal', 'Spikes']).nullable().default(null),
-  baseLatency: z.number().int().min(0).max(60000).nullable().default(null),
-  jitter: z.number().min(0).max(60000).nullable().default(null),
-  packetLoss: z.number().min(0).max(100).nullable().default(null),
+  baseLatency: z.number().int().min(LATENCY_MIN_MS).max(LATENCY_MAX_MS).nullable().default(null),
+  jitter: z.number().int().min(JITTER_MIN_MS).max(JITTER_MAX_MS).nullable().default(null),
+  packetLoss: z.number().int().min(PACKET_LOSS_MIN).max(PACKET_LOSS_MAX).nullable().default(null),
   mutilationStrategy: z.enum(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']).default('None')
+}).superRefine((val, ctx) => {
+  if (val.faultType === 'latency') {
+    const effLatency = val.baseLatency ?? DEFAULT_LATENCY_MS;
+    const effJitter = val.jitter ?? DEFAULT_JITTER_MS;
+    if (effJitter > effLatency) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['jitter'],
+        message: `Effective jitter (${effJitter}ms) cannot exceed effective base latency (${effLatency}ms).`
+      });
+    }
+    return;
+  }
+
+  if (
+    val.distribution !== null ||
+    val.baseLatency !== null ||
+    val.jitter !== null ||
+    val.packetLoss !== null ||
+    val.mutilationStrategy !== 'None'
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['faultType'],
+      message: 'Non-latency fault types require null traffic degradation fields and mutilationStrategy="None".'
+    });
+  }
 });
 
 export const AutoFillResponseSchema = z.object({

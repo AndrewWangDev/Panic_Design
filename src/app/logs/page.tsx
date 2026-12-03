@@ -164,9 +164,10 @@ export default function AuditLogsPage() {
 
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [summary, setSummary] = useState<AuditSummary | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [hasLoadedLogs, setHasLoadedLogs] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
+  const isLoading = status === 'loading' || (isLoggedIn && !hasLoadedLogs);
 
   // Filters
   const [sourceFilter, setSourceFilter] = useState('ALL');
@@ -194,18 +195,40 @@ export default function AuditLogsPage() {
     } catch (err) {
       console.error('Failed to fetch audit logs:', err);
     } finally {
-      setIsLoading(false);
+      setHasLoadedLogs(true);
       if (isManual) setIsRefreshing(false);
     }
   }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
 
   useEffect(() => {
-    if (isLoggedIn) {
-      fetchLogs();
-    } else if (status !== 'loading') {
-      setIsLoading(false);
-    }
-  }, [isLoggedIn, status, fetchLogs]);
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    const loadInitial = async () => {
+      try {
+        const params = new URLSearchParams({ limit: '50' });
+        if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
+        if (faultFilter !== 'ALL') params.set('fault', faultFilter);
+        if (targetSearch.trim()) params.set('target', targetSearch.trim());
+
+        const res = await fetch(`/api/audit/logs?${params.toString()}`);
+        if (!cancelled && res.ok) {
+          const data = await res.json();
+          if (data.success) {
+            setLogs(data.logs || []);
+            setSummary(data.summary || null);
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch audit logs:', err);
+      } finally {
+        if (!cancelled) setHasLoadedLogs(true);
+      }
+    };
+    void loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
 
   // Auto-refresh interval with Page Visibility API support
   useEffect(() => {
@@ -322,7 +345,7 @@ export default function AuditLogsPage() {
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Total Injections</div>
           <div className={styles.kpiValue}>{summary?.totalInjections ?? logs.length}</div>
-          <div className={styles.kpiSub}>Lifetime recorded chaos events</div>
+          <div className={styles.kpiSub}>Recorded chaos events (180-day retention window)</div>
         </div>
 
         <div className={styles.kpiCard}>

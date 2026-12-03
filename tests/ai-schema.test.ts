@@ -136,5 +136,116 @@ describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
       expect(result.status).toBe('error');
       expect(result.data).toBeNull();
     });
+
+    it('rejects decimal packetLoss and implicit jitter > effective default baseLatency (PD-F04a)', () => {
+      const decimalLoss = validateAutoFillResponse({
+        status: 'success',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtl: 15,
+          faultType: 'latency',
+          distribution: 'Uniform',
+          baseLatency: 100,
+          jitter: 10,
+          packetLoss: 2.5,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(decimalLoss.status).toBe('error');
+      expect(decimalLoss.data).toBeNull();
+
+      const excessiveImplicitJitter = validateAutoFillResponse({
+        status: 'success',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtl: 15,
+          faultType: 'latency',
+          distribution: null,
+          baseLatency: null, // Effective default 50ms
+          jitter: 500, // Exceeds effective default 50ms
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(excessiveImplicitJitter.status).toBe('error');
+      expect(excessiveImplicitJitter.data).toBeNull();
+
+      const validImplicitJitter = validateAutoFillResponse({
+        status: 'success',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtl: 15,
+          faultType: 'latency',
+          distribution: null,
+          baseLatency: null,
+          jitter: 50,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(validImplicitJitter.status).toBe('success');
+      expect(validImplicitJitter.data?.jitter).toBe(50);
+    });
+
+    it('supports Unexpected EOF & Type Poisoning for latency and requires normalized "None" for non-latency (PD-F02, PD-F04a)', () => {
+      for (const strategy of ['Unexpected EOF', 'Type Poisoning'] as const) {
+        const res = validateAutoFillResponse({
+          status: 'success',
+          data: {
+            targetHostname: 'api.example.com',
+            scope: 'Global',
+            tokenTtl: 60,
+            faultType: 'latency',
+            distribution: 'Uniform',
+            baseLatency: 200,
+            jitter: 20,
+            packetLoss: 0,
+            mutilationStrategy: strategy
+          }
+        });
+        expect(res.status).toBe('success');
+        expect(res.data?.mutilationStrategy).toBe(strategy);
+      }
+
+      const leakedMutilation = validateAutoFillResponse({
+        status: 'warning',
+        conflict_reason: 'HTTP error conflicts with payload mutation',
+        resolution: 'Ignored traffic/payload mutations',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtl: 15,
+          faultType: '502',
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'Unexpected EOF'
+        }
+      });
+      expect(leakedMutilation.status).toBe('error');
+
+      const validNormalizedWarning = validateAutoFillResponse({
+        status: 'warning',
+        conflict_reason: 'HTTP error conflicts with payload mutation',
+        resolution: 'Ignored traffic/payload mutations',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtl: 15,
+          faultType: '502',
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(validNormalizedWarning.status).toBe('warning');
+      expect(validNormalizedWarning.data?.mutilationStrategy).toBe('None');
+    });
   });
 });

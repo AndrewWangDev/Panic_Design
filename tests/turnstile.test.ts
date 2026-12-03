@@ -111,6 +111,35 @@ describe('Turnstile API (POST /api/turnstile)', () => {
     expect(json.success).toBe(true);
   });
 
+  it('fails closed with 500 before verifyTurnstileToken when AUTH_SECRET is missing in production (PD-F08d)', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    const origAuthSecret = mockCfEnv.AUTH_SECRET;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
+    delete mockCfEnv.AUTH_SECRET;
+    const prevProcessAuth = process.env.AUTH_SECRET;
+    delete process.env.AUTH_SECRET;
+    try {
+      const { POST } = await import('../src/app/api/turnstile/route');
+      const req = new Request('https://panic.andrewwangdev.com/api/turnstile', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'cf-connecting-ip': '203.0.113.196'
+        },
+        body: JSON.stringify({ token: '0.valid_turnstile_token_example_1234567890' })
+      });
+      const res = await POST(req);
+      expect(res.status).toBe(500);
+      const json = await res.json();
+      expect(json.success).toBe(false);
+      expect(mockVerifyTurnstileToken).not.toHaveBeenCalled();
+    } finally {
+      mockCfEnv.AUTH_SECRET = origAuthSecret;
+      if (prevProcessAuth !== undefined) process.env.AUTH_SECRET = prevProcessAuth;
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+    }
+  });
+
   it('enforces IP rate limiting (15 req/min)', async () => {
     mockVerifyTurnstileToken.mockResolvedValue(true);
     const { POST } = await import('../src/app/api/turnstile/route');

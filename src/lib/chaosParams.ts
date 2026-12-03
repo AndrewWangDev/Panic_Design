@@ -1,0 +1,323 @@
+import { EDGE_TOPOLOGY, findBestColo, interpolateGreatCircle } from '@/lib/lgpa';
+
+/**
+ * Shared Chaos Parameter boundaries, canonical integer-second TTL helpers,
+ * and LGPA telemetry validation utilities (PD-F04a, PD-F04b, PD-F03b).
+ */
+
+export const LATENCY_MIN_MS = 0;
+export const LATENCY_MAX_MS = 10000;
+export const JITTER_MIN_MS = 0;
+export const JITTER_MAX_MS = 10000;
+export const PACKET_LOSS_MIN = 0;
+export const PACKET_LOSS_MAX = 100;
+
+export const DEFAULT_LATENCY_MS = 50;
+export const DEFAULT_JITTER_MS = 0;
+export const DEFAULT_PACKET_LOSS = 0;
+
+export const WEB_TTL_HOURS_MIN = 0.05;
+export const WEB_TTL_HOURS_MAX = 168;
+export const WEB_TTL_MINUTES_MIN = 3;
+export const WEB_TTL_MINUTES_MAX = 10080;
+export const WEB_TTL_SECONDS_MIN = 180;
+export const WEB_TTL_SECONDS_MAX = 604800;
+
+export type TtlPreset = '15m' | '1h' | '12h' | '24h' | 'custom';
+
+export const PRESET_TTL_MINUTES: Record<Exclude<TtlPreset, 'custom'>, number> = {
+  '15m': 15,
+  '1h': 60,
+  '12h': 720,
+  '24h': 1440,
+};
+
+export const PRESET_TTL_HOURS: Record<Exclude<TtlPreset, 'custom'>, number> = {
+  '15m': 0.25,
+  '1h': 1,
+  '12h': 12,
+  '24h': 24,
+};
+
+/**
+ * Converts validated integer minutes (3–10080) into exact canonical integer seconds.
+ */
+export function minutesToTtlSeconds(minutes: number): number {
+  if (!Number.isInteger(minutes) || minutes < WEB_TTL_MINUTES_MIN || minutes > WEB_TTL_MINUTES_MAX) {
+    throw new RangeError(`TTL minutes must be an integer between ${WEB_TTL_MINUTES_MIN} and ${WEB_TTL_MINUTES_MAX}.`);
+  }
+  return minutes * 60;
+}
+
+/**
+ * Resolves exact canonical integer TTL seconds and derived hours for Web token creation.
+ * Supports canonical `ttlSeconds` (integer 180–604800) or legacy `customTtl` hours (0.05–168).
+ */
+export function resolveWebTtlSeconds(input: {
+  ttlSeconds?: unknown;
+  customTtl?: unknown;
+}): { ok: true; expSeconds: number; ttlHours: number } | { ok: false; message: string } {
+  if (input.ttlSeconds !== undefined && input.ttlSeconds !== null) {
+    if (
+      typeof input.ttlSeconds !== 'number' ||
+      !Number.isInteger(input.ttlSeconds) ||
+      input.ttlSeconds < WEB_TTL_SECONDS_MIN ||
+      input.ttlSeconds > WEB_TTL_SECONDS_MAX
+    ) {
+      return {
+        ok: false,
+        message: `TTL seconds must be an integer between ${WEB_TTL_SECONDS_MIN} and ${WEB_TTL_SECONDS_MAX}.`
+      };
+    }
+    return {
+      ok: true,
+      expSeconds: input.ttlSeconds,
+      ttlHours: input.ttlSeconds / 3600
+    };
+  }
+
+  if (input.customTtl !== undefined && input.customTtl !== null) {
+    if (
+      typeof input.customTtl !== 'number' ||
+      !Number.isFinite(input.customTtl) ||
+      input.customTtl < WEB_TTL_HOURS_MIN ||
+      input.customTtl > WEB_TTL_HOURS_MAX
+    ) {
+      return {
+        ok: false,
+        message: `TTL must be between ${WEB_TTL_HOURS_MIN} and ${WEB_TTL_HOURS_MAX} hours.`
+      };
+    }
+    return {
+      ok: true,
+      expSeconds: Math.floor(input.customTtl * 3600),
+      ttlHours: input.customTtl
+    };
+  }
+
+  // Default 15 minutes (900 seconds)
+  return { ok: true, expSeconds: 900, ttlHours: 0.25 };
+}
+
+/**
+ * Maps AI-generated integer minutes (3–10080) to exact Dashboard TTL state without lossy float rounding.
+ */
+export function aiMinutesToWebTtlState(minutes: number): {
+  ttl: TtlPreset;
+  customTtlHours: number;
+  customTtlSeconds: number | null;
+} {
+  const expSeconds = minutesToTtlSeconds(minutes);
+  for (const [preset, presetMins] of Object.entries(PRESET_TTL_MINUTES)) {
+    if (minutes === presetMins) {
+      return {
+        ttl: preset as Exclude<TtlPreset, 'custom'>,
+        customTtlHours: PRESET_TTL_HOURS[preset as Exclude<TtlPreset, 'custom'>],
+        customTtlSeconds: null
+      };
+    }
+  }
+  return {
+    ttl: 'custom',
+    customTtlHours: expSeconds / 3600,
+    customTtlSeconds: expSeconds
+  };
+}
+
+/**
+ * Resolves the Dashboard form's current TTL into exact integer minutes for AutoFill context.
+ */
+export function resolveFormTtlMinutes(input: {
+  ttl: TtlPreset | string;
+  customTtl: number;
+  customTtlSeconds: number | null;
+}): number {
+  if (input.ttl !== 'custom' && input.ttl in PRESET_TTL_MINUTES) {
+    return PRESET_TTL_MINUTES[input.ttl as Exclude<TtlPreset, 'custom'>];
+  }
+  if (typeof input.customTtlSeconds === 'number' && Number.isFinite(input.customTtlSeconds)) {
+    return Math.min(WEB_TTL_MINUTES_MAX, Math.max(WEB_TTL_MINUTES_MIN, Math.round(input.customTtlSeconds / 60)));
+  }
+  const mins = Math.round((Number(input.customTtl) || 0.25) * 60);
+  return Math.min(WEB_TTL_MINUTES_MAX, Math.max(WEB_TTL_MINUTES_MIN, mins));
+}
+
+/**
+ * Builds the Web `/api/tokens/create` TTL payload from Dashboard form state.
+ * Preserves canonical `ttlSeconds` for presets and AI-applied minutes, while retaining
+ * `customTtl` hours for manual hour edits and legacy compatibility.
+ */
+export function buildWebTtlCreatePayload(input: {
+  ttl: TtlPreset | string;
+  customTtl: number;
+  customTtlSeconds: number | null;
+}): { customTtl: number; ttlSeconds?: number } {
+  if (input.ttl !== 'custom' && input.ttl in PRESET_TTL_MINUTES) {
+    const mins = PRESET_TTL_MINUTES[input.ttl as Exclude<TtlPreset, 'custom'>];
+    return {
+      customTtl: PRESET_TTL_HOURS[input.ttl as Exclude<TtlPreset, 'custom'>],
+      ttlSeconds: mins * 60
+    };
+  }
+  if (typeof input.customTtlSeconds === 'number' && Number.isInteger(input.customTtlSeconds)) {
+    return {
+      customTtl: input.customTtlSeconds / 3600,
+      ttlSeconds: input.customTtlSeconds
+    };
+  }
+  return { customTtl: input.customTtl };
+}
+
+export type W1CoordSource = 'measured' | 'colo_dict' | 'unknown' | 'missing';
+
+export function isValidNonZeroCoord(coord: unknown): coord is [number, number] {
+  if (!Array.isArray(coord) || coord.length !== 2) return false;
+  const [lng, lat] = coord;
+  if (typeof lng !== 'number' || typeof lat !== 'number') return false;
+  if (!Number.isFinite(lng) || !Number.isFinite(lat)) return false;
+  if (lng === 0 && lat === 0) return false;
+  return lng >= -180 && lng <= 180 && lat >= -90 && lat <= 90;
+}
+
+/**
+ * Parses `x-panic-w1` header safely without treating `'0,0'` / `'unknown'` as Null Island
+ * and without fabricating LAX when coordinates are missing or unknown (`PD-F03b`).
+ */
+export function resolveTelemetryW1(
+  rawHeader: string | null | undefined,
+  colo: string | null | undefined
+): { w1: [number, number] | null; w1Source: W1CoordSource } {
+  const trimmed = typeof rawHeader === 'string' ? rawHeader.trim() : '';
+
+  if (trimmed && trimmed.toLowerCase() !== 'unknown' && trimmed !== '0,0') {
+    const parts = trimmed.split(',').map((s) => Number(s.trim()));
+    if (isValidNonZeroCoord(parts)) {
+      return { w1: parts, w1Source: 'measured' };
+    }
+  }
+
+  const normalizedColo = typeof colo === 'string' ? colo.trim().toUpperCase() : '';
+  if (normalizedColo && normalizedColo in EDGE_TOPOLOGY) {
+    const dictCoords = EDGE_TOPOLOGY[normalizedColo];
+    return { w1: [dictCoords.lng, dictCoords.lat], w1Source: 'colo_dict' };
+  }
+
+  return {
+    w1: null,
+    w1Source: trimmed ? 'unknown' : 'missing'
+  };
+}
+
+export interface LgpaBaselineState {
+  t1: number | null;
+  w2: [number, number] | null;
+  w2Colo: string | null;
+  w2Dist: number | null;
+}
+
+/**
+ * Evaluates LGPA spatial arbitration with explicit W1/W3 coordinate validation
+ * BEFORE Hysteresis checks, resetting stale baseline refs whenever coordinates are invalid (`PD-F03b`).
+ */
+export function computeLgpaTelemetryStep(params: {
+  t1OneWayMs: number;
+  t3OneWayMs: number;
+  w1: [number, number] | null | undefined;
+  w3: [number, number] | null | undefined;
+  reportedColo: string | null | undefined;
+  isFirst: boolean;
+  baseline: LgpaBaselineState;
+}): {
+  w2: [number, number] | null;
+  w2Colo: string;
+  w2Distance: number;
+  alpha: number;
+  isHysteresisTriggered: boolean;
+  t1DeltaPercent: number;
+  t1DeltaSign: '+' | '-';
+  skippedReason: 'invalid_coordinates' | null;
+  nextBaseline: LgpaBaselineState;
+} {
+  const T1 = (params.t1OneWayMs ?? 0) * 2;
+  const T3 = (params.t3OneWayMs ?? 0) * 2;
+  const reportedColo = params.reportedColo || 'UNKNOWN';
+
+  let alpha = T3 > 0 ? T1 / (T1 + T3) : 0.05;
+  alpha = Math.max(0.02, Math.min(0.98, alpha));
+
+  // Verify BOTH W1 and W3 are valid finite non-zero coordinates BEFORE checking Hysteresis
+  if (!isValidNonZeroCoord(params.w1) || !isValidNonZeroCoord(params.w3)) {
+    return {
+      w2: null,
+      w2Colo: reportedColo,
+      w2Distance: 0,
+      alpha,
+      isHysteresisTriggered: false,
+      t1DeltaPercent: 0,
+      t1DeltaSign: '+',
+      skippedReason: 'invalid_coordinates',
+      nextBaseline: {
+        t1: null,
+        w2: null,
+        w2Colo: null,
+        w2Dist: null
+      }
+    };
+  }
+
+  let minDistance = 0;
+  let isHysteresisTriggered = false;
+  let t1DeltaPercent = 0;
+  let t1DeltaSign: '+' | '-' = '+';
+
+  if (!params.isFirst && params.baseline.t1 !== null && params.baseline.w2) {
+    const delta = T1 - params.baseline.t1;
+    t1DeltaPercent = Math.abs(delta / Math.max(1, params.baseline.t1)) * 100;
+    t1DeltaSign = delta >= 0 ? '+' : '-';
+    if (t1DeltaPercent < 40) {
+      isHysteresisTriggered = true;
+    }
+  }
+
+  if (isHysteresisTriggered && params.baseline.w2) {
+    return {
+      w2: params.baseline.w2,
+      w2Colo: params.baseline.w2Colo || 'UNKNOWN',
+      w2Distance: params.baseline.w2Dist || 0,
+      alpha,
+      isHysteresisTriggered: true,
+      t1DeltaPercent,
+      t1DeltaSign,
+      skippedReason: null,
+      nextBaseline: params.baseline
+    };
+  }
+
+  const [w2Lng, w2Lat] = interpolateGreatCircle(
+    params.w1[1],
+    params.w1[0],
+    params.w3[1],
+    params.w3[0],
+    alpha
+  );
+  const w2: [number, number] = [w2Lng, w2Lat];
+  const result = findBestColo(w2Lat, w2Lng, params.w1[1], params.w1[0], params.w3[1], params.w3[0]);
+  minDistance = result.distance;
+
+  return {
+    w2,
+    w2Colo: result.name,
+    w2Distance: minDistance,
+    alpha,
+    isHysteresisTriggered: false,
+    t1DeltaPercent,
+    t1DeltaSign,
+    skippedReason: null,
+    nextBaseline: {
+      t1: T1,
+      w2,
+      w2Colo: result.name,
+      w2Dist: minDistance
+    }
+  };
+}

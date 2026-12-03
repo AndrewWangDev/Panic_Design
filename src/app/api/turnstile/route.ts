@@ -38,10 +38,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ success: false, error: 'Invalid turnstile token format' }, { status: 400 });
     }
 
-    const isValid = await verifyTurnstileToken(token);
-    if (!isValid) return NextResponse.json({ success: false, error: 'Invalid turnstile token' }, { status: 403 });
-
-    const response = NextResponse.json({ success: true });
     let cfEnv: Record<string, string | undefined> = {};
     try {
       cfEnv = (getCloudflareContext().env as unknown as Record<string, string | undefined>) || {};
@@ -49,6 +45,15 @@ export async function POST(req: Request) {
       // Fallback outside Cloudflare Workers runtime
     }
     const authSecret = process['env']?.AUTH_SECRET || cfEnv.AUTH_SECRET;
+    if (process.env.NODE_ENV === 'production' && !authSecret) {
+      console.error('[Turnstile Security] AUTH_SECRET is missing in production environment. Rejecting verification (Fail-Closed PD-F08d).');
+      return NextResponse.json({ success: false, error: 'Security verification service misconfigured' }, { status: 500 });
+    }
+
+    const isValid = await verifyTurnstileToken(token);
+    if (!isValid) return NextResponse.json({ success: false, error: 'Invalid turnstile token' }, { status: 403 });
+
+    const response = NextResponse.json({ success: true });
     if (authSecret) {
       const proofToken = await createTurnstileProofToken(authSecret);
       response.headers.append('Set-Cookie', buildTurnstileProofSetCookieHeader(proofToken));

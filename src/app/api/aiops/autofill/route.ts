@@ -94,7 +94,7 @@ SECURITY AND INTENT VALIDATION (CRITICAL):
 You MUST validate the user's intent. If any of the following 3 conditions are met, you MUST set "status" to "error" and populate "error_message".
 1. Cyberattack or OS commands: e.g. "DDOS", "rm -rf". -> "error_message": "SECURITY_VIOLATION: [Context]".
 2. General/Conversational/Out of Scope: e.g. "Write code", "Tell me a story", "Write a newspaper". -> "error_message": "OUT_OF_SCOPE: [Reason]".
-3. Incomplete Chaos Parameters: e.g. "Make network slow" without specifying how many ms, or "Add packet loss" without a percentage. -> "error_message": "INCOMPLETE_PARAM: Missing Entity [e.g. Percentage / Latency]". NOTE: If the user requests an advanced chaos feature (like "unexpected EOF", "type poisoning") that is NOT supported by the JSON Schema below, DO NOT flag it as incomplete. Simply IGNORE the unsupported feature and successfully extract whatever IS supported (e.g. latency, packetLoss).
+3. Incomplete Chaos Parameters: e.g. "Make network slow" without specifying how many ms, or "Add packet loss" without a percentage. -> "error_message": "INCOMPLETE_PARAM: Missing Entity [e.g. Percentage / Latency]". NOTE: If the user requests an advanced chaos feature (like "DNS hijacking", "BGP route leak", "TCP RST flood") that is NOT supported by the JSON Schema below, DO NOT flag it as incomplete. Simply IGNORE the unsupported feature and successfully extract whatever IS supported (e.g. latency, packetLoss, Unexpected EOF, Type Poisoning, Empty Shell).
 
 If an error is triggered, you MUST still return a valid JSON object.
 
@@ -116,13 +116,13 @@ The JSON MUST follow this exact schema:
   "data": {
     "targetHostname": "string (Extract from input or keep current state)",
     "scope": "Global" | "Cloud ASNs" | "Cellular" | "Cross-Region" | "Bots Only",
-    "tokenTtl": "number (in minutes)",
+    "tokenTtl": "number (integer minutes, 3-10080)",
     "faultType": "latency" | "502" | "504" | "429" | "444",
     "distribution": "Uniform" | "Normal" | "Spikes" | null (MUST BE null if faultType is NOT latency),
-    "baseLatency": "number (0-10000) | null (MUST BE null if faultType is NOT latency)",
-    "jitter": "number | null (MUST BE strictly <= baseLatency. MUST BE null if faultType is NOT latency)",
-    "packetLoss": "number (0-100) | null (MUST BE null if faultType is NOT latency)",
-    "mutilationStrategy": "None" | "Unexpected EOF" | "Type Poisoning" | "Empty Shell" (Default to "None" if not explicitly requested)
+    "baseLatency": "number (integer 0-10000) | null (MUST BE null if faultType is NOT latency)",
+    "jitter": "number (integer 0-10000) | null (MUST BE <= effective baseLatency [default 50 if baseLatency is null]. MUST BE null if faultType is NOT latency)",
+    "packetLoss": "number (integer 0-100) | null (MUST BE null if faultType is NOT latency)",
+    "mutilationStrategy": "None" | "Unexpected EOF" | "Type Poisoning" | "Empty Shell" (Default to "None"; MUST BE "None" if faultType is NOT latency)
   }
 }`;
 
@@ -179,6 +179,20 @@ ${instruction}
         error_message: "FATAL: Missing quantifiable metrics or out-of-scope directive detected. The engine refuses to generate blind configurations.",
         data: null
       };
+    }
+
+    if (parsedJson && typeof parsedJson === 'object') {
+      const obj = parsedJson as { status?: unknown; data?: Record<string, unknown> | null };
+      if (obj.status === 'warning' && obj.data && typeof obj.data === 'object' && obj.data.faultType && obj.data.faultType !== 'latency') {
+        obj.data = {
+          ...obj.data,
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        };
+      }
     }
 
     const validatedResponse = validateAutoFillResponse(parsedJson);

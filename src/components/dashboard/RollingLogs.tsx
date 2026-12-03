@@ -131,24 +131,33 @@ export const RollingLogs = () => {
   const fabricIndexRef = useRef(0);
   const isInitialFetchRef = useRef(true);
 
-  // Initial populate for guest
+  // Initial populate for guest or authenticated user scheduled asynchronously after commit (PD-F08b)
   useEffect(() => {
-    if (!isLoggedIn) {
-      const initial = FABRIC_TELEMETRY_MSGS.slice(0, 5).map((text, i) => ({
-        key: `guest-init-${i}`,
-        text,
-        prefixColor: '#10b981'
-      }));
-      setStream(initial);
-      return;
-    }
+    let cancelled = false;
+    const frameId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      if (!isLoggedIn) {
+        const initial = FABRIC_TELEMETRY_MSGS.slice(0, 5).map((text, i) => ({
+          key: `guest-init-${i}`,
+          text,
+          prefixColor: '#10b981'
+        }));
+        setStream(initial);
+        return;
+      }
 
-    const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
-    const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
-    setStream([
-      { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Connected as @${userName} to Cloudflare D1 stream.`, prefixColor: '#10b981' },
-      { key: 'init-2', text: `[${formatAuditTime()}] [MESH] Global anycast edge gateway online. Awaiting ingress...`, prefixColor: '#06b6d4' }
-    ]);
+      const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
+      const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
+      setStream([
+        { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Connected as @${userName} to Cloudflare D1 stream.`, prefixColor: '#10b981' },
+        { key: 'init-2', text: `[${formatAuditTime()}] [MESH] Global anycast edge gateway online. Awaiting ingress...`, prefixColor: '#06b6d4' }
+      ]);
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frameId);
+    };
   }, [isLoggedIn, session]);
 
   // Authenticated real log poller

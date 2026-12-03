@@ -1045,4 +1045,75 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }));
     expect(json.tokens[0].lastUsedAt).toBeTruthy();
   });
+
+  it('honors canonical ttlSeconds over float customTtl in POST /api/tokens/create (PD-F04b) and keeps unknown x-panic-w1 null in POST /api/tokens/test (PD-F03b)', async () => {
+    const prevEnv = process.env.NODE_ENV;
+    (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
+    const origFetch = globalThis.fetch;
+    try {
+      mockAuth.mockResolvedValue({ user: { id: 'user_1' } });
+      mockUserFindFirst.mockResolvedValue({ id: 'user_1', githubId: 'gh_1', jwtSalt: 'salt' });
+      mockCheckQuota.mockResolvedValue({ allowed: true });
+      mockTokenCreate.mockResolvedValue({ id: 'tok_ttl_1' });
+
+      const { POST: createPost } = await import('../src/app/api/tokens/create/route');
+      const res = await createPost(new Request('https://panic.andrewwangdev.com/api/tokens/create', {
+        method: 'POST',
+        headers: {
+          host: 'panic.andrewwangdev.com',
+          origin: 'https://panic.andrewwangdev.com',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          targetHost: '2606:4700:4700::1111',
+          fault: '502',
+          customTtl: Number((7 / 60).toFixed(2)),
+          ttlSeconds: 420
+        })
+      }));
+      expect(res.status).toBe(200);
+      const data = await res.json();
+      expect(data.jwt).toBeTypeOf('string');
+      const { jwtVerify } = await import('jose');
+      const secret = new TextEncoder().encode(String(mockCfEnv.CHAOS_JWT_SECRET));
+      const verified = await jwtVerify(data.jwt, secret);
+      const exp = Number(verified.payload.exp);
+      const iat = Number(verified.payload.iat);
+      expect(exp - iat).toBe(420);
+
+      // Verify /api/tokens/test does not map x-panic-w1: 'unknown' / '0,0' to Null Island or fabricated LAX
+      for (const badW1 of ['unknown', '0,0']) {
+        globalThis.fetch = vi.fn().mockResolvedValueOnce(
+          new Response('ok', {
+            status: 200,
+            headers: {
+              'x-panic-colo': 'ZZZ',
+              'x-panic-w1': badW1,
+              'x-panic-w3': '-122.3933,37.7697',
+              'x-panic-t2': '10',
+              'x-panic-t3': '20'
+            }
+          })
+        ) as unknown as typeof fetch;
+
+        const { POST: testPost } = await import('../src/app/api/tokens/test/route');
+        const testRes = await testPost(new Request('https://panic.andrewwangdev.com/api/tokens/test', {
+          method: 'POST',
+          headers: {
+            host: 'panic.andrewwangdev.com',
+            origin: 'https://panic.andrewwangdev.com',
+            'content-type': 'application/json'
+          },
+          body: JSON.stringify({ token: data.jwt })
+        }));
+        expect(testRes.status).toBe(200);
+        const testJson = await testRes.json();
+        expect(testJson.telemetry.w1).toBeNull();
+        expect(testJson.telemetry.w1Source).toBe('unknown');
+      }
+    } finally {
+      globalThis.fetch = origFetch;
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
+    }
+  });
 });

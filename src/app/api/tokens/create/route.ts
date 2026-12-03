@@ -3,8 +3,19 @@ import { auth } from '@/auth';
 import { getPrisma } from '@/lib/prisma';
 import { checkAndUpdateQuota, refundQuota } from '@/lib/quota';
 import { SignJWT } from 'jose';
-import { isPrivateIp, isValidTargetHost, parseTargetHost, resolveGeoCoordinates, resolveHostIps, validateSameOrigin } from '@/lib/security';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { isPrivateIp, isValidTargetHost, parseTargetHost, resolveGeoCoordinates, resolveHostIps, validateSameOrigin } from '@/lib/security';
+import {
+  DEFAULT_JITTER_MS,
+  DEFAULT_LATENCY_MS,
+  JITTER_MAX_MS,
+  JITTER_MIN_MS,
+  LATENCY_MAX_MS,
+  LATENCY_MIN_MS,
+  PACKET_LOSS_MAX,
+  PACKET_LOSS_MIN,
+  resolveWebTtlSeconds,
+} from '@/lib/chaosParams';
 import {
   countActiveTokens,
   D1DatabaseLike,
@@ -61,7 +72,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
 
-    const { targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, customTtl, turnstileToken } = body ?? {};
+    const { targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, customTtl, ttlSeconds, turnstileToken } = body ?? {};
 
     const cleanHost = typeof targetHost === 'string' ? targetHost.trim().toLowerCase() : '';
 
@@ -82,22 +93,23 @@ export async function POST(req: Request) {
     if (mutilationStrategy !== undefined && (typeof mutilationStrategy !== 'string' || !ALLOWED_MUTILATIONS.has(mutilationStrategy))) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'Invalid mutilation strategy.' }, { status: 400 });
     }
-    if (latency !== undefined && (typeof latency !== 'number' || !Number.isFinite(latency) || latency < 0 || latency > 10000)) {
+    if (latency !== undefined && (typeof latency !== 'number' || !Number.isFinite(latency) || latency < LATENCY_MIN_MS || latency > LATENCY_MAX_MS)) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'Latency must be between 0 and 10000 ms.' }, { status: 400 });
     }
-    if (jitter !== undefined && (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < 0 || jitter > 10000)) {
+    if (jitter !== undefined && (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < JITTER_MIN_MS || jitter > JITTER_MAX_MS)) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'Jitter must be between 0 and 10000 ms.' }, { status: 400 });
     }
-    const effLatency = typeof latency === 'number' ? latency : 50;
-    const effJitter = typeof jitter === 'number' ? jitter : 0;
+    const effLatency = typeof latency === 'number' ? latency : DEFAULT_LATENCY_MS;
+    const effJitter = typeof jitter === 'number' ? jitter : DEFAULT_JITTER_MS;
     if (fault === 'latency' && effJitter > effLatency) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'Jitter cannot exceed base latency.' }, { status: 400 });
     }
-    if (packetLoss !== undefined && (typeof packetLoss !== 'number' || !Number.isFinite(packetLoss) || packetLoss < 0 || packetLoss > 100)) {
+    if (packetLoss !== undefined && (typeof packetLoss !== 'number' || !Number.isFinite(packetLoss) || packetLoss < PACKET_LOSS_MIN || packetLoss > PACKET_LOSS_MAX)) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'Packet loss must be between 0 and 100%.' }, { status: 400 });
     }
-    if (customTtl !== undefined && customTtl !== null && (typeof customTtl !== 'number' || !Number.isFinite(customTtl) || customTtl < 0.05 || customTtl > 168)) {
-      return NextResponse.json({ error: 'INVALID_PARAMETERS', message: 'TTL must be between 0.05 and 168 hours.' }, { status: 400 });
+    const resolvedTtl = resolveWebTtlSeconds({ ttlSeconds, customTtl });
+    if (!resolvedTtl.ok) {
+      return NextResponse.json({ error: 'INVALID_PARAMETERS', message: resolvedTtl.message }, { status: 400 });
     }
 
     // SSRF & Host format protection
@@ -176,8 +188,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'CONCURRENT_CAP_EXCEEDED' }, { status: 403 });
     }
 
-    // Default TTL is 15 minutes if not specified
-    const ttlHours = customTtl || 0.25;
+    // Canonical integer seconds authority (180–604800s) with derived ttlHours for metadata compatibility
+    const { expSeconds, ttlHours } = resolvedTtl;
 
     // Prepare Token config JSON (persisting effLatency for consistent defaults PD-BUG-04)
     const config = JSON.stringify({
@@ -192,7 +204,6 @@ export async function POST(req: Request) {
     });
 
     const secret = new TextEncoder().encode(authSecret);
-    const expSeconds = Math.floor(ttlHours * 3600);
 
     const mintResult = await mintTokenWithCap({
       d1: (env as { DB?: D1DatabaseLike } | undefined)?.DB,

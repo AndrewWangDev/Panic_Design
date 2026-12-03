@@ -61,7 +61,7 @@ export default function PrivacyPolicy() {
             <ul style={{ color: 'var(--text-primary)', paddingLeft: '24px', marginTop: '12px' }}>
               <li style={{ marginBottom: '8px' }}>All active Edge Chaos Tokens (JWTs) are invalidated across edge networks with a bounded 5-second nominal revocation SLA (up to 60 seconds under database degraded SWR fallback).</li>
               <li style={{ marginBottom: '8px' }}>Your Personally Identifiable Information (PII) — including your email, name, and avatar — is permanently and irreversibly purged from our active identity store.</li>
-              <li style={{ marginBottom: '8px' }}>In accordance with GDPR Article 4(5), historical fault injection telemetry records are retained under an opaque, pseudonymized identifier (UUID) for systemic reliability analysis and security audit compliance, without any linkage to your real-world personal identity.</li>
+              <li style={{ marginBottom: '8px' }}>Telemetry records generated during fault injection runs are associated with a pseudonymized identifier (UUID) rather than direct account profile fields. These records are retained for <strong>180 days</strong> for systemic reliability analysis and audit diagnostics, and records older than 180 days are periodically purged by an automated daily cleanup job on the Data Plane.</li>
             </ul>
           </section>
 

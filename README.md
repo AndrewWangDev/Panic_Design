@@ -23,15 +23,15 @@ Say goodbye to tedious YAML configurations. Powered by the logical deduction cap
 
 ### ☠️ L4/L7 Mutilation Engine
 Achieve true **Zero-Intrusion fault injection** at the Cloudflare edge. Neither clients nor servers need to install any Agent SDKs:
-- **L4 Transport Layer Degradation**: Supports precise packet loss, absolute latency (Base Latency), and network jitter (Distributions: Uniform / Normal / Spikes).
+- **L4 Transport Layer Degradation**: Supports precise packet loss, absolute latency (Base Latency), and network jitter (Distributions: Uniform, Spikes, and Normal where $L + (J/5)Z$ yields ~99.7% density within $\pm 0.6 J$ and falls back to base latency $L$ outside $\pm J$).
 - **L7 Application Layer Mutilation**: Supports 429/444/502/504 status code overwrites, Type Poisoning, Empty Shell responses, and Unexpected EOF truncations.
 
 ### 🌍 Global Spatial Sandbox
 Powered by our **LGPA (Latency-Guided Proximity Arbitration)** heuristic engine, we visualize physical node spatial drift and network degradation trajectories in real-time on a 3D SVG World Map.
-Using spherical trigonometry (Haversine great-circle distance) and forward geodesic azimuth vector alignment across tier-1 edge PoPs, LGPA deterministically arbitrates the optimal interception node along the packet flight path. By clearly dissecting the latency segments into `T1` (Client to Edge), `T2` (Edge Injection Delay), and `T3` (Edge to Origin), we deliver an intuitive visual animation that puts an end to blind, black-box fault injections.
+Using spherical trigonometry (Haversine great-circle distance) and forward geodesic azimuth vector alignment across the Control Plane's curated `EDGE_TOPOLOGY` simulation set (15 Tier-1 candidate PoPs, decoupled from the Data Plane's broader 26-entry ingress PoP lookup table), LGPA deterministically computes an optimal simulated interception node along the packet flight path (visualizing simulation geometry without steering Cloudflare's actual Anycast routing). By clearly dissecting latency into `T1` (differential Client-to-Edge estimate), `T2` (Edge Injection Delay), and `T3` (measured Edge-to-Origin RTT), we deliver an intuitive visual animation that puts an end to blind, black-box fault injections.
 
 ### 💻 Immersive SRE Console
-Features a cyberpunk-style interactive terminal that prints edge interception logs and AI arbitration chain-of-thought processes in real-time. Combined with multi-dimensional quota and usage statistics panels, it enables precise control over the distribution and global, sub-second revocation of JWT Chaos Tokens.
+Features a cyberpunk-style interactive terminal that prints edge interception logs and AI arbitration chain-of-thought processes in real-time. Combined with multi-dimensional quota and usage statistics panels, it enables precise control over the distribution and bounded revocation (5s nominal / 60s degraded SWR) of JWT Chaos Tokens.
 
 ---
 
@@ -49,7 +49,7 @@ panic.design utilizes a completely **Control Plane & Data Plane separated**, clo
 - **Data Plane ([Panic_Design_Gateway](https://github.com/AndrewWangDev/Panic_Design_Gateway))**:
   An independent, open-source high-performance reverse proxy built on **Hono v4**. Deployed across Cloudflare's 300+ global edge locations, it implements a **dual-layer hybrid verification architecture**:
   1. **Fast-Path Cryptographic Filtering**: Verifies JWT HS256 signatures, user salts, and expiration in memory (< 1ms) with zero database roundtrips.
-  2. **Consistent State Synchronization (Edge D1)**: Performs bounded eventual token revocation checks (5s nominal micro-cache, up to 60s degraded SWR fallback under database outage) and records asynchronous telemetry logs via `executionCtx.waitUntil`, guaranteeing zero overhead on downstream proxy latencies.
+  2. **Consistent State Synchronization (Edge D1)**: Performs bounded eventual token revocation checks (5s nominal micro-cache, up to 60s degraded SWR fallback under database outage) and records asynchronous telemetry logs via `executionCtx.waitUntil`, avoiding blocking D1 audit writes on the proxy response critical path.
 
 ---
 
@@ -67,18 +67,18 @@ panic.design utilizes a completely **Control Plane & Data Plane separated**, clo
 - **Residual Risk Disclosure**: Under the Cloudflare Workers Serverless execution environment, `fetch()` establishes outbound TCP/TLS connections via the platform's proprietary resolution engine without exposing socket-level IP pinning. A theoretical sub-millisecond TOCTOU window remains if an attacker controls an authoritative nameserver with TTL=0. This is documented as an inherent Serverless architecture boundary.
 
 ### 3. Telemetry Semantics & Metrics Precision (DATA-01, DATA-02)
-- **W1 (Client Ingress PoP)**: Reflects the Cloudflare Anycast edge data center (PoP) coordinates where the client's packet first entered the edge network, rather than the client host's physical GPS coordinates.
-- **T1 & T3 Latency**: Single-direction transit durations ($T_1$ client-to-edge, $T_3$ edge-to-upstream) are mathematical estimates derived from differential round-trip telemetry without requiring hardware clock synchronization.
+- **W1 (Client Ingress PoP)**: Reflects the Cloudflare Anycast edge data center (PoP) coordinates where the client's packet first entered the edge network (`x-panic-w1`, or `unknown` if unmapped), rather than the client host's physical GPS coordinates.
+- **T1 & T3 Latency**: `T3` is measured directly around the Data Plane upstream `fetch()`, while single-direction `T1` (client-to-edge) is estimated from differential telemetry without requiring hardware clock synchronization.
 
-### 4. GDPR Compliance & Privacy (PRIV-01)
-- **Pseudonymization**: In full compliance with GDPR Article 4(5), account deletion permanently scrubs all PII from the active identity store. Historic chaos fault records are retained under detached, opaque UUIDs to safeguard systemic reliability analytics and audit traceability.
+### 4. Privacy, Pseudonymization & Retention (PRIV-01)
+- **Pseudonymization & 180-Day Retention**: Account deletion permanently scrubs active PII from the `User` identity store and invalidates active sessions/tokens under the bounded revocation SLA above. Historical fault injection logs in `ChaosLog` are stored under detached UUID identifiers without active identity linkage, retained for **180 days**, and automatically purged in daily batches by the Data Plane Cron job.
 
 ---
 
 ## 🚀 Getting Started
 
 ### Prerequisites
-- Node.js (v20+)
+- Node.js >= 22.12.0 (v22 LTS+)
 - Cloudflare Account & `wrangler` CLI (v4.95+)
 - GitHub OAuth App (for Control Plane login)
 
@@ -92,7 +92,7 @@ panic.design utilizes a completely **Control Plane & Data Plane separated**, clo
 
 #### 2. Data Plane Setup (`Panic_Design_Gateway`)
 1. Clone the Data Plane repository: `git clone https://github.com/AndrewWangDev/Panic_Design_Gateway.git`
-2. Configure `.dev.vars` / secrets with matching `CHAOS_JWT_SECRET` / `AUTH_SECRET`, and bind the shared D1 database (`panic_design`) in `wrangler.toml`.
+2. Configure `.dev.vars` / secrets with matching `CHAOS_JWT_SECRET`, and bind the shared D1 database (`panic_design`) in `wrangler.toml`.
 3. Deploy the gateway Worker: `npx wrangler deploy`.
 
 ---
@@ -118,7 +118,6 @@ Last-Modified: Tue, 09 Jun 2026 01:36:29 GMT
 Server: cloudflare
 Vary: Origin, Accept-Encoding
 Via: 2.0 heroku-router
-Access-Control-Allow-Credentials: true
 X-Powered-By: Express           <-- [Transparent] The actual framework header of the upstream app
 X-Ratelimit-Limit: 1000         <-- [Transparent] The real upstream rate-limiting rules
 X-Ratelimit-Remaining: 996
@@ -126,24 +125,21 @@ X-Ratelimit-Reset: 1780985615
 
 # ===== panic.design Edge Telemetry Headers Below ===== #
 x-panic-colo: LAX               
-# [Explanation] The Cloudflare datacenter code where the proxy executed. If running Cloud Injection via Dashboard,
-# this represents the Control Plane (W1) colo; if running via a local curl, it represents the Data Plane (W2) colo.
+# [Explanation] The Cloudflare datacenter code (PoP) where the Data Plane proxy executed.
 
 x-panic-t2: 997                 
 # [Explanation] The exact latency in milliseconds consumed to execute the chaos injection (Traffic Degradation).
 
 x-panic-t3: 20                  
-# [Explanation] The true RTT from the Data Plane to the upstream origin (W3).
+# [Explanation] The measured RTT in milliseconds from the Data Plane to the upstream origin (W3).
 
 x-panic-w1: -118.2437,34.0522   
-# [Explanation] The estimated longitude/latitude of the client initiating the request. In the Dashboard, it's the browser's 
-# public IP location; locally, it's your local network's public IP location. Used for LGPA algorithm calculations.
+# [Explanation] Longitude,latitude of the Cloudflare ingress PoP resolved from the request (or "unknown" when unmapped).
+# Represents edge ingress PoP geometry for LGPA telemetry rather than raw browser/client GPS coordinates.
 
 x-panic-w3: 0,0                 
-# [Explanation] The estimated longitude/latitude of the upstream origin. When invoked directly via CLI requests,
-# the coordinates default to 0,0. Target DNS resolution and IP geolocation are decoupled from edge chaos injection:
-# the Control Plane calculates coordinates upon token creation and embeds them into the JWT. Standalone CLI requests
-# default to zero coordinates to prevent additional DNS resolution overhead at the edge.
+# [Explanation] Origin coordinates embedded in the Chaos Token at issuance (or "0,0" sentinel when unset/omitted
+# on standalone tokens to avoid runtime DNS geolocation lookups on the Data Plane critical path).
 
 Strict-Transport-Security: max-age=2592000
 Speculation-Rules: "/cdn-cgi/speculation"

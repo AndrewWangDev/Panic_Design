@@ -2,19 +2,28 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
+import { signIn } from 'next-auth/react';
 import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
 import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
 import WorldMap, { type AiMapData } from '@/components/WorldMap';
 import dynamic from 'next/dynamic';
 import type { TurnstileInstance } from '@marsidev/react-turnstile';
+import {
+  aiMinutesToWebTtlState,
+  buildWebTtlCreatePayload,
+  computeLgpaTelemetryStep,
+  resolveFormTtlMinutes,
+  type TtlPreset,
+  type W1CoordSource,
+} from '@/lib/chaosParams';
 
 const Turnstile = dynamic(
   () => import('@marsidev/react-turnstile').then(mod => mod.Turnstile),
   { ssr: false }
 );
 
-import { findBestColo, generateMockSignature, interpolateGreatCircle } from '@/lib/lgpa';
+import { generateMockSignature } from '@/lib/lgpa';
 
 interface TokenFaultConfig {
   fault?: string;
@@ -45,6 +54,7 @@ interface TelemetryMetrics {
   t2?: number;
   t3?: number;
   w1?: [number, number] | null;
+  w1Source?: W1CoordSource;
   w2?: [number, number] | null;
   w3?: [number, number] | null;
   colo?: string;
@@ -62,6 +72,7 @@ interface TelemetryMetrics {
   mutilatedStrategy?: string | null;
   responseBody?: string;
   chaosReason?: string | null;
+  skippedLgpaReason?: string | null;
   totalLatency?: number;
   status?: number;
   isNxDomain?: boolean;
@@ -222,7 +233,7 @@ const LoadingCycleText = () => {
   return <span>{steps[stepIdx]}</span>;
 };
 
-const TypewriterPayload = ({ fullToken, targetHost, isSimulating, onSimulationStart, onTelemetryReceived, fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, isSimulating: boolean, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
   const [testState, setTestState] = useState<'idle' | 'testing' | 'done'>('idle');
@@ -261,8 +272,6 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
 # [System] Awaiting trigger...`;
 
   useEffect(() => {
-    setText('');
-    setTypingDone(false);
     let i = 0;
     const interval = setInterval(() => {
       setText(fullContent.slice(0, i));
@@ -274,14 +283,6 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
     }, 15);
     return () => clearInterval(interval);
   }, [fullContent]);
-
-  useEffect(() => {
-    if (!isSimulating) {
-      activeTestIdRef.current = 0;
-      setTestState('idle');
-      setTestLogs([]);
-    }
-  }, [isSimulating]);
 
   const handleTest = async () => {
     const isFirst = testState === 'idle';
@@ -323,67 +324,38 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
       const isNxDomain = data.resolvedIp === 'Unresolved';
       
       let realTelemetry: TelemetryMetrics = data.telemetry || { t1: t1, t2: t2, t3: t3 };
-      let estimatedColo = data.telemetry?.colo || 'UNKNOWN';
+      let lgpaStep: ReturnType<typeof computeLgpaTelemetryStep> | null = null;
 
       if (data.telemetry) {
-        const T1 = (data.telemetry.t1 ?? 0) * 2; 
-        const T3 = (data.telemetry.t3 ?? 0) * 2;
-        const w1 = data.telemetry.w1;
-        const w3 = data.telemetry.w3;
+        lgpaStep = computeLgpaTelemetryStep({
+          t1OneWayMs: data.telemetry.t1 ?? 0,
+          t3OneWayMs: data.telemetry.t3 ?? 0,
+          w1: data.telemetry.w1,
+          w3: data.telemetry.w3,
+          reportedColo: data.telemetry.colo,
+          isFirst,
+          baseline: {
+            t1: baselineT1Ref.current,
+            w2: baselineW2Ref.current,
+            w2Colo: baselineW2ColoRef.current,
+            w2Dist: baselineW2DistRef.current,
+          },
+        });
 
-        let alpha = 0;
-        if (T3 > 0) {
-          alpha = T1 / (T1 + T3);
-        } else {
-          alpha = 0.05; // Fallback if T3 is 0 (e.g. 502/504)
-        }
-        alpha = Math.max(0.02, Math.min(0.98, alpha)); // Bound it
+        // Apply baseline update or explicit null reset when W1/W3 is unknown/invalid (PD-F03b)
+        baselineT1Ref.current = lgpaStep.nextBaseline.t1;
+        baselineW2Ref.current = lgpaStep.nextBaseline.w2;
+        baselineW2ColoRef.current = lgpaStep.nextBaseline.w2Colo;
+        baselineW2DistRef.current = lgpaStep.nextBaseline.w2Dist;
 
-        let minDistance = 0;
-        let isHysteresisTriggered = false;
-        let t1DeltaPercent = 0;
-        let t1DeltaSign = '+';
-
-        if (!isFirst && baselineT1Ref.current !== null && baselineW2Ref.current) {
-          const delta = T1 - baselineT1Ref.current;
-          t1DeltaPercent = Math.abs(delta / Math.max(1, baselineT1Ref.current)) * 100;
-          t1DeltaSign = delta >= 0 ? '+' : '-';
-          
-          if (t1DeltaPercent < 40) {
-            isHysteresisTriggered = true;
-          }
-        }
-
-        if (isHysteresisTriggered) {
-          data.telemetry.w2 = baselineW2Ref.current;
-          estimatedColo = baselineW2ColoRef.current || 'UNKNOWN';
-          minDistance = baselineW2DistRef.current || 0;
-        } else {
-          if (w1 && w3 && w1.length === 2 && w3.length === 2 && (w3[0] !== 0 || w3[1] !== 0)) {
-            const [w2Lng, w2Lat] = interpolateGreatCircle(w1[1], w1[0], w3[1], w3[0], alpha);
-            data.telemetry.w2 = [w2Lng, w2Lat];
-            const result = findBestColo(w2Lat, w2Lng, w1[1], w1[0], w3[1], w3[0]);
-            estimatedColo = result.name;
-            minDistance = result.distance;
-          } else {
-            // If no W3, offset W2 slightly from W1
-            const baseW1 = w1 ?? [-118.2437, 34.0522];
-            data.telemetry.w2 = [baseW1[0] + 1.5, baseW1[1] - 1.5];
-            estimatedColo = data.telemetry.colo || 'UNKNOWN';
-          }
-          // Update baseline
-          baselineT1Ref.current = T1;
-          baselineW2Ref.current = data.telemetry.w2;
-          baselineW2ColoRef.current = estimatedColo;
-          baselineW2DistRef.current = minDistance;
-        }
-        
-        data.telemetry.w2_colo = estimatedColo;
-        data.telemetry.w2_distance = minDistance;
-        data.telemetry.alpha_weight = alpha;
-        data.telemetry.isHysteresisTriggered = isHysteresisTriggered;
-        data.telemetry.t1DeltaPercent = t1DeltaPercent;
-        data.telemetry.t1DeltaSign = t1DeltaSign;
+        data.telemetry.w2 = lgpaStep.w2;
+        data.telemetry.w2_colo = lgpaStep.w2Colo;
+        data.telemetry.w2_distance = lgpaStep.w2Distance;
+        data.telemetry.alpha_weight = lgpaStep.alpha;
+        data.telemetry.isHysteresisTriggered = lgpaStep.isHysteresisTriggered;
+        data.telemetry.t1DeltaPercent = lgpaStep.t1DeltaPercent;
+        data.telemetry.t1DeltaSign = lgpaStep.t1DeltaSign;
+        data.telemetry.skippedLgpaReason = lgpaStep.skippedReason;
         realTelemetry = data.telemetry;
       }
       
@@ -393,7 +365,8 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
       if (isGatewayRejection || isGatewayOffline) {
         if (onTelemetryReceived) {
           onTelemetryReceived({
-            w1: [-118.2437, 34.0522],
+            w1: null,
+            w1Source: 'missing',
             w2: null,
             w3: null,
             w1_colo: 'UNKNOWN',
@@ -413,7 +386,8 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
         });
       } else if (onTelemetryReceived && isNxDomain) {
         onTelemetryReceived({
-          w1: [-118.2437, 34.0522],
+          w1: null,
+          w1Source: 'missing',
           w2: null,
           w3: null,
           w1_colo: 'UNKNOWN',
@@ -435,7 +409,13 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
       const baseT1 = baselineT1Ref.current ? Math.round(baselineT1Ref.current) : t1_latency;
 
       let lgpaLogs: string[] = [];
-      if (!isFirst && isHys) {
+      if (lgpaStep?.skippedReason === 'invalid_coordinates') {
+        lgpaLogs = [
+          `> [Telemetry] Payload received. Extracting routing metrics...`,
+          `> [Network] Ingress PoP (${w1_colo}) or target coordinates unavailable; skipping LGPA spatial interpolation.`,
+          `> `,
+        ];
+      } else if (!isFirst && isHys) {
         lgpaLogs = [
           `> [Telemetry] Payload received. Extracting routing metrics...`,
           `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
@@ -656,16 +636,27 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
     return Math.max(0, val);
   };
 
+  const initialSimParamsRef = useRef({ latency, jitter, distribution, packetLoss });
+
   useEffect(() => {
-    const saved = localStorage.getItem('panic_sim_playing');
-    if (saved !== null) {
-      setIsPlaying(saved === 'true');
-    }
-    const initial = [];
-    for (let i = 0; i < dataPoints; i++) {
-      initial.push(generatePoint(latency, jitter, distribution, packetLoss));
-    }
-    setPoints(initial);
+    let cancelled = false;
+    const frameId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const saved = localStorage.getItem('panic_sim_playing');
+      if (saved !== null) {
+        setIsPlaying(saved === 'true');
+      }
+      const { latency: initLat, jitter: initJit, distribution: initDist, packetLoss: initLoss } = initialSimParamsRef.current;
+      const initial = [];
+      for (let i = 0; i < dataPoints; i++) {
+        initial.push(generatePoint(initLat, initJit, initDist, initLoss));
+      }
+      setPoints(initial);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frameId);
+    };
   }, []);
 
   useEffect(() => {
@@ -776,13 +767,11 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
 };
 
 const AiAutofillModal = ({ 
-  isOpen, 
   onClose, 
   currentFormState, 
   onApply,
   requestTurnstileToken
 }: { 
-  isOpen: boolean, 
   onClose: () => void, 
   currentFormState: Record<string, unknown>, 
   onApply: (data: NonNullable<AutoFillPayload['data']>) => void,
@@ -794,16 +783,11 @@ const AiAutofillModal = ({
   const typingIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setInstruction('');
-      setStatus('idle');
-      setAiData(null);
-    }
     return () => {
       // Cleanup to prevent Fast Refresh memory leaks
       typingIntervalRef.current = null;
     };
-  }, [isOpen]);
+  }, []);
 
   const simulateTyping = async (text: string) => {
     const runId = Date.now();
@@ -819,8 +803,6 @@ const AiAutofillModal = ({
       await new Promise(resolve => setTimeout(resolve, 15));
     }
   };
-
-  if (!isOpen) return null;
 
   const handleSubmit = async () => {
     if (!instruction.trim()) return;
@@ -978,14 +960,16 @@ export default function Dashboard() {
   const [packetLoss, setPacketLoss] = useState<string | number>(0);
   const [mutilationStrategy, setMutilationStrategy] = useState<'None' | 'Unexpected EOF' | 'Type Poisoning' | 'Empty Shell'>('None');
   const [scope, setScope] = useState('Global');
-  const [ttl, setTtl] = useState('15m');
+  const [ttl, setTtl] = useState<TtlPreset>('15m');
   const [customTtl, setCustomTtl] = useState(24);
+  const [customTtlSeconds, setCustomTtlSeconds] = useState<number | null>(null);
 
   const [isAiAutofillOpen, setIsAiAutofillOpen] = useState(false);
   const [highlightAutofill, setHighlightAutofill] = useState(false);
 
   const [isSimulating, setIsSimulating] = useState(false);
   const [simulationKey, setSimulationKey] = useState(0);
+  const [simulationEpoch, setSimulationEpoch] = useState(0);
 
   const turnstileTokenRef = useRef<string | null>(null);
   const turnstileRef = useRef<TurnstileInstance | null>(null);
@@ -1071,6 +1055,7 @@ export default function Dashboard() {
   ];
 
   const [generatedToken, setGeneratedToken] = useState('');
+  const [generatedFormSignature, setGeneratedFormSignature] = useState('');
   const [copied, setCopied] = useState(false);
   const [showTokenModal] = useState(false);
   const [modalCopied, setModalCopied] = useState(false);
@@ -1080,21 +1065,37 @@ export default function Dashboard() {
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
   
+  const formConfigSignature = JSON.stringify({
+    targetHost,
+    scope,
+    fault,
+    latency,
+    jitter,
+    distribution,
+    packetLoss,
+    mutilationStrategy,
+    ttl,
+    customTtl,
+    customTtlSeconds
+  });
+  const activeGeneratedToken = generatedFormSignature === formConfigSignature ? generatedToken : '';
+
   const topGridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!showTokenModal && generatedToken && topGridRef.current) {
+    if (!showTokenModal && activeGeneratedToken && topGridRef.current) {
       setTimeout(() => {
         topGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
     }
-  }, [showTokenModal, generatedToken]);
+  }, [showTokenModal, activeGeneratedToken]);
 
   const handleQuickDemo = () => {
     setIsFlashing(true);
     setTargetHost('jsonplaceholder.typicode.com');
     setScope('Global');
     setTtl('12h');
+    setCustomTtlSeconds(null);
     setFault('latency');
     setDistribution('Uniform');
     setLatency(1000);
@@ -1111,33 +1112,37 @@ export default function Dashboard() {
     if (data.targetHostname !== undefined) setTargetHost(data.targetHostname);
     if (data.scope !== undefined) setScope(data.scope);
     if (data.tokenTtl !== undefined) {
-      setTtl('custom');
-      setCustomTtl(data.tokenTtl);
+      const nextTtlState = aiMinutesToWebTtlState(data.tokenTtl);
+      setTtl(nextTtlState.ttl);
+      setCustomTtl(nextTtlState.customTtlHours);
+      setCustomTtlSeconds(nextTtlState.customTtlSeconds);
     }
-    if (data.faultType !== undefined) setFault(data.faultType);
-    if (data.distribution !== undefined && data.distribution !== null) setDistribution(data.distribution);
-    if (data.baseLatency !== undefined && data.baseLatency !== null) setLatency(Number(data.baseLatency));
-    if (data.jitter !== undefined && data.jitter !== null) setJitter(Number(data.jitter));
-    if (data.packetLoss !== undefined && data.packetLoss !== null) setPacketLoss(Number(data.packetLoss));
-    if (data.mutilationStrategy !== undefined && data.mutilationStrategy !== null) setMutilationStrategy(data.mutilationStrategy);
+    if (data.faultType !== undefined) {
+      setFault(data.faultType);
+      if (data.faultType !== 'latency') {
+        // Explicitly clear leftover latency/mutilation form state when AI selects an HTTP Error (PD-F04a)
+        setDistribution('Uniform');
+        setLatency(0);
+        setJitter(0);
+        setPacketLoss(0);
+        setMutilationStrategy('None');
+      } else {
+        setDistribution(data.distribution ?? 'Uniform');
+        setLatency(data.baseLatency !== null && data.baseLatency !== undefined ? Number(data.baseLatency) : 50);
+        setJitter(data.jitter !== null && data.jitter !== undefined ? Number(data.jitter) : 0);
+        setPacketLoss(data.packetLoss !== null && data.packetLoss !== undefined ? Number(data.packetLoss) : 0);
+        setMutilationStrategy(data.mutilationStrategy ?? 'None');
+      }
+    }
     
     setHighlightAutofill(true);
     setTimeout(() => setHighlightAutofill(false), 2000);
   };
   
-  // Clear generated token when form inputs change, resetting terminal to MOCK_LOGS
-  useEffect(() => {
-    setGeneratedToken('');
-  }, [targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl]);
-  
   const [activeTokens, setActiveTokens] = useState<ActiveTokenItem[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
   const pageSize = 5;
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [searchQuery]);
 
   const [telemetryData, setTelemetryData] = useState<TelemetryMetrics | null>(null);
   const [postMortemStats, setPostMortemStats] = useState({
@@ -1294,39 +1299,79 @@ export default function Dashboard() {
     });
   };
 
-  // Load state from localStorage on initial render
+  // Load state from localStorage on initial render asynchronously after commit (PD-F08b)
   useEffect(() => {
-    const saved = localStorage.getItem('panic-dashboard-state');
-    if (saved) {
-      try {
-        const state = JSON.parse(saved);
-        if (state.targetHost !== undefined) setTargetHost(state.targetHost);
-        if (state.scope !== undefined) setScope(state.scope);
-        if (state.fault !== undefined) setFault(state.fault);
-        if (state.latency !== undefined) setLatency(state.latency);
-        if (state.jitter !== undefined) setJitter(state.jitter);
-        if (state.distribution !== undefined) setDistribution(state.distribution);
-        if (state.packetLoss !== undefined) setPacketLoss(state.packetLoss);
-        if (state.mutilationStrategy !== undefined) setMutilationStrategy(state.mutilationStrategy);
-        if (state.ttl !== undefined) setTtl(state.ttl);
-        if (state.customTtl !== undefined) setCustomTtl(state.customTtl);
-      } catch {
-        // ignore
+    let cancelled = false;
+    const frameId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const saved = localStorage.getItem('panic-dashboard-state');
+      if (saved) {
+        try {
+          const state = JSON.parse(saved);
+          if (state.targetHost !== undefined) setTargetHost(state.targetHost);
+          if (state.scope !== undefined) setScope(state.scope);
+          if (state.fault !== undefined) setFault(state.fault);
+          if (state.latency !== undefined) setLatency(state.latency);
+          if (state.jitter !== undefined) setJitter(state.jitter);
+          if (state.distribution !== undefined) setDistribution(state.distribution);
+          if (state.packetLoss !== undefined) setPacketLoss(state.packetLoss);
+          if (state.mutilationStrategy !== undefined) setMutilationStrategy(state.mutilationStrategy);
+          if (state.ttl !== undefined) setTtl(state.ttl);
+          if (state.customTtl !== undefined) setCustomTtl(state.customTtl);
+          if (state.customTtlSeconds !== undefined) setCustomTtlSeconds(state.customTtlSeconds);
+        } catch {
+          // ignore
+        }
       }
-    }
-    
-    if (window.innerWidth < 1024) {
-      const warningDismissed = localStorage.getItem('panic-mobile-warning-dismissed');
-      if (warningDismissed !== 'true') {
-        setShowMobileWarning(true);
-      }
-    }
 
-    setIsMounted(true);
+      if (window.innerWidth < 1024) {
+        const warningDismissed = localStorage.getItem('panic-mobile-warning-dismissed');
+        if (warningDismissed !== 'true') {
+          setShowMobileWarning(true);
+        }
+      }
+
+      setIsMounted(true);
+    });
+
     // Enable animations slightly after mount to prevent initial expand slide-downs
     const timer = setTimeout(() => setEnableAnimation(true), 150);
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frameId);
+      clearTimeout(timer);
+    };
   }, []);
+
+  const formatTokenRows = useCallback((rawTokens: Array<{
+    id: string;
+    tokenHint: string;
+    targetHost: string;
+    config: string;
+    createdAt: string;
+    isRevoked: boolean;
+    isExpired: boolean;
+    status?: string;
+    issuedWithSalt?: number;
+    lastUsedAt?: string | null;
+  }>): ActiveTokenItem[] => rawTokens.map((t) => {
+    let config: TokenFaultConfig = { fault: 'unknown' };
+    try { config = JSON.parse(t.config) as TokenFaultConfig; } catch {}
+
+    return {
+      id: t.id,
+      tokenHint: t.tokenHint,
+      target: t.targetHost,
+      fault: config,
+      issuedAt: new Date(t.createdAt).toLocaleString(),
+      issuedAtFull: new Date(t.createdAt).toLocaleString(),
+      isRevoked: t.isRevoked,
+      isExpired: t.isExpired,
+      status: t.status,
+      issuedWithSalt: t.issuedWithSalt,
+      lastUsedAt: t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'Never'
+    };
+  }), []);
 
   const fetchTokens = async () => {
     try {
@@ -1336,39 +1381,8 @@ export default function Dashboard() {
         return;
       }
       if (res.ok) {
-        const data = (await res.json()) as {
-          tokens: Array<{
-            id: string;
-            tokenHint: string;
-            targetHost: string;
-            config: string;
-            createdAt: string;
-            isRevoked: boolean;
-            isExpired: boolean;
-            status?: string;
-            issuedWithSalt?: number;
-            lastUsedAt?: string | null;
-          }>;
-        };
-        const formattedTokens: ActiveTokenItem[] = data.tokens.map((t) => {
-          let config: TokenFaultConfig = { fault: 'unknown' };
-          try { config = JSON.parse(t.config) as TokenFaultConfig; } catch {}
-          
-          return {
-            id: t.id,
-            tokenHint: t.tokenHint,
-            target: t.targetHost,
-            fault: config,
-            issuedAt: new Date(t.createdAt).toLocaleString(),
-            issuedAtFull: new Date(t.createdAt).toLocaleString(),
-            isRevoked: t.isRevoked,
-            isExpired: t.isExpired,
-            status: t.status,
-            issuedWithSalt: t.issuedWithSalt,
-            lastUsedAt: t.lastUsedAt ? new Date(t.lastUsedAt).toLocaleString() : 'Never'
-          };
-        });
-        setActiveTokens(formattedTokens);
+        const data = (await res.json()) as { tokens: Parameters<typeof formatTokenRows>[0] };
+        setActiveTokens(formatTokenRows(data.tokens));
       }
     } catch (err) {
       console.error('Failed to fetch tokens', err);
@@ -1376,17 +1390,39 @@ export default function Dashboard() {
   };
 
   useEffect(() => {
-    fetchTokens();
-  }, []);
+    let cancelled = false;
+    const loadInitialTokens = async () => {
+      try {
+        const res = await fetch('/api/tokens');
+        if (cancelled) return;
+        if (res.status === 401) {
+          setIsLoggedIn(false);
+          return;
+        }
+        if (res.ok) {
+          const data = (await res.json()) as { tokens: Parameters<typeof formatTokenRows>[0] };
+          if (!cancelled) {
+            setActiveTokens(formatTokenRows(data.tokens));
+          }
+        }
+      } catch (err) {
+        console.error('Failed to fetch tokens', err);
+      }
+    };
+    void loadInitialTokens();
+    return () => {
+      cancelled = true;
+    };
+  }, [formatTokenRows]);
 
   // Save state to localStorage whenever form controls change
   useEffect(() => {
     if (isMounted) {
       localStorage.setItem('panic-dashboard-state', JSON.stringify({
-        targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl
+        targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl, customTtlSeconds
       }));
     }
-  }, [targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl, isMounted]);
+  }, [targetHost, scope, fault, latency, jitter, distribution, packetLoss, mutilationStrategy, ttl, customTtl, customTtlSeconds, isMounted]);
 
   const [targetHostError, setTargetHostError] = useState('');
 
@@ -1456,11 +1492,12 @@ export default function Dashboard() {
     setIsGenerating(true);
     setIsGeneratingTurnstile(true);
 
-    let ttlHours = 0.25;
-    if (ttl === '1h') ttlHours = 1;
-    if (ttl === '12h') ttlHours = 12;
-    if (ttl === '24h') ttlHours = 24;
-    if (ttl === 'custom') ttlHours = customTtl;
+    const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl, customTtlSeconds });
+    const effLatencyPayload = fault === 'latency' ? latency : 0;
+    const effJitterPayload = fault === 'latency' ? jitter : 0;
+    const effPacketLossPayload = fault === 'latency' ? (Number(packetLoss) || 0) : 0;
+    const effDistributionPayload = fault === 'latency' ? distribution : 'Uniform';
+    const effMutilationPayload = fault === 'latency' ? mutilationStrategy : 'None';
 
     // Yield to let React paint the static 'turnstile' UI before blocking the main/GPU thread
     requestAnimationFrame(() => {
@@ -1490,12 +1527,13 @@ export default function Dashboard() {
           targetHost,
           scope,
           fault,
-          latency,
-          jitter,
-          distribution,
-          packetLoss: Number(packetLoss) || 0,
-          mutilationStrategy,
-          customTtl: ttlHours,
+          latency: effLatencyPayload,
+          jitter: effJitterPayload,
+          distribution: effDistributionPayload,
+          packetLoss: effPacketLossPayload,
+          mutilationStrategy: effMutilationPayload,
+          customTtl: ttlPayload.customTtl,
+          ttlSeconds: ttlPayload.ttlSeconds,
           turnstileToken: currentToken
         })
       });
@@ -1504,6 +1542,7 @@ export default function Dashboard() {
         const data = (await res.json()) as { jwt: string };
         const fullToken = data.jwt;
         setGeneratedToken(fullToken);
+        setGeneratedFormSignature(formConfigSignature);
         setLatestFullToken(fullToken);
         setShowModal(true);
         fetchTokens();
@@ -1676,7 +1715,7 @@ export default function Dashboard() {
               <button onClick={() => setShowAuthModal(false)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#94a3b8', border: '1px solid #333', cursor: 'pointer', fontWeight: 600 }}>
                 Cancel
               </button>
-              <button onClick={() => window.location.href = '/api/auth/signin'} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: 'pointer', fontWeight: 600 }}>
+              <button onClick={() => signIn('github', { callbackUrl: '/dashboard' })} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: 'pointer', fontWeight: 600 }}>
                 Continue with GitHub
               </button>
             </div>
@@ -1750,13 +1789,23 @@ export default function Dashboard() {
               </div>
             </div>
 
-            <AiAutofillModal 
-              isOpen={isAiAutofillOpen} 
-              onClose={() => setIsAiAutofillOpen(false)} 
-              currentFormState={{ targetHostname: targetHost, scope, tokenTtl: customTtl, faultType: fault, distribution, baseLatency: latency, jitter, packetLoss }} 
-              onApply={handleAiApply}
-              requestTurnstileToken={requestTurnstileToken}
-            />
+            {isAiAutofillOpen && (
+              <AiAutofillModal 
+                onClose={() => setIsAiAutofillOpen(false)} 
+                currentFormState={{
+                  targetHostname: targetHost,
+                  scope,
+                  tokenTtl: resolveFormTtlMinutes({ ttl, customTtl, customTtlSeconds }),
+                  faultType: fault,
+                  distribution,
+                  baseLatency: latency,
+                  jitter,
+                  packetLoss
+                }} 
+                onApply={handleAiApply}
+                requestTurnstileToken={requestTurnstileToken}
+              />
+            )}
 
             <div className={styles.inputGroup}>
               <div className={styles.targetRow}>
@@ -1800,22 +1849,28 @@ export default function Dashboard() {
                       <CustomSelect 
                         options={ttlOptions}
                         value={ttl}
-                        onChange={(val) => setTtl(val)}
+                        onChange={(val) => {
+                          setTtl(val as TtlPreset);
+                          if (val !== 'custom') setCustomTtlSeconds(null);
+                        }}
                         className={isFlashing ? styles.inputFlash : ''}
                         size="large"
                       >
                         {ttl === 'custom' && (
                           <div style={{ padding: '12px 16px', borderTop: '1px solid var(--dash-input-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.04)' }}>
-                            <span style={{ fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 500 }}>Hours:</span>
+                            <span style={{ fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 500 }}>
+                              {customTtlSeconds ? `Hours (${Math.round(customTtlSeconds / 60)}m):` : 'Hours:'}
+                            </span>
                             <input 
                               type="number" 
-                              min="1" max="168"
-                              value={customTtl}
+                              min="0.05" max="168" step="any"
+                              value={Number(customTtl.toFixed(2))}
                               onChange={(e) => {
                                 let val = Number(e.target.value);
+                                if (!Number.isFinite(val) || val < 0.05) val = 0.05;
                                 if (val > 168) val = 168;
-                                if (val < 1) val = 1;
                                 setCustomTtl(val);
+                                setCustomTtlSeconds(null);
                               }}
                               className={styles.ttlCustomInput}
                               style={{ width: '100%' }}
@@ -2040,6 +2095,7 @@ export default function Dashboard() {
               {isSimulating ? (
                 <button className={styles.cancelBtn} onClick={() => {
                   setIsSimulating(false);
+                  setSimulationEpoch(e => e + 1);
                   setAiInputValue('');
                   setShowAiOutput(false);
                   setNxDomainTriggered(false);
@@ -2079,6 +2135,7 @@ export default function Dashboard() {
                         animKey={simulationKey}
                         isPending={isTestPending || !telemetryData}
                         w1={telemetryData ? telemetryData.w1 : [-122.3933, 37.7697]}
+                        w1Source={telemetryData?.w1Source}
                         w2={telemetryData ? telemetryData.w2 : null}
                         w3={telemetryData ? telemetryData.w3 : null}
                         t1={['429', '502'].includes(fault || '') && !telemetryData?.chaosReason ? Math.round(telemetryData?.totalLatency || 0) : Math.round((telemetryData?.t1 || 0) * 2)}
@@ -2099,18 +2156,18 @@ export default function Dashboard() {
 
               {/* Terminal Container */}
               <div className={`${styles.terminalContainer} ${isSimulating ? styles.terminalContainerSimulating : styles.terminalContainerNormal}`}>
-                <div className={styles.codeBlock} style={{ overflowY: generatedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
-                  {generatedToken && (
-                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"`)}>
+                <div className={styles.codeBlock} style={{ overflowY: activeGeneratedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
+                  {activeGeneratedToken && (
+                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${activeGeneratedToken}"\ncurl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"`)}>
                       {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
                     </button>
                   )}
                   
-                  {generatedToken ? (
+                  {activeGeneratedToken ? (
                     <TypewriterPayload 
-                      fullToken={generatedToken} 
+                      key={`${activeGeneratedToken}:${simulationEpoch}`}
+                      fullToken={activeGeneratedToken} 
                       targetHost={targetHost} 
-                      isSimulating={isSimulating}
                       isInvalid={jitter < 0 || jitter > latency}
                       onSimulationStart={() => {
                         setIsSimulating(true);
@@ -2188,9 +2245,9 @@ export default function Dashboard() {
               <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
                 <div className={styles.cardHeader} style={{ justifyContent: 'space-between', marginBottom: '16px' }}>
                   <span>Compiled Token</span>
-                  <div style={{ fontSize: '0.9rem', color: generatedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
-                    <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: generatedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${generatedToken ? '#10b981' : '#eab308'}` }} />
-                    {generatedToken ? 'PENDING INJECTION' : 'PENDING SIGNATURE'}
+                  <div style={{ fontSize: '0.9rem', color: activeGeneratedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
+                    <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: activeGeneratedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${activeGeneratedToken ? '#10b981' : '#eab308'}` }} />
+                    {activeGeneratedToken ? 'PENDING INJECTION' : 'PENDING SIGNATURE'}
                   </div>
                 </div>
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>
@@ -2502,7 +2559,10 @@ export default function Dashboard() {
                     type="text" 
                     placeholder="Search targets or faults..."
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setCurrentPage(1);
+                    }}
                     className={styles.searchInput}
                   />
                 </div>

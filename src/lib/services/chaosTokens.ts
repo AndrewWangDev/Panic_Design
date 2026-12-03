@@ -17,6 +17,14 @@ import {
 } from '@/lib/tokenMinting';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { SignJWT } from 'jose';
+import {
+  JITTER_MAX_MS,
+  JITTER_MIN_MS,
+  LATENCY_MAX_MS,
+  LATENCY_MIN_MS,
+  PACKET_LOSS_MAX,
+  PACKET_LOSS_MIN,
+} from '@/lib/chaosParams';
 
 export const ALLOWED_FAULTS = new Set(['502', '504', '429', '444', 'latency']);
 export const ALLOWED_SCOPES = new Set(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']);
@@ -129,16 +137,16 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   if (mutilationStrategy !== undefined && (typeof mutilationStrategy !== 'string' || !ALLOWED_MUTILATIONS.has(mutilationStrategy))) {
     return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Invalid mutilation strategy.' };
   }
-  if (typeof latency !== 'number' || !Number.isFinite(latency) || latency < 0 || latency > 10000) {
+  if (typeof latency !== 'number' || !Number.isFinite(latency) || latency < LATENCY_MIN_MS || latency > LATENCY_MAX_MS) {
     return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Latency must be between 0 and 10000 ms.' };
   }
-  if (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < 0 || jitter > 10000) {
+  if (typeof jitter !== 'number' || !Number.isFinite(jitter) || jitter < JITTER_MIN_MS || jitter > JITTER_MAX_MS) {
     return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Jitter must be between 0 and 10000 ms.' };
   }
   if (fault === 'latency' && jitter > latency) {
     return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Jitter cannot exceed base latency.' };
   }
-  if (typeof packetLoss !== 'number' || !Number.isFinite(packetLoss) || packetLoss < 0 || packetLoss > 100) {
+  if (typeof packetLoss !== 'number' || !Number.isFinite(packetLoss) || packetLoss < PACKET_LOSS_MIN || packetLoss > PACKET_LOSS_MAX) {
     return { ok: false, status: 400, error: 'INVALID_PARAMETERS', message: 'Packet loss must be between 0 and 100%.' };
   }
 

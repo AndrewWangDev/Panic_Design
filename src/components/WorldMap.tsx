@@ -24,6 +24,7 @@ export interface AiMapData {
 
 interface WorldMapProps {
   w1?: [number, number] | null; // [lon, lat]
+  w1Source?: 'measured' | 'colo_dict' | 'unknown' | 'missing';
   w2?: [number, number] | null;
   w3?: [number, number] | null;
   t1?: number;
@@ -47,7 +48,7 @@ function getLatencyColor(ms: number) {
   return "#ef4444"; // red
 }
 
-export default function WorldMap({ w1, w2, w3, t1, t2, t3, fault = 'latency', targetHost, latencyParams, mutilationStrategy, isPending = false, animKey = 0, colo = 'UNKNOWN', w1Colo = 'UNKNOWN', aiMapData, isNxDomain = false }: WorldMapProps) {
+export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'latency', targetHost, latencyParams, mutilationStrategy, isPending = false, animKey = 0, colo = 'UNKNOWN', w1Colo = 'UNKNOWN', aiMapData, isNxDomain = false }: WorldMapProps) {
   const [geographies, setGeographies] = useState<d3Geo.GeoPermissibleObjects[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   
@@ -292,10 +293,13 @@ export default function WorldMap({ w1, w2, w3, t1, t2, t3, fault = 'latency', ta
     );
   };
 
-  // Effective overrides from AI
-  const effW1 = aiMapData?.W1 || w1;
-  const effW2 = aiMapData?.W2 || w2;
+  // Effective overrides from AI, stripping legacy [0,0] sentinel coordinates for W1 (PD-F03b)
+  const rawW1 = aiMapData?.W1 || w1;
+  const effW1 = rawW1 && (rawW1[0] !== 0 || rawW1[1] !== 0) ? rawW1 : null;
+  const rawW2 = aiMapData?.W2 || w2;
+  const effW2 = rawW2 && (rawW2[0] !== 0 || rawW2[1] !== 0) ? rawW2 : null;
   const effW3 = aiMapData?.W3 || visualW3;
+  const isW1Unknown = !isPending && !effW1;
   const effT1 = (aiMapData?.T1 !== undefined ? aiMapData.T1 : t1) ?? 0;
   const effT2 = (aiMapData?.T2 !== undefined ? aiMapData.T2 : t2) ?? 0;
   const effT3 = (aiMapData?.T3 !== undefined ? aiMapData.T3 : t3) ?? 0;
@@ -394,6 +398,13 @@ export default function WorldMap({ w1, w2, w3, t1, t2, t3, fault = 'latency', ta
       </div>
 
       <div style={{ flex: 1, position: 'relative', overflow: 'hidden' }}>
+        {isW1Unknown && (
+          <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '6px 12px', borderRadius: '20px', zIndex: 10, backdropFilter: 'blur(4px)' }}>
+            <span style={{ color: '#f59e0b', fontSize: '0.75rem', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
+              Ingress PoP Unknown ({w1Colo}{w1Source === 'missing' ? ' / Header Missing' : ''})
+            </span>
+          </div>
+        )}
         {aiMapData && (
           <div style={{ position: 'absolute', top: '16px', right: '16px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '6px 12px', borderRadius: '20px', zIndex: 10, backdropFilter: 'blur(4px)' }}>
             <Sparkles size={14} color="#38bdf8" />
