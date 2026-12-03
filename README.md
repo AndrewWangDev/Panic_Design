@@ -21,9 +21,9 @@ Say goodbye to tedious YAML configurations. Powered by the logical deduction cap
 2. Generate deterministic edge chaos injection parameters (Auto-fill Chaos Parameters).
 3. Measure and predict the negative impact of these simulated external environment changes on your enterprise Service Level Objectives (SLOs) without executing a real injection.
 
-### ☠️ L4/L7 Mutilation Engine
-Achieve true **Zero-Intrusion fault injection** at the Cloudflare edge. Neither clients nor servers need to install any Agent SDKs:
-- **L4 Transport Layer Degradation**: Supports precise packet loss, absolute latency (Base Latency), and network jitter (Distributions: Uniform, Spikes, and Normal where $L + (J/5)Z$ yields ~99.7% density within $\pm 0.6 J$ and falls back to base latency $L$ outside $\pm J$).
+### ☠️ Network Degradation & Application-Layer Fault Simulation
+Neither clients nor servers need to install any Agent SDKs:
+- **L4 Transport Layer Degradation Emulation**: Supports precise packet loss, absolute latency (Base Latency), and network jitter (Distributions: Uniform, Spikes, and Normal where $L + (J/5)Z$ yields ~99.7% density within $\pm 0.6 J$ and falls back to base latency $L$ outside $\pm J$).
 - **L7 Application Layer Mutilation**: Supports 429/444/502/504 status code overwrites, Type Poisoning, Empty Shell responses, and Unexpected EOF truncations.
 
 ### 🌍 Global Spatial Sandbox
