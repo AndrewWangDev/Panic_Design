@@ -91,6 +91,7 @@ interface AutoFillPayload {
   data?: {
     targetHostname?: string;
     scope?: string;
+    tokenTtlMinutes?: number;
     tokenTtl?: number;
     faultType?: '502' | '504' | '429' | '444' | 'latency';
     distribution?: 'Uniform' | 'Normal' | 'Spikes' | null;
@@ -1031,6 +1032,41 @@ export default function Dashboard() {
   const [showConcurrentModal, setShowConcurrentModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(true);
+  const [isSigningIn, setIsSigningIn] = useState(false);
+  const [authLoginError, setAuthLoginError] = useState<string | null>(null);
+
+  const handleDashboardLogin = async () => {
+    if (isSigningIn) return;
+    setAuthLoginError(null);
+    setIsSigningIn(true);
+    try {
+      let token: string | null = null;
+      try {
+        token = await requestTurnstileToken();
+      } catch (err) {
+        if (process.env.NODE_ENV === 'development') {
+          await signIn('github', { callbackUrl: '/dashboard' });
+          return;
+        }
+        throw err;
+      }
+      const res = await fetch('/api/turnstile', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token })
+      });
+      const data = (await res.json()) as { success?: boolean; error?: string };
+      if (!res.ok || !data.success) {
+        setAuthLoginError(data.error || 'Security verification failed. Please try again.');
+        setIsSigningIn(false);
+        return;
+      }
+      await signIn('github', { callbackUrl: '/dashboard' });
+    } catch {
+      setAuthLoginError('Security component unavailable or timed out. Please retry.');
+      setIsSigningIn(false);
+    }
+  };
 
   const ttlOptions = [
     { value: '15m', label: '15 Minutes' },
@@ -1055,7 +1091,6 @@ export default function Dashboard() {
   ];
 
   const [generatedToken, setGeneratedToken] = useState('');
-  const [generatedFormSignature, setGeneratedFormSignature] = useState('');
   const [copied, setCopied] = useState(false);
   const [showTokenModal] = useState(false);
   const [modalCopied, setModalCopied] = useState(false);
@@ -1064,33 +1099,23 @@ export default function Dashboard() {
   const [nxDomainTriggered, setNxDomainTriggered] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
-  
-  const formConfigSignature = JSON.stringify({
-    targetHost,
-    scope,
-    fault,
-    latency,
-    jitter,
-    distribution,
-    packetLoss,
-    mutilationStrategy,
-    ttl,
-    customTtl,
-    customTtlSeconds
-  });
-  const activeGeneratedToken = generatedFormSignature === formConfigSignature ? generatedToken : '';
+
+  const clearGeneratedToken = () => {
+    setGeneratedToken('');
+  };
 
   const topGridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!showTokenModal && activeGeneratedToken && topGridRef.current) {
+    if (!showTokenModal && generatedToken && topGridRef.current) {
       setTimeout(() => {
         topGridRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
     }
-  }, [showTokenModal, activeGeneratedToken]);
+  }, [showTokenModal, generatedToken]);
 
   const handleQuickDemo = () => {
+    clearGeneratedToken();
     setIsFlashing(true);
     setTargetHost('jsonplaceholder.typicode.com');
     setScope('Global');
@@ -1109,10 +1134,12 @@ export default function Dashboard() {
   };
   
   const handleAiApply = (data: NonNullable<AutoFillPayload['data']>) => {
+    clearGeneratedToken();
     if (data.targetHostname !== undefined) setTargetHost(data.targetHostname);
     if (data.scope !== undefined) setScope(data.scope);
-    if (data.tokenTtl !== undefined) {
-      const nextTtlState = aiMinutesToWebTtlState(data.tokenTtl);
+    const aiTtlMinutes = data.tokenTtlMinutes ?? data.tokenTtl;
+    if (aiTtlMinutes !== undefined) {
+      const nextTtlState = aiMinutesToWebTtlState(aiTtlMinutes);
       setTtl(nextTtlState.ttl);
       setCustomTtl(nextTtlState.customTtlHours);
       setCustomTtlSeconds(nextTtlState.customTtlSeconds);
@@ -1445,6 +1472,7 @@ export default function Dashboard() {
   };
 
   const handleTargetHostChange = (val: string) => {
+    clearGeneratedToken();
     const host = val.trim();
     setTargetHost(host);
     validateHost(host);
@@ -1460,6 +1488,7 @@ export default function Dashboard() {
     } else if (host.includes('/')) {
       host = host.split('/')[0];
     }
+    if (host !== targetHost) clearGeneratedToken();
     setTargetHost(host);
     validateHost(host);
   };
@@ -1475,6 +1504,7 @@ export default function Dashboard() {
       } catch {
         if (pasted.includes('/')) extracted = pasted.split('/')[0];
       }
+      clearGeneratedToken();
       setTargetHost(extracted);
       validateHost(extracted);
     }
@@ -1542,7 +1572,6 @@ export default function Dashboard() {
         const data = (await res.json()) as { jwt: string };
         const fullToken = data.jwt;
         setGeneratedToken(fullToken);
-        setGeneratedFormSignature(formConfigSignature);
         setLatestFullToken(fullToken);
         setShowModal(true);
         fetchTokens();
@@ -1708,15 +1737,20 @@ export default function Dashboard() {
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#38bdf8', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
               <Lock size={20} /> Authentication Required
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: authLoginError ? '12px' : '24px' }}>
               You are viewing the read-only sandbox. Sign in via GitHub to generate live chaos tokens and orchestrate physical edge networks.
             </p>
+            {authLoginError && (
+              <p style={{ color: '#f87171', fontSize: '0.85rem', marginBottom: '16px' }}>
+                {authLoginError}
+              </p>
+            )}
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => setShowAuthModal(false)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#94a3b8', border: '1px solid #333', cursor: 'pointer', fontWeight: 600 }}>
+              <button onClick={() => { setShowAuthModal(false); setAuthLoginError(null); }} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#94a3b8', border: '1px solid #333', cursor: 'pointer', fontWeight: 600 }}>
                 Cancel
               </button>
-              <button onClick={() => signIn('github', { callbackUrl: '/dashboard' })} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: 'pointer', fontWeight: 600 }}>
-                Continue with GitHub
+              <button onClick={handleDashboardLogin} disabled={isSigningIn} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: isSigningIn ? 'wait' : 'pointer', fontWeight: 600, opacity: isSigningIn ? 0.7 : 1 }}>
+                {isSigningIn ? 'Verifying Security...' : 'Continue with GitHub'}
               </button>
             </div>
           </div>
@@ -1795,7 +1829,7 @@ export default function Dashboard() {
                 currentFormState={{
                   targetHostname: targetHost,
                   scope,
-                  tokenTtl: resolveFormTtlMinutes({ ttl, customTtl, customTtlSeconds }),
+                  tokenTtlMinutes: resolveFormTtlMinutes({ ttl, customTtl, customTtlSeconds }),
                   faultType: fault,
                   distribution,
                   baseLatency: latency,
@@ -1818,7 +1852,7 @@ export default function Dashboard() {
                     <CustomSelect 
                       options={scopeOptions}
                       value={scope}
-                      onChange={(val) => setScope(val)}
+                      onChange={(val) => { clearGeneratedToken(); setScope(val); }}
                       className={styles.prefixSelect}
                       size="large"
                       iconOnlyTrigger={true}
@@ -1850,6 +1884,7 @@ export default function Dashboard() {
                         options={ttlOptions}
                         value={ttl}
                         onChange={(val) => {
+                          clearGeneratedToken();
                           setTtl(val as TtlPreset);
                           if (val !== 'custom') setCustomTtlSeconds(null);
                         }}
@@ -1859,13 +1894,14 @@ export default function Dashboard() {
                         {ttl === 'custom' && (
                           <div style={{ padding: '12px 16px', borderTop: '1px solid var(--dash-input-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.04)' }}>
                             <span style={{ fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 500 }}>
-                              {customTtlSeconds ? `Hours (${Math.round(customTtlSeconds / 60)}m):` : 'Hours:'}
+                              {customTtlSeconds !== null ? `Hours (~${Math.round(customTtlSeconds / 60)}m):` : 'Hours:'}
                             </span>
                             <input 
                               type="number" 
                               min="0.05" max="168" step="any"
-                              value={Number(customTtl.toFixed(2))}
+                              value={customTtlSeconds !== null ? Number(customTtl.toFixed(2)) : customTtl}
                               onChange={(e) => {
+                                clearGeneratedToken();
                                 let val = Number(e.target.value);
                                 if (!Number.isFinite(val) || val < 0.05) val = 0.05;
                                 if (val > 168) val = 168;
@@ -1891,31 +1927,31 @@ export default function Dashboard() {
               <div className={styles.capsuleGroup}>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '502' ? styles.active : ''}`}
-                  onClick={() => setFault('502')}
+                  onClick={() => { clearGeneratedToken(); setFault('502'); }}
                 >
                   502 Bad Gateway
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '504' ? styles.active : ''}`}
-                  onClick={() => setFault('504')}
+                  onClick={() => { clearGeneratedToken(); setFault('504'); }}
                 >
                   504 Gateway Timeout
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '429' ? styles.active : ''}`}
-                  onClick={() => setFault('429')}
+                  onClick={() => { clearGeneratedToken(); setFault('429'); }}
                 >
                   429 Rate Limit
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '444' ? styles.active : ''}`}
-                  onClick={() => setFault('444')}
+                  onClick={() => { clearGeneratedToken(); setFault('444'); }}
                 >
                   444 No Response
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === 'latency' ? styles.active : ''} ${isFlashing ? styles.inputFlash : ''}`}
-                  onClick={() => setFault('latency')}
+                  onClick={() => { clearGeneratedToken(); setFault('latency'); }}
                 >
                   Traffic Degradation
                 </button>
@@ -1935,7 +1971,7 @@ export default function Dashboard() {
                           <button 
                             key={strat}
                             className={`${styles.capsuleBtn} ${mutilationStrategy === strat ? styles.active : ''} ${isFlashing && strat === 'Unexpected EOF' ? styles.inputFlash : ''}`}
-                            onClick={() => setMutilationStrategy(strat)}
+                            onClick={() => { clearGeneratedToken(); setMutilationStrategy(strat); }}
                           >
                             {strat}
                           </button>
@@ -1953,7 +1989,7 @@ export default function Dashboard() {
                             <CustomSelect 
                               options={distOptions}
                               value={distribution}
-                              onChange={(val) => setDistribution(val as 'Uniform' | 'Normal' | 'Spikes')}
+                              onChange={(val) => { clearGeneratedToken(); setDistribution(val as 'Uniform' | 'Normal' | 'Spikes'); }}
                               className={isFlashing ? styles.inputFlash : ''}
                             />
                           </div>
@@ -1967,6 +2003,7 @@ export default function Dashboard() {
                               min="0" max="100"
                               value={packetLoss}
                               onChange={(e) => {
+                                clearGeneratedToken();
                                 const val = e.target.value;
                                 setPacketLoss(val === '' ? '' : Number(val));
                               }}
@@ -1983,7 +2020,7 @@ export default function Dashboard() {
                             <input 
                               type="range" min="0" max="10000" step="100"
                               value={latency}
-                              onChange={(e) => setLatency(Number(e.target.value))}
+                              onChange={(e) => { clearGeneratedToken(); setLatency(Number(e.target.value)); }}
                               className={styles.slider}
                             />
                           </div>
@@ -1992,7 +2029,7 @@ export default function Dashboard() {
                               type="number" 
                               min="0" max="10000"
                               value={latency}
-                              onChange={(e) => setLatency(Number(e.target.value))}
+                              onChange={(e) => { clearGeneratedToken(); setLatency(Number(e.target.value)); }}
                               className={`${styles.latencyInput} ${isFlashing ? styles.inputFlash : ''}`}
                               style={{ width: '110px', textAlign: 'left' }}
                             />
@@ -2011,6 +2048,7 @@ export default function Dashboard() {
                                 placeholder="± 0"
                                 value={jitter === 0 ? '' : jitter}
                                 onChange={(e) => {
+                                  clearGeneratedToken();
                                   const val = e.target.value;
                                   setJitter(val === '' ? 0 : Number(val));
                                 }}
@@ -2156,17 +2194,17 @@ export default function Dashboard() {
 
               {/* Terminal Container */}
               <div className={`${styles.terminalContainer} ${isSimulating ? styles.terminalContainerSimulating : styles.terminalContainerNormal}`}>
-                <div className={styles.codeBlock} style={{ overflowY: activeGeneratedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
-                  {activeGeneratedToken && (
-                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${activeGeneratedToken}"\ncurl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"`)}>
+                <div className={styles.codeBlock} style={{ overflowY: generatedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
+                  {generatedToken && (
+                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"`)}>
                       {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
                     </button>
                   )}
                   
-                  {activeGeneratedToken ? (
+                  {generatedToken ? (
                     <TypewriterPayload 
-                      key={`${activeGeneratedToken}:${simulationEpoch}`}
-                      fullToken={activeGeneratedToken} 
+                      key={`${generatedToken}:${simulationEpoch}`}
+                      fullToken={generatedToken} 
                       targetHost={targetHost} 
                       isInvalid={jitter < 0 || jitter > latency}
                       onSimulationStart={() => {
@@ -2245,9 +2283,9 @@ export default function Dashboard() {
               <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
                 <div className={styles.cardHeader} style={{ justifyContent: 'space-between', marginBottom: '16px' }}>
                   <span>Compiled Token</span>
-                  <div style={{ fontSize: '0.9rem', color: activeGeneratedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
-                    <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: activeGeneratedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${activeGeneratedToken ? '#10b981' : '#eab308'}` }} />
-                    {activeGeneratedToken ? 'PENDING INJECTION' : 'PENDING SIGNATURE'}
+                  <div style={{ fontSize: '0.9rem', color: generatedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
+                    <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: generatedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${generatedToken ? '#10b981' : '#eab308'}` }} />
+                    {generatedToken ? 'PENDING INJECTION' : 'PENDING SIGNATURE'}
                   </div>
                 </div>
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>

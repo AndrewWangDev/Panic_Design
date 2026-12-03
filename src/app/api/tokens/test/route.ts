@@ -6,7 +6,7 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { jwtVerify } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { missingChaosJwtSecretResponse, requireChaosJwtSecret } from '@/lib/tokenMinting';
-import { isValidNonZeroCoord, resolveTelemetryW1 } from '@/lib/chaosParams';
+import { isValidNonZeroCoord, parseCoordHeader, resolveTelemetryW1 } from '@/lib/chaosParams';
 
 async function resolveHostIp(rawHost: string): Promise<string | null> {
   const { ips, primaryIp } = await resolveHostIps(rawHost);
@@ -232,10 +232,10 @@ export async function POST(req: Request) {
     if (hdrT2) t2 = Math.max(0, Number(hdrT2) || 0);
     if (hdrT3) t3 = Math.max(0, Number(hdrT3) || 0);
 
-    // W3 fallback for missing data plane headers
-    if (hdrW3 && hdrW3 !== '0,0' && hdrW3.toLowerCase() !== 'unknown') {
-      const parsedW3 = hdrW3.split(',').map((s) => Number(s.trim()));
-      w3 = isValidNonZeroCoord(parsedW3) ? parsedW3 : null;
+    // W3 fallback for missing or incomplete data plane headers
+    const parsedHdrW3 = parseCoordHeader(hdrW3);
+    if (parsedHdrW3) {
+      w3 = parsedHdrW3;
     } else if (isValidNonZeroCoord(payload.w3)) {
       w3 = payload.w3;
     } else if (payload.targetHost) {

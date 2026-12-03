@@ -3,6 +3,7 @@ import {
   aiMinutesToWebTtlState,
   buildWebTtlCreatePayload,
   computeLgpaTelemetryStep,
+  parseCoordHeader,
   resolveTelemetryW1,
   resolveWebTtlSeconds,
   WEB_TTL_MINUTES_MAX,
@@ -66,10 +67,18 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     }
   });
 
-  it('rejects missing, unknown, and 0,0 x-panic-w1 without fabricating LAX and resets LGPA hysteresis baseline (PD-F03b)', () => {
+  it('rejects missing, unknown, 0,0, and empty-component headers (,30 / 120,) without fabricating LAX and resets hysteresis baseline (PD-F03b, PD-R05)', () => {
+    expect(parseCoordHeader(',30')).toBeNull();
+    expect(parseCoordHeader('120,')).toBeNull();
+    expect(parseCoordHeader('NaN,30')).toBeNull();
+    expect(parseCoordHeader('-122.3933,37.7697')).toEqual([-122.3933, 37.7697]);
+
     expect(resolveTelemetryW1('0,0', 'ZZZ')).toEqual({ w1: null, w1Source: 'unknown' });
+    expect(resolveTelemetryW1(',30', 'ZZZ')).toEqual({ w1: null, w1Source: 'unknown' });
+    expect(resolveTelemetryW1('120,', 'ZZZ')).toEqual({ w1: null, w1Source: 'unknown' });
     expect(resolveTelemetryW1('unknown', 'ZZZ')).toEqual({ w1: null, w1Source: 'unknown' });
     expect(resolveTelemetryW1(null, 'ZZZ')).toEqual({ w1: null, w1Source: 'missing' });
+    expect(resolveTelemetryW1('-122.3933,37.7697', 'SFO')).toEqual({ w1: [-122.3933, 37.7697], w1Source: 'edge_header' });
 
     // Known EDGE_TOPOLOGY colo resolves even when header is unknown
     const sfo = resolveTelemetryW1('unknown', 'SFO');
@@ -111,7 +120,18 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     });
   });
 
-  it('autoFill route prompt clarifies supported mutations and normalizes non-latency warning outputs (PD-F02, PD-F04a)', async () => {
+  it('rejects explicit null or conflicting TTL fields in resolveWebTtlSeconds (PD-R03)', () => {
+    expect(resolveWebTtlSeconds({ ttlSeconds: null, customTtl: 1 }).ok).toBe(false);
+    expect(resolveWebTtlSeconds({ customTtl: null }).ok).toBe(false);
+    expect(resolveWebTtlSeconds({ ttlSeconds: 600, customTtl: 24 }).ok).toBe(false);
+    expect(resolveWebTtlSeconds({ ttlSeconds: 420, customTtl: 420 / 3600 })).toEqual({
+      ok: true,
+      expSeconds: 420,
+      ttlHours: 420 / 3600
+    });
+  });
+
+  it('autoFill route prompt clarifies supported mutations and normalizes non-latency warning outputs (PD-F02, PD-F04a, PD-R03)', async () => {
     mockAiRun.mockResolvedValueOnce({
       response: {
         status: 'warning',

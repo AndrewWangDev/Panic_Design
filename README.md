@@ -28,7 +28,7 @@ Achieve true **Zero-Intrusion fault injection** at the Cloudflare edge. Neither 
 
 ### 🌍 Global Spatial Sandbox
 Powered by our **LGPA (Latency-Guided Proximity Arbitration)** heuristic engine, we visualize physical node spatial drift and network degradation trajectories in real-time on a 3D SVG World Map.
-Using spherical trigonometry (Haversine great-circle distance) and forward geodesic azimuth vector alignment across the Control Plane's curated `EDGE_TOPOLOGY` simulation set (15 Tier-1 candidate PoPs, decoupled from the Data Plane's broader 26-entry ingress PoP lookup table), LGPA deterministically computes an optimal simulated interception node along the packet flight path (visualizing simulation geometry without steering Cloudflare's actual Anycast routing). By clearly dissecting latency into `T1` (differential Client-to-Edge estimate), `T2` (Edge Injection Delay), and `T3` (measured Edge-to-Origin RTT), we deliver an intuitive visual animation that puts an end to blind, black-box fault injections.
+Using spherical trigonometry (Haversine great-circle distance) and forward geodesic azimuth vector alignment across the Control Plane's curated `EDGE_TOPOLOGY` simulation set (15 Tier-1 candidate PoPs, decoupled from the Data Plane's broader 61-entry ingress PoP lookup table), LGPA deterministically computes an optimal simulated interception node along the packet flight path (visualizing simulation geometry without steering Cloudflare's actual Anycast routing). By clearly dissecting latency into `T1` (differential Client-to-Edge estimate), `T2` (Edge Injection Delay), and `T3` (measured Edge-to-Origin RTT), we deliver an intuitive visual animation that puts an end to blind, black-box fault injections.
 
 ### 💻 Immersive SRE Console
 Features a cyberpunk-style interactive terminal that prints edge interception logs and AI arbitration chain-of-thought processes in real-time. Combined with multi-dimensional quota and usage statistics panels, it enables precise control over the distribution and bounded revocation (5s nominal / 60s degraded SWR) of JWT Chaos Tokens.
@@ -71,7 +71,7 @@ panic.design utilizes a completely **Control Plane & Data Plane separated**, clo
 - **T1 & T3 Latency**: `T3` is measured directly around the Data Plane upstream `fetch()`, while single-direction `T1` (client-to-edge) is estimated from differential telemetry without requiring hardware clock synchronization.
 
 ### 4. Privacy, Pseudonymization & Retention (PRIV-01)
-- **Pseudonymization & 180-Day Retention**: Account deletion permanently scrubs active PII from the `User` identity store and invalidates active sessions/tokens under the bounded revocation SLA above. Historical fault injection logs in `ChaosLog` are stored under detached UUID identifiers without active identity linkage, retained for **180 days**, and automatically purged in daily batches by the Data Plane Cron job.
+- **Pseudonymization & 180-Day Retention**: Account deletion permanently scrubs active PII from the `User` identity store and invalidates active sessions/tokens under the bounded revocation SLA above. Historical fault injection logs in `ChaosLog` are stored under detached UUID identifiers without active identity linkage, retained for **180 days**, and automatically purged by a daily Data Plane Cron job (`17 3 * * *`) in bounded batches (500 rows/batch, up to 10 batches / 5,000 rows per run; larger backlogs drain across consecutive daily runs).
 
 ---
 

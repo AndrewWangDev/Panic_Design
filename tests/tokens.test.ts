@@ -1081,15 +1081,48 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       const iat = Number(verified.payload.iat);
       expect(exp - iat).toBe(420);
 
-      // Verify /api/tokens/test does not map x-panic-w1: 'unknown' / '0,0' to Null Island or fabricated LAX
-      for (const badW1 of ['unknown', '0,0']) {
+      // Verify /api/tokens/create rejects ttlSeconds: null and conflicting ttlSeconds vs customTtl (PD-R03)
+      const nullTtlRes = await createPost(new Request('https://panic.andrewwangdev.com/api/tokens/create', {
+        method: 'POST',
+        headers: {
+          host: 'panic.andrewwangdev.com',
+          origin: 'https://panic.andrewwangdev.com',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          targetHost: '2606:4700:4700::1111',
+          fault: '502',
+          customTtl: 1,
+          ttlSeconds: null
+        })
+      }));
+      expect(nullTtlRes.status).toBe(400);
+
+      const conflictTtlRes = await createPost(new Request('https://panic.andrewwangdev.com/api/tokens/create', {
+        method: 'POST',
+        headers: {
+          host: 'panic.andrewwangdev.com',
+          origin: 'https://panic.andrewwangdev.com',
+          'content-type': 'application/json'
+        },
+        body: JSON.stringify({
+          targetHost: '2606:4700:4700::1111',
+          fault: '502',
+          customTtl: 24,
+          ttlSeconds: 600
+        })
+      }));
+      expect(conflictTtlRes.status).toBe(400);
+
+      // Verify /api/tokens/test rejects unknown, 0,0, and malformed empty-part headers like ,30 and 120, (PD-F03b, PD-R05)
+      for (const badCoord of ['unknown', '0,0', ',30', '120,']) {
         globalThis.fetch = vi.fn().mockResolvedValueOnce(
           new Response('ok', {
             status: 200,
             headers: {
               'x-panic-colo': 'ZZZ',
-              'x-panic-w1': badW1,
-              'x-panic-w3': '-122.3933,37.7697',
+              'x-panic-w1': badCoord,
+              'x-panic-w3': badCoord,
               'x-panic-t2': '10',
               'x-panic-t3': '20'
             }
@@ -1110,6 +1143,8 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
         const testJson = await testRes.json();
         expect(testJson.telemetry.w1).toBeNull();
         expect(testJson.telemetry.w1Source).toBe('unknown');
+        expect(testJson.telemetry.w3).not.toEqual([0, 30]);
+        expect(testJson.telemetry.w3).not.toEqual([120, 0]);
       }
     } finally {
       globalThis.fetch = origFetch;

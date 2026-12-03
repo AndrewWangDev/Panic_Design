@@ -345,7 +345,7 @@ export default function AuditLogsPage() {
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Total Injections</div>
           <div className={styles.kpiValue}>{summary?.totalInjections ?? logs.length}</div>
-          <div className={styles.kpiSub}>Recorded chaos events (180-day retention window)</div>
+          <div className={styles.kpiSub} title="Daily Data Plane Cron removes records older than 180 days in bounded batches of 500 (max 5,000/day)">Recorded chaos events (180-day retention; daily batched purge)</div>
         </div>
 
         <div className={styles.kpiCard}>

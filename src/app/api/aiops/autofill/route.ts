@@ -116,7 +116,7 @@ The JSON MUST follow this exact schema:
   "data": {
     "targetHostname": "string (Extract from input or keep current state)",
     "scope": "Global" | "Cloud ASNs" | "Cellular" | "Cross-Region" | "Bots Only",
-    "tokenTtl": "number (integer minutes, 3-10080)",
+    "tokenTtlMinutes": "number (integer minutes, 3-10080)",
     "faultType": "latency" | "502" | "504" | "429" | "444",
     "distribution": "Uniform" | "Normal" | "Spikes" | null (MUST BE null if faultType is NOT latency),
     "baseLatency": "number (integer 0-10000) | null (MUST BE null if faultType is NOT latency)",

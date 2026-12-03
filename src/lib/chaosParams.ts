@@ -51,13 +51,19 @@ export function minutesToTtlSeconds(minutes: number): number {
 
 /**
  * Resolves exact canonical integer TTL seconds and derived hours for Web token creation.
- * Supports canonical `ttlSeconds` (integer 180–604800) or legacy `customTtl` hours (0.05–168).
+ * Explicit contract (`PD-R03`):
+ * - When `ttlSeconds` is provided (including `null`), it must be an integer in [180, 604800].
+ * - When `customTtl` is provided (including `null`), it must be a finite number in [0.05, 168].
+ * - When BOTH are provided, rejects conflicting payloads differing by > 30s (allowing 2-decimal UI hour rounding).
  */
 export function resolveWebTtlSeconds(input: {
   ttlSeconds?: unknown;
   customTtl?: unknown;
 }): { ok: true; expSeconds: number; ttlHours: number } | { ok: false; message: string } {
-  if (input.ttlSeconds !== undefined && input.ttlSeconds !== null) {
+  const hasTtlSeconds = input.ttlSeconds !== undefined;
+  const hasCustomTtl = input.customTtl !== undefined;
+
+  if (hasTtlSeconds) {
     if (
       typeof input.ttlSeconds !== 'number' ||
       !Number.isInteger(input.ttlSeconds) ||
@@ -69,6 +75,27 @@ export function resolveWebTtlSeconds(input: {
         message: `TTL seconds must be an integer between ${WEB_TTL_SECONDS_MIN} and ${WEB_TTL_SECONDS_MAX}.`
       };
     }
+
+    if (hasCustomTtl) {
+      if (
+        typeof input.customTtl !== 'number' ||
+        !Number.isFinite(input.customTtl) ||
+        input.customTtl < WEB_TTL_HOURS_MIN ||
+        input.customTtl > WEB_TTL_HOURS_MAX
+      ) {
+        return {
+          ok: false,
+          message: `TTL must be between ${WEB_TTL_HOURS_MIN} and ${WEB_TTL_HOURS_MAX} hours.`
+        };
+      }
+      if (Math.abs(input.ttlSeconds - input.customTtl * 3600) > 30) {
+        return {
+          ok: false,
+          message: 'Conflicting ttlSeconds and customTtl values provided.'
+        };
+      }
+    }
+
     return {
       ok: true,
       expSeconds: input.ttlSeconds,
@@ -76,7 +103,7 @@ export function resolveWebTtlSeconds(input: {
     };
   }
 
-  if (input.customTtl !== undefined && input.customTtl !== null) {
+  if (hasCustomTtl) {
     if (
       typeof input.customTtl !== 'number' ||
       !Number.isFinite(input.customTtl) ||
@@ -168,7 +195,7 @@ export function buildWebTtlCreatePayload(input: {
   return { customTtl: input.customTtl };
 }
 
-export type W1CoordSource = 'measured' | 'colo_dict' | 'unknown' | 'missing';
+export type W1CoordSource = 'edge_header' | 'colo_dict' | 'unknown' | 'missing';
 
 export function isValidNonZeroCoord(coord: unknown): coord is [number, number] {
   if (!Array.isArray(coord) || coord.length !== 2) return false;
@@ -180,20 +207,36 @@ export function isValidNonZeroCoord(coord: unknown): coord is [number, number] {
 }
 
 /**
- * Parses `x-panic-w1` header safely without treating `'0,0'` / `'unknown'` as Null Island
- * and without fabricating LAX when coordinates are missing or unknown (`PD-F03b`).
+ * Strictly parses a `"lng,lat"` header string, rejecting empty components like `",30"`
+ * or `"120,"` (which `Number("")` would otherwise coerce to 0), `'0,0'`, `'unknown'`,
+ * and out-of-range values (`PD-R05`).
+ */
+export function parseCoordHeader(rawHeader: string | null | undefined): [number, number] | null {
+  const trimmed = typeof rawHeader === 'string' ? rawHeader.trim() : '';
+  if (!trimmed || trimmed.toLowerCase() === 'unknown' || trimmed === '0,0') {
+    return null;
+  }
+  const rawParts = trimmed.split(',');
+  if (rawParts.length !== 2) return null;
+  const p0 = rawParts[0].trim();
+  const p1 = rawParts[1].trim();
+  if (!p0 || !p1) return null;
+  const parsed: [number, number] = [Number(p0), Number(p1)];
+  return isValidNonZeroCoord(parsed) ? parsed : null;
+}
+
+/**
+ * Parses `x-panic-w1` header safely without treating `'0,0'` / `'unknown'` / `',30'` as Null Island
+ * and without fabricating LAX when coordinates are missing or unknown (`PD-F03b`, `PD-R05`).
  */
 export function resolveTelemetryW1(
   rawHeader: string | null | undefined,
   colo: string | null | undefined
 ): { w1: [number, number] | null; w1Source: W1CoordSource } {
   const trimmed = typeof rawHeader === 'string' ? rawHeader.trim() : '';
-
-  if (trimmed && trimmed.toLowerCase() !== 'unknown' && trimmed !== '0,0') {
-    const parts = trimmed.split(',').map((s) => Number(s.trim()));
-    if (isValidNonZeroCoord(parts)) {
-      return { w1: parts, w1Source: 'measured' };
-    }
+  const parsedHeader = parseCoordHeader(trimmed);
+  if (parsedHeader) {
+    return { w1: parsedHeader, w1Source: 'edge_header' };
   }
 
   const normalizedColo = typeof colo === 'string' ? colo.trim().toUpperCase() : '';

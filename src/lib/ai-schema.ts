@@ -65,7 +65,8 @@ export type AIOpsResponse = z.infer<typeof AIOpsResponseSchema>;
 export const AutoFillDataSchema = z.object({
   targetHostname: z.string().default(''),
   scope: z.enum(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']).default('Global'),
-  tokenTtl: z.number().int().min(WEB_TTL_MINUTES_MIN).max(WEB_TTL_MINUTES_MAX).default(60),
+  tokenTtlMinutes: z.number().int().min(WEB_TTL_MINUTES_MIN).max(WEB_TTL_MINUTES_MAX).optional(),
+  tokenTtl: z.number().int().min(WEB_TTL_MINUTES_MIN).max(WEB_TTL_MINUTES_MAX).optional(),
   faultType: z.enum(['latency', '502', '504', '429', '444']).default('latency'),
   distribution: z.enum(['Uniform', 'Normal', 'Spikes']).nullable().default(null),
   baseLatency: z.number().int().min(LATENCY_MIN_MS).max(LATENCY_MAX_MS).nullable().default(null),
@@ -73,6 +74,14 @@ export const AutoFillDataSchema = z.object({
   packetLoss: z.number().int().min(PACKET_LOSS_MIN).max(PACKET_LOSS_MAX).nullable().default(null),
   mutilationStrategy: z.enum(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']).default('None')
 }).superRefine((val, ctx) => {
+  if (val.tokenTtlMinutes !== undefined && val.tokenTtl !== undefined && val.tokenTtlMinutes !== val.tokenTtl) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['tokenTtlMinutes'],
+      message: `Conflicting tokenTtlMinutes (${val.tokenTtlMinutes}) and legacy tokenTtl (${val.tokenTtl}).`
+    });
+  }
+
   if (val.faultType === 'latency') {
     const effLatency = val.baseLatency ?? DEFAULT_LATENCY_MS;
     const effJitter = val.jitter ?? DEFAULT_JITTER_MS;
@@ -99,6 +108,13 @@ export const AutoFillDataSchema = z.object({
       message: 'Non-latency fault types require null traffic degradation fields and mutilationStrategy="None".'
     });
   }
+}).transform((val) => {
+  const canonicalMinutes = val.tokenTtlMinutes ?? val.tokenTtl ?? 60;
+  return {
+    ...val,
+    tokenTtlMinutes: canonicalMinutes,
+    tokenTtl: canonicalMinutes
+  };
 });
 
 export const AutoFillResponseSchema = z.object({

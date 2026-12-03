@@ -247,5 +247,42 @@ describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
       expect(validNormalizedWarning.status).toBe('warning');
       expect(validNormalizedWarning.data?.mutilationStrategy).toBe('None');
     });
+
+    it('supports explicit tokenTtlMinutes and legacy tokenTtl while rejecting mismatched values (PD-R03)', () => {
+      const explicitMinutes = validateAutoFillResponse({
+        status: 'success',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtlMinutes: 45,
+          faultType: '502',
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(explicitMinutes.status).toBe('success');
+      expect(explicitMinutes.data?.tokenTtlMinutes).toBe(45);
+      expect(explicitMinutes.data?.tokenTtl).toBe(45);
+
+      const conflictingTtlFields = validateAutoFillResponse({
+        status: 'success',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtlMinutes: 45,
+          tokenTtl: 60,
+          faultType: '502',
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      });
+      expect(conflictingTtlFields.status).toBe('error');
+    });
   });
 });

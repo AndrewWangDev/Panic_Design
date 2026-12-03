@@ -213,8 +213,9 @@ export async function POST(req: Request) {
       config,
       issuedWithSalt: user.jwtSalt,
       maxActiveWindowStart,
-      signJwt: (tokenId) =>
-        new SignJWT({
+      signJwt: (tokenId) => {
+        const iat = Math.floor(Date.now() / 1000);
+        return new SignJWT({
           tokenId,
           targetHost: cleanHost,
           scope,
@@ -230,9 +231,10 @@ export async function POST(req: Request) {
           w3
         })
           .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
-          .setIssuedAt()
-          .setExpirationTime(`${expSeconds}s`)
-          .sign(secret)
+          .setIssuedAt(iat)
+          .setExpirationTime(iat + expSeconds)
+          .sign(secret);
+      }
     });
 
     if (!mintResult.created) {

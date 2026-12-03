@@ -24,7 +24,7 @@ export interface AiMapData {
 
 interface WorldMapProps {
   w1?: [number, number] | null; // [lon, lat]
-  w1Source?: 'measured' | 'colo_dict' | 'unknown' | 'missing';
+  w1Source?: 'edge_header' | 'colo_dict' | 'unknown' | 'missing';
   w2?: [number, number] | null;
   w3?: [number, number] | null;
   t1?: number;
@@ -408,7 +408,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         {aiMapData && (
           <div style={{ position: 'absolute', top: '16px', right: '16px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '6px 12px', borderRadius: '20px', zIndex: 10, backdropFilter: 'blur(4px)' }}>
             <Sparkles size={14} color="#38bdf8" />
-            <span style={{ color: '#38bdf8', fontSize: '0.75rem', fontWeight: 600, letterSpacing: '1px', textTransform: 'uppercase' }}>AI SIMULATED</span>
+            <span style={{ color: '#38bdf8', fontSize: '0.75rem', fontWeight: 600, letterSpacing: '1px', textTransform: 'uppercase' }}>AI SIMULATION PATH</span>
           </div>
         )}
         <svg width="100%" height="100%" viewBox="0 0 800 450" style={{ display: 'block', pointerEvents: 'none', position: 'absolute', inset: 0 }}>
@@ -617,8 +617,8 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
                 )}
 
                 {/* Removed visual jitter offsets to prevent map lines and pins from detaching */}
-                {!isPending && !isNxDomain && effW1 && renderPin(effW1, w1Colo !== 'UNKNOWN' ? `Cloud Runner (${w1Colo})` : "Cloud Runner", t1Color, false, w1LabelOverride, anchorW1)}
-                {!isPending && !isNxDomain && effW2 && renderPin(effW2, `Edge Gateway (${colo})`, pinColor, false, w2LabelOverride, anchorW2)}
+                {!isPending && !isNxDomain && effW1 && renderPin(effW1, aiMapData ? (w1Colo !== 'UNKNOWN' ? `Simulated Ingress (${w1Colo})` : "Simulated Ingress") : (w1Colo !== 'UNKNOWN' ? `Cloud Runner (${w1Colo})` : "Cloud Runner"), t1Color, false, w1LabelOverride, anchorW1)}
+                {!isPending && !isNxDomain && effW2 && renderPin(effW2, aiMapData ? `Simulated Gateway (${colo})` : `Edge Gateway (${colo})`, pinColor, false, w2LabelOverride, anchorW2)}
                 {!isPending && !isNxDomain && effW3 && renderPin(effW3, "Upstream Target", (flag_2 || isAbort) ? "#444" : pinColor, (flag_2 || isAbort), w3LabelOverride, anchorW3)}
 
                 {isNxDomain && effW1 && renderPin(effW1, w1Colo !== 'UNKNOWN' ? `Cloud Runner (${w1Colo})` : "Cloud Runner", "#ef4444", false, "[ NULL DESTINATION ]", anchorW1, true)}
