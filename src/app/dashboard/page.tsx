@@ -1100,7 +1100,10 @@ export default function Dashboard() {
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
 
+  const formConfigVersionRef = useRef(0);
+
   const clearGeneratedToken = () => {
+    formConfigVersionRef.current += 1;
     setGeneratedToken('');
   };
 
@@ -1522,12 +1525,17 @@ export default function Dashboard() {
     setIsGenerating(true);
     setIsGeneratingTurnstile(true);
 
+    // Snapshot form version and fields at T0 so in-flight edits do not mix payloads or resurface stale tokens (PD-R06a)
+    const requestConfigVersion = formConfigVersionRef.current;
+    const reqTargetHost = targetHost;
+    const reqScope = scope;
+    const reqFault = fault;
     const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl, customTtlSeconds });
-    const effLatencyPayload = fault === 'latency' ? latency : 0;
-    const effJitterPayload = fault === 'latency' ? jitter : 0;
-    const effPacketLossPayload = fault === 'latency' ? (Number(packetLoss) || 0) : 0;
-    const effDistributionPayload = fault === 'latency' ? distribution : 'Uniform';
-    const effMutilationPayload = fault === 'latency' ? mutilationStrategy : 'None';
+    const effLatencyPayload = reqFault === 'latency' ? latency : 0;
+    const effJitterPayload = reqFault === 'latency' ? jitter : 0;
+    const effPacketLossPayload = reqFault === 'latency' ? (Number(packetLoss) || 0) : 0;
+    const effDistributionPayload = reqFault === 'latency' ? distribution : 'Uniform';
+    const effMutilationPayload = reqFault === 'latency' ? mutilationStrategy : 'None';
 
     // Yield to let React paint the static 'turnstile' UI before blocking the main/GPU thread
     requestAnimationFrame(() => {
@@ -1554,9 +1562,9 @@ export default function Dashboard() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          targetHost,
-          scope,
-          fault,
+          targetHost: reqTargetHost,
+          scope: reqScope,
+          fault: reqFault,
           latency: effLatencyPayload,
           jitter: effJitterPayload,
           distribution: effDistributionPayload,
@@ -1571,9 +1579,11 @@ export default function Dashboard() {
       if (res.ok) {
         const data = (await res.json()) as { jwt: string };
         const fullToken = data.jwt;
-        setGeneratedToken(fullToken);
-        setLatestFullToken(fullToken);
-        setShowModal(true);
+        if (formConfigVersionRef.current === requestConfigVersion) {
+          setGeneratedToken(fullToken);
+          setLatestFullToken(fullToken);
+          setShowModal(true);
+        }
         fetchTokens();
       } else {
         const errData = (await res.json()) as { error?: string; message?: string };
