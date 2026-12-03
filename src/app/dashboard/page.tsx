@@ -1096,6 +1096,7 @@ export default function Dashboard() {
   const [modalCopied, setModalCopied] = useState(false);
   const [showModal, setShowModal] = useState(false);
   const [latestFullToken, setLatestFullToken] = useState('');
+  const [mintedModalContext, setMintedModalContext] = useState<{ stale: boolean; targetHost: string; fault: string } | null>(null);
   const [nxDomainTriggered, setNxDomainTriggered] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
@@ -1579,11 +1580,18 @@ export default function Dashboard() {
       if (res.ok) {
         const data = (await res.json()) as { jwt: string };
         const fullToken = data.jwt;
-        if (formConfigVersionRef.current === requestConfigVersion) {
+        const isCurrentConfig = formConfigVersionRef.current === requestConfigVersion;
+        if (isCurrentConfig) {
           setGeneratedToken(fullToken);
-          setLatestFullToken(fullToken);
-          setShowModal(true);
         }
+        // Always deliver the one-time minted JWT credential even if the draft form changed mid-flight (PD-R06b)
+        setLatestFullToken(fullToken);
+        setMintedModalContext({
+          stale: !isCurrentConfig,
+          targetHost: reqTargetHost,
+          fault: reqFault
+        });
+        setShowModal(true);
         fetchTokens();
       } else {
         const errData = (await res.json()) as { error?: string; message?: string };
@@ -2723,6 +2731,11 @@ export default function Dashboard() {
             <div className={styles.modalWarning}>
               Make sure to copy your personal access token now.<br/>
               <strong>You won&apos;t be able to see it again!</strong>
+              {mintedModalContext?.stale && (
+                <div style={{ marginTop: '8px', color: '#f59e0b', fontSize: '0.85rem' }}>
+                  Note: You edited the form while provisioning. This token applies to your previously submitted config ({mintedModalContext.targetHost} / {mintedModalContext.fault}), not the current draft.
+                </div>
+              )}
             </div>
             
             <div className={styles.modalTokenBox}>
