@@ -106,7 +106,7 @@ export default function Docs() {
                   <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
                   <td style={{ padding: '16px 0', color: '#ef4444', fontSize: '0.8rem' }}>required</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                    Fault pattern: <code style={codeStyle}>502</code> Bad Gateway, <code style={codeStyle}>504</code> Gateway Timeout, <code style={codeStyle}>429</code> Rate Limit, <code style={codeStyle}>444</code> No Response (simulates instant TCP RST / drop without headers), or <code style={codeStyle}>latency</code> (Traffic Degradation).
+                    Fault pattern: <code style={codeStyle}>502</code> Bad Gateway, <code style={codeStyle}>504</code> Gateway Timeout, <code style={codeStyle}>429</code> Rate Limit, <code style={codeStyle}>444</code> (deterministic empty HTTP 444 for eligible requests), or <code style={codeStyle}>latency</code> (Traffic Degradation with optional probabilistic loss).
                   </td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
@@ -125,7 +125,7 @@ export default function Docs() {
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>packetLoss</code></td>
                   <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Packet loss percentage (0-100).</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Simulated Packet Loss probability (0–100%) per eligible HTTP request in <code style={codeStyle}>latency</code> mode. 0 disables loss, 100 always triggers, and intermediate rates are sampled independently. A hit returns an empty HTTP 444 without forwarding upstream. A miss continues through configured latency, jitter, and normal forwarding and response handling.</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>distribution</code></td>
@@ -241,9 +241,9 @@ export default function Docs() {
               <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Upstream server failed to respond within the Edge TTL threshold.</td>
             </tr>
             <tr>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>444 No Response</td>
-              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>No body (connection dropped)</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Simulated instant socket disconnect without sending HTTP response headers or payload.</td>
+              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>HTTP 444</td>
+              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>Empty body</code></td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The gateway stops upstream forwarding and intentionally returns HTTP 444 as an observable fault signal. The audit record reports <code style={codeStyle}>statusCode=444</code> with <code style={codeStyle}>injectedFault=444</code> in direct mode or <code style={codeStyle}>injectedFault=latency</code> for a Packet Loss hit. Confirm injection by matching the response to the gateway audit record. A timeout or missing response alone is inconclusive.</td>
             </tr>
           </tbody>
         </table>

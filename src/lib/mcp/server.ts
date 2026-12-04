@@ -28,8 +28,8 @@ const FAULT_MATRIX_SPEC = {
     '502': 'Bad Gateway (bad_gateway) — immediate edge connection refused simulation',
     '504': 'Gateway Timeout (gateway_timeout) — 2000ms stall before timeout response',
     '429': 'Too Many Requests (rate_limit_exceeded) — simulated rate limiting',
-    '444': 'No Response — instant connection drop with empty body',
-    latency: 'Dynamic latency injection (0-10000ms) with optional jitter, packetLoss, distribution, and payload mutilation'
+    '444': 'Deterministic fault mode that stops upstream forwarding for eligible requests and returns HTTP 444 with an empty body',
+    latency: 'Dynamic latency injection (0-10000ms) with optional jitter, distribution, payload mutilation, and packetLoss (0-100% probability of simulated loss per eligible HTTP request, signaled by an empty HTTP 444 before upstream forwarding)'
   },
   distributions: ['Uniform', 'Normal', 'Spikes'],
   mutilationStrategies: ['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'],
@@ -77,7 +77,7 @@ export function createChaosMcpServer(context: ChaosMcpServerContext): McpServer 
     {
       jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
       instructions:
-        'Use Panic Design MCP tools to manage ephemeral chaos tokens and inspect gateway telemetry. Send actual test HTTP traffic directly to https://gateway.andrewwangdev.com with header X-Chaos-Token: <jwtToken>.'
+        'Use Panic Design MCP tools to manage ephemeral chaos tokens and inspect gateway telemetry. Send actual test HTTP traffic directly to https://gateway.andrewwangdev.com with header X-Chaos-Token: <jwtToken>. Verify simulated loss by correlating the empty HTTP 444 response with gateway audit logs using tokenId, Ray ID, executedAt, and statusCode. Expect injectedFault="latency" for packetLoss hits and injectedFault="444" for direct 444. Treat a timeout, connection failure, HTTP 000, missing response, or unexecuted request alone as inconclusive.'
     }
   );
 
@@ -88,19 +88,22 @@ export function createChaosMcpServer(context: ChaosMcpServerContext): McpServer 
       title: 'Mint Chaos Token',
       description: `Mint a short-lived signed JWT Chaos Token for injecting simulated faults via https://gateway.andrewwangdev.com.
 
+Use fault="latency" with packetLoss for probabilistic loss per eligible HTTP request, or fault="444" for deterministic injection on eligible requests. Both modes stop upstream forwarding on injection and intentionally return an empty HTTP 444 as an observable signal. Audit entries keep the configured fault type.
+
 Examples:
   - Inject 502 error against api.example.com: targetHost="api.example.com", fault="502"
-  - Inject 600ms latency with 100ms jitter and 10% drops: targetHost="api.example.com", fault="latency", latency=600, jitter=100, packetLoss=10
+  - Simulate loss with 10% probability per eligible request, with 600ms base latency and 100ms jitter on requests that continue: targetHost="api.example.com", fault="latency", latency=600, jitter=100, packetLoss=10
+  - Return an empty HTTP 444 for every eligible request: targetHost="api.example.com", fault="444"
 
 Note: When fault is "latency", jitter must be <= latency. Accounts are limited to 5 concurrent active tokens; if CONCURRENT_CAP_EXCEEDED is returned, call panic_list_chaos_tokens and panic_revoke_chaos_token first.`,
       inputSchema: z.strictObject({
         targetHost: z.string().min(1).describe('Public domain or IP[:port] of upstream service (private/loopback/internal hosts blocked). Example: "httpbin.org" or "api.example.com:8443"'),
-        fault: z.enum(['502', '504', '429', '444', 'latency']).describe('Simulated fault mode'),
+        fault: z.enum(['502', '504', '429', '444', 'latency']).describe('Simulated fault mode. "444" deterministically returns an empty HTTP 444 for eligible requests. Use "latency" with packetLoss for probabilistic loss.'),
         scope: z.enum(['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only']).default('Global').describe('Edge PoP / traffic matching scope'),
         latency: z.number().min(0).max(10000).default(0).describe('Injected base delay in ms (0-10000)'),
         jitter: z.number().min(0).max(10000).default(0).describe('Latency variance in ms (0-10000; must be <= latency when fault="latency")'),
         distribution: z.enum(['Uniform', 'Normal', 'Spikes']).default('Uniform').describe('Statistical latency distribution'),
-        packetLoss: z.number().min(0).max(100).default(0).describe('Packet drop rate percentage (0-100)'),
+        packetLoss: z.number().min(0).max(100).default(0).describe('Simulated loss probability (0-100%) per eligible HTTP request in latency mode. 0 disables loss, 100 always triggers, and intermediate rates are sampled independently. A hit stops upstream forwarding and returns an empty HTTP 444.'),
         mutilationStrategy: z.enum(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']).default('None').describe('Response payload corruption mode'),
         customTtl: z.number().min(0.05).max(2).default(0.25).describe('Token lifetime in hours (0.05 to 2.0, default 0.25h)')
       }),
@@ -354,7 +357,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
       description: 'Step-by-step workflow to run a controlled fault-injection test against an upstream host and verify client resilience.',
       argsSchema: z.object({
         targetHost: z.string().describe('Target upstream hostname (e.g. api.example.com)'),
-        faultScenario: z.string().describe('Desired scenario (e.g. "502 Bad Gateway", "800ms latency with 20% drop")')
+        faultScenario: z.string().describe('Desired scenario (e.g. "direct HTTP 444", "800ms latency with 20% simulated loss per eligible HTTP request")')
       })
     },
     ({ targetHost, faultScenario }) => ({
@@ -366,9 +369,12 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
             text: `Run a controlled Chaos Engineering experiment against "${targetHost}" simulating "${faultScenario}":
 
 1. Call \`panic_get_quota_status\` to check remaining active slots and quota.
-2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first).
+2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first). Configure probabilistic loss with fault="latency" and packetLoss. Use fault="444" for deterministic injection.
 3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
 4. Call \`panic_query_audit_logs\` filtering by \`target="${targetHost}"\` (and optionally \`fault\`; omit \`source\` since gateway logs inherit the minted token's \`source\`, e.g. \`AGENT_API\`), then correlate the returned logs using this run's \`tokenId\`, \`rayId\`, and \`executedAt\` timestamp to confirm \`injectedFault\`, \`edgeColo\`, \`statusCode\`, and \`latencyMs\`.
+   - For probabilistic loss, verify the empty HTTP 444 response against a matching gateway execution record with injectedFault="latency" and statusCode=444. Direct 444 has injectedFault="444" and statusCode=444.
+   - With packetLoss=0, requests continue without probabilistic loss. With packetLoss=100, every eligible request hits the loss branch. Intermediate values are sampled independently per eligible request, so the observed rate in a finite run can differ from the configured rate. Requests that miss continue through normal degradation and forwarding, with the status determined by subsequent processing.
+   - A timeout, connection failure, HTTP 000, missing response, or unexecuted request alone is inconclusive. Require a matching HTTP 444 and gateway execution record to confirm simulated loss.
 5. Call \`panic_revoke_chaos_token\` with the \`tokenId\` once verification finishes so the slot is cleanly released.`
           }
         }

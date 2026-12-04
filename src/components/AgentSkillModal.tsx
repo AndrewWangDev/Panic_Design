@@ -445,7 +445,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               </div>
 
               <div className={styles.tipBox}>
-                <strong>🤖 Swarm Ready:</strong> Use alongside subagents to inject unpredictable 444 resets, payload corruptions, and 1200ms latency spikes during automated verification.
+                <strong>🤖 Swarm Ready:</strong> Use alongside subagents to exercise observable HTTP 444 loss signals, payload corruptions, and 1200ms latency spikes during automated verification.
               </div>
             </>
           )}

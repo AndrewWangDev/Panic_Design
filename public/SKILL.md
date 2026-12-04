@@ -1,6 +1,6 @@
 ---
 name: panic-design-chaos
-description: Simulate network degradation, HTTP errors (502, 504, 429, 444), latency, jitter, and packet loss against any target upstream service using Panic Design Cloud Gateway.
+description: Simulate network degradation, HTTP errors (502, 504, 429, 444), latency, jitter, and observable Packet Loss signaled by HTTP 444 using Panic Design Cloud Gateway.
 ---
 
 # Panic Design Chaos Engineering Agent Skill
@@ -60,7 +60,7 @@ Obtain your Developer API Key from the Panic Design web interface:
   - `fault` *(string, required)*: `'502'` | `'504'` | `'429'` | `'444'` | `'latency'`.
   - `latency` *(number, optional)*: Injected delay in ms (0-10000, required if fault is latency).
   - `jitter` *(number, optional)*: Fluctuating variance in ms (0-10000).
-  - `packetLoss` *(number, optional)*: Drop rate percentage (0-100).
+  - `packetLoss` *(number, optional)*: Probability of simulated loss per eligible HTTP request (0–100%, default 0) in `fault="latency"` mode. A hit stops upstream forwarding and returns HTTP 444 with an empty body.
   - `distribution` *(string, optional)*: `'Uniform'` | `'Normal'` | `'Spikes'`.
   - `mutilationStrategy` *(string, optional)*: `'None'` | `'Unexpected EOF'` | `'Type Poisoning'` | `'Empty Shell'`.
   - `customTtl` *(number, optional)*: Token expiration in hours (0.05 to 2 hours, default 0.25h).
@@ -133,3 +133,14 @@ If your agent client supports MCP natively without shell access, connect directl
    - Panic Design enforces dual-stack (A + AAAA) private network protection. Loopback addresses (`127.0.0.1`, `::1`), link-local (`169.254.169.254`), and internal subnets are blocked.
 3. **Audit Visibility**:
    - Every token minted or revoked by your agent is recorded under `[AGENT]` source and visible in real time on the [Audit Logs Console](https://panic.andrewwangdev.com/logs).
+4. **Verify Packet Loss**:
+   - Correlate the empty HTTP 444 response with a gateway execution record using `tokenId`, Ray ID (`cf-ray` in the response, `rayId` in the log), `executedAt`, and `statusCode`. Expect `injectedFault="latency"` and `statusCode=444` for a probabilistic loss hit, or `injectedFault="444"` and `statusCode=444` for direct 444.
+   - Treat a timeout, connection failure, HTTP 000, missing response, or unexecuted request alone as inconclusive.
+
+## 5. Observable Packet Loss Emulation
+
+The gateway intentionally returns an empty HTTP 444 when the loss policy triggers and stops the request before forwarding it upstream. A silent drop would leave the client unable to distinguish injected loss from a connectivity failure or a request that never reached the gateway. HTTP 444 makes the injected fault observable and supports attribution and auditing.
+
+In `fault="latency"` mode, `packetLoss=0` disables probabilistic loss and `packetLoss=100` triggers loss for every eligible request. The gateway independently samples each eligible HTTP request at intermediate rates, so the observed rate in a finite run can differ from the configured probability. Requests that miss continue through the configured latency, jitter, forwarding, and response handling. Their final status can differ from HTTP 200.
+
+Direct `fault="444"` deterministically returns the same empty HTTP 444 on eligible requests and retains its own audit fault type.
