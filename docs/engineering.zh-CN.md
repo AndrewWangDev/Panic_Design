@@ -2,7 +2,7 @@
 
 [产品首页](../README_zh.md) · [English](engineering.md) · [数据面源码](https://github.com/AndrewWangDev/Panic_Design_Gateway) · [Agent Skill](../public/SKILL.md)
 
-实现基线：控制面 [`2b019e3`](https://github.com/AndrewWangDev/Panic_Design/tree/2b019e3c7d2e9a57fab8aa56925386725b292ff6)，数据面 [`a95a0e79`](https://github.com/AndrewWangDev/Panic_Design_Gateway/tree/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3)。以下描述的是实现契约，不是生产 SLA 的测量结论。
+本页说明[控制面源码](../src)与 [Gateway 请求处理实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts)的契约。[工程验证与开发](#6-工程验证与开发)记录 CI 和发布验收结果。
 
 ## 1. 独立控制面与数据面
 
@@ -36,32 +36,32 @@ Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds
 
 对于有效且符合范围的请求，`packetLoss=0` 从不选中丢包分支，`packetLoss=100` 总是选中，中间数值按概率决定，并不保证有限样本的实际比例与配置精确相等。未命中丢包时继续执行其他策略及上游处理，不保证上游一定返回 HTTP 200。审计记录区分直接故障 `injectedFault="444"` 与概率丢包 `injectedFault="latency", statusCode=444`。应通过令牌 ID、Ray ID、执行时间关联记录，而不是仅按故障类型 444 查询所有丢包事件。
 
-在 latency 模式下，代理前增加采样得到的延迟。Uniform 在抖动边界内采样，Normal 使用以基础延迟为中心的 Box–Muller 采样，Spikes 以较低概率选取最大抖动分支。这些是应用请求链路的模拟行为，不是操作系统层流量整形。
+在 latency 模式下，代理前增加采样得到的延迟。Uniform 在抖动边界内采样，Normal 使用以基础延迟为中心的 Box–Muller 采样，Spikes 以较低概率选取最大抖动分支。这些策略在 HTTP 请求链路模拟网络降级。
 
-响应内容变异作用于应用层正文：Empty Shell 替换为 JSON，Type Poisoning 修改兼容 JSON 值，Unexpected EOF 截断文本并附带说明标记。无正文响应仍无正文；压缩或过大的响应可能跳过变异。文本变异读取上限为 2 MiB。
+响应内容变异作用于应用层正文：Empty Shell 替换为 JSON，Type Poisoning 修改兼容 JSON 值，Unexpected EOF 截断文本并附带说明标记。无正文响应保持原样。Unexpected EOF 和 Type Poisoning 跳过压缩正文以及超过 2 MiB 读取上限的正文。详见[响应变异规范](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/docs/engineering.zh-CN.md#响应变异)。
 
-源码：[数据面 `a95a0e79` 实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3/src/index.ts)。
+源码：[Gateway 请求处理实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts)。
 
 ## 3. Agent 接口与审计关联
 
 原生 MCP 使用无状态 Streamable HTTP，POST `/api/mcp`，通过 Bearer Developer API Key 认证，Accept 头需兼容 JSON 和事件流。提供六个工具、两个资源（`panic://specs/fault-matrix`、`panic://tokens/active`）及 `chaos_resilience_experiment` 提示模板。
 
-MCP 或 REST 工具负责签发令牌，客户端通过 `X-Chaos-Token` 向网关发起独立的 HTTP 请求。MCP / REST 签发的令牌日志通常继承 `AGENT_API`，除非令牌使用其他来源；Agent 实验不应强制按 `DIRECT_DATA_PLANE` 过滤。按目标或故障类型查询，并关联 `tokenId`、`rayId` 与执行时间。日志为异步写入，首次查询未找到记录不能证明请求未执行。
+通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。这类令牌通常使用 `AGENT_API` 来源。用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
 
 ## 4. 遥测与 LGPA
 
-`W1` 是入口 PoP 的地理位置，不是用户 GPS；`W3` 是离线 GeoIP 数据库提供的近似目标 IP 坐标，在有有效数据时写入 Web 签发的令牌。探测接口优先使用有效网关遥测或令牌坐标，再回退到本地查询。表示未设置的网关哨兵值不是真实位置。CDN / Anycast IP 的地理坐标不等于物理源站位置，也无法证明实际服务请求的 PoP。
+`W1` 是 Gateway 报告的入口 PoP 位置。`W3` 是离线 GeoIP 提供的近似目标 IP 坐标，有效时会写入 Web 签发的令牌。探测接口优先使用有效网关遥测或令牌坐标，再回退到本地查询。对于 CDN 和 Anycast 地址，应将 `W3` 视为该 IP 的地理位置估计。
 
-LGPA（Latency-Guided Proximity Arbitration，延迟引导的邻近仲裁）根据延迟比例，在有效端点之间插值计算模拟位置，并通过测地距离及方向逻辑从控制面的 15 个候选拓扑节点中进行仲裁。数据面较广的入口 PoP 查询表描述实际报告的入口节点，不代表更多 LGPA 模拟候选。
+LGPA（Latency-Guided Proximity Arbitration，延迟引导的邻近仲裁）按延迟比例在有效端点之间插值，再以测地距离和方向从控制面的 15 个模拟候选节点中选择节点。数据面的入口查询表用于定位 Cloudflare 报告的入口 PoP。
 
 | 指标 | 含义及边界 |
 | :--- | :--- |
-| T1 | 通过差分遥测估计客户端到边缘的时延分量，不是硬件时钟同步后的单程实测。 |
+| T1 | 通过差分遥测估计客户端到边缘的时延分量。 |
 | T2 | 代理报告的计算注入延迟，不是独立的墙钟时间测量。 |
-| T3 | 围绕上游 `fetch()` 的计时，不包含完整流式正文的传输耗时。 |
+| T3 | 从开始上游 `fetch()` 到其返回响应时的耗时。 |
 | W2 | 模拟候选位置，不执行真实 Anycast 路由调整。 |
 
-源码：[`lgpa.ts`](../src/lib/lgpa.ts)、[`chaosParams.ts`](../src/lib/chaosParams.ts)、[数据面实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3/src/index.ts)。
+源码：[`lgpa.ts`](../src/lib/lgpa.ts)、[`chaosParams.ts`](../src/lib/chaosParams.ts)、[数据面实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts)。
 
 ### 离线 GeoIP 查询
 
@@ -86,6 +86,10 @@ python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
 
 检查生成资产，更新 [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt) 中的数据来源和版本，运行差分测试及回归检查，并在部署前验证 OpenNext 最终资产。当前通过上述手动流程更新数据快照。[DB-IP](https://db-ip.com/db/download/ip-to-city-lite) 数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，与应用代码许可证分开。
 
+### 地图资产署名
+
+底图使用 `world-atlas@2.0.2` 的 `countries-110m.json`，以 `public/world-110m.json` 文件名原样发布。拓扑数据源自 Natural Earth 的公有领域数据。[随附声明](../public/world-110m.LICENSE.txt)保留 World Atlas 的 ISC 授权及来源信息。
+
 ## 5. 安全与剩余风险
 
 | 领域 | 实现及边界 |
@@ -95,7 +99,7 @@ python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
 | 流量范围 | 不受支持或未命中的范围条件不构成授权绕过：策略与目标检查仍先于注入匹配。未命中时不执行所选注入，继续转发。 |
 | 代理安全 | 转发前移除内部实验凭证，不自动跟随重定向，移除逐跳响应头，防止凭证反射并应用防御性响应头。 |
 
-仅对明确授权系统执行低频、有界实验。不要在 README、Issue 或录像中泄露 Developer API Key、JWT、签名 URL 或用户身份。项目不保证上游 DNS、TLS 或响应时延具有确定性；不声称拥有合规认证或全球性能/可用性 SLA。
+仅对明确授权系统执行低频、有界实验。发布示例、Issue 或录像前，请遮盖 Developer API Key、JWT、签名 URL 和个人数据。
 
 ### 令牌撤销
 
@@ -124,8 +128,8 @@ npx opennextjs-cloudflare preview
 
 在控制面仓库运行 `npm run lint`、`npm test` 和 `npm run build`。
 
-- 控制面 [`8bbc82d` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) 通过了 Lint、14 个文件中的 156 项测试（含 11 项离线 GeoIP 用例）以及生产构建。
-- 数据面 [`c928f47` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) 通过了类型检查和全部 50 项测试。
+- 控制面 [`9d31ed3` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) 通过了 Lint、14 个文件中的 156 项测试（含 11 项离线 GeoIP 用例）以及生产构建。
+- 数据面 [`be5b79e` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) 通过了类型检查和全部 50 项测试。
 
 ### GeoIP 与地图验收
 
@@ -136,5 +140,3 @@ npx opennextjs-cloudflare preview
 - 生产控制台和抽查的两份分片均返回 HTTP 200，`v4-68.bin` 与 `v6-2a09.bin` 的 SHA-256 均与发布产物一致。
 
 生产验收记录实际部署版本、授权目标、令牌提示标识、请求关联 ID、真实 HTTP 状态及撤销结果。延迟模式与独立 0ms 网关基线对比，不仅依赖直连源站或计算得到的 T2。
-
-[历史 README 快照](https://github.com/AndrewWangDev/Panic_Design/blob/7893b352ddbe472d13526c1d8d00d4bb993f57b0/README.md)仅用于历史参考，其中旧版传输层与延迟表述不作为当前实现保证。

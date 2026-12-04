@@ -49,8 +49,8 @@ body:
     id: edge_impact
     attributes:
       label: Edge Latency & Resource Consideration
-      description: How does this proposal ensure zero intrusion and maintain sub-millisecond edge processing overhead?
-      placeholder: "The sampling algorithm uses bitwise operations and Web Crypto, avoiding remote roundtrips..."
+      description: How might this proposal affect request latency, runtime resources, or upstream behavior?
+      placeholder: "Describe expected resource costs and how you would measure them."
     validations:
       required: false
 
@@ -59,6 +59,6 @@ body:
     attributes:
       label: Alternatives & Prior Art
       description: Are there alternative approaches or existing solutions in other tools (e.g. Chaos Mesh, Gremlin, Toxiproxy)?
-      placeholder: "We considered client-side SDK injection, but edge proxy mutilation offers better zero-intrusion isolation..."
+      placeholder: "We considered client-side instrumentation and compared how each approach reaches the target request path."
     validations:
       required: false

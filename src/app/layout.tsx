@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     default: "Panic Design | AI-Driven Edge Chaos Gateway Console",
     template: "%s | Panic Design",
   },
-  description: "Zero-intrusion AIOps edge gateway. Automated chaos parameter generation and visualized physical routing trajectories.",
+  description: "Controlled HTTP resilience experiments with AI-assisted configuration, audit logs, and modeled network paths.",
   icons: {
     icon: [
       { url: '/favicon-32x32.png', sizes: '32x32', type: 'image/png' },

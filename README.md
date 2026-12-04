@@ -181,8 +181,8 @@ Configure resources, bindings and secrets; apply D1 migrations. For local develo
 
 | Repository | Verified regression tests | Evidence |
 | :--- | :---: | :--- |
-| Control plane | **156 / 156** | [CI at `8bbc82d`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) |
-| Data plane | **50 / 50** | [CI at `c928f47`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) |
+| Control plane | **156 / 156** | [CI at `9d31ed3`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) |
+| Data plane | **50 / 50** | [CI at `be5b79e`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) |
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 
@@ -195,4 +195,4 @@ Explore the [engineering documentation](docs/engineering.md#6-verification-and-d
 
 [MIT License](LICENSE) · [Privacy](https://panic.andrewwangdev.com/privacy) · [Terms](https://panic.andrewwangdev.com/terms) · Built by [Andrew Wang Dev](https://andrewwangdev.com).
 
-IP Geolocation by [DB-IP](https://db-ip.com), licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled dataset has been transformed from the original DB-IP data. See [data source and license](public/geoip/LICENSE.txt).
+IP Geolocation by [DB-IP](https://db-ip.com), licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled dataset has been transformed from the original DB-IP data. See [data source and license](public/geoip/LICENSE.txt). [World Atlas map notice](public/world-110m.LICENSE.txt).

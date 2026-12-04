@@ -145,7 +145,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'mcp' && (
             <>
               <p className={styles.tabDesc}>
-                Connect natively via <strong>Remote Streamable HTTP MCP</strong> — zero local CLI installation required. Exposes typed tools (<code>panic_mint_chaos_token</code>, <code>panic_list_chaos_tokens</code>, <code>panic_revoke_chaos_token</code>, <code>panic_revoke_all_chaos_tokens</code>, <code>panic_get_quota_status</code>, <code>panic_query_audit_logs</code>).
+                Connect from a client with authenticated <strong>Remote Streamable HTTP MCP</strong> support. The server exposes tools (<code>panic_mint_chaos_token</code>, <code>panic_list_chaos_tokens</code>, <code>panic_revoke_chaos_token</code>, <code>panic_revoke_all_chaos_tokens</code>, <code>panic_get_quota_status</code>, <code>panic_query_audit_logs</code>).
               </p>
 
               <div className={styles.codeSection}>
@@ -173,7 +173,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>2. Cursor / Antigravity / MCP JSON Config (.cursor/mcp.json)</span>
+                  <span>2. MCP JSON example for Cursor (.cursor/mcp.json)</span>
                 </div>
                 <div className={styles.codeBox}>
                   <pre className={styles.codeText} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mcpJsonConfig}</pre>
@@ -226,7 +226,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'cursor' && (
             <>
               <p className={styles.tabDesc}>
-                Install into your workspace as a standard Agent Skill. Cursor Composer &amp; Chat will automatically discover and invoke the Chaos API to stress-test your client retry policies, timeouts, and fallback logic.
+                Install the Skill in a Cursor workspace with Skills enabled. Ask your agent to run an authorized experiment and verify how the client handles retries, timeouts, or fallbacks.
               </p>
 
               <div className={styles.codeSection}>
@@ -287,7 +287,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'claude' && (
             <>
               <p className={styles.tabDesc}>
-                Install into your project’s <code>.claude/skills/</code> directory. Claude Code CLI will automatically discover the skill on startup to mint ephemeral edge tokens and run full fault-injection evaluation suites.
+                Install the Skill in your project’s <code>.claude/skills/</code> directory. Use it to guide an authorized HTTP experiment with Claude Code.
               </p>
 
               <div className={styles.codeSection}>
@@ -341,7 +341,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'codex' && (
             <>
               <p className={styles.tabDesc}>
-                Install following the open Agentic RFC standard into <code>.agents/skills/</code>. Universally compatible with OpenAI Codex, custom autonomous agent runtimes, and multi-agent harnesses.
+                Install the project Skill in <code>.agents/skills/</code> for Codex. For other clients, use the skill location and format supported by that client.
               </p>
 
               <div className={styles.codeSection}>
@@ -395,7 +395,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'antigravity' && (
             <>
               <p className={styles.tabDesc}>
-                Load directly into Google Antigravity or native Multi-Agent Swarms for autonomous chaos orchestration during multi-agent test sprints.
+                Use the Skill in an Antigravity workspace that supports Agent Skills. Follow the workspace configuration for shared test runs.
               </p>
 
               <div className={styles.codeSection}>
@@ -445,7 +445,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               </div>
 
               <div className={styles.tipBox}>
-                <strong>🤖 Swarm Ready:</strong> Use alongside subagents to exercise observable HTTP 444 loss signals, payload corruptions, and 1200ms latency spikes during automated verification.
+                <strong>Experiment verification:</strong> Compare the observed HTTP response with the corresponding audit event for observable HTTP 444 loss signals, response mutation, and latency scenarios.
               </div>
             </>
           )}
@@ -453,7 +453,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'raw' && (
             <>
               <p className={styles.tabDesc}>
-                Reference or download the raw, OpenAPI-compliant <code>SKILL.md</code> specification directly for custom LLM prompts, MCP servers, or CI/CD pipelines.
+                Download <code>SKILL.md</code> for the Agent workflow, REST examples, and MCP connection details.
               </p>
 
               <div className={styles.codeSection}>
@@ -505,7 +505,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
         {/* Footer */}
         <div className={styles.footer}>
           <div className={styles.footerNote}>
-            <span>🔑 Requires Developer API Key (<code>pd_live_...</code>) from User Menu.</span>
+            <span>🔑 Requires Developer API Key (<code>pd_live_...</code>) from the user menu. Keep credentials out of shared MCP settings and logs.</span>
           </div>
           <Link href="/docs#agent-integration" className={styles.docsLink} onClick={onClose}>
             <span>View Full M2M Spec</span>

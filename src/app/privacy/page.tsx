@@ -31,43 +31,37 @@ export default function PrivacyPolicy() {
           <h1 style={{ fontSize: '2.5rem', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>Privacy Policy</h1>
         </div>
         
-        <p style={{ color: 'var(--text-secondary)', marginBottom: '48px' }}>Last Updated: June 2026</p>
+        <p style={{ color: 'var(--text-secondary)', marginBottom: '48px' }}>Last revised: December 2026</p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '32px', lineHeight: 1.7 }}>
           <section>
-            <p style={{ color: 'var(--text-primary)' }}>At panic.design, we build tools for resilience, and that philosophy extends to your data. We adhere to a strict data-minimization architecture. This Privacy Policy outlines what we collect, why we need it, and how we protect it.</p>
+            <p style={{ color: 'var(--text-primary)' }}>This policy describes how the hosted panic.design service processes account information, experiment traffic, and data used by its optional AI features.</p>
           </section>
 
           <section>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>1. Data Collection & Authentication</h2>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>1. Account and service data</h2>
             <ul style={{ color: 'var(--text-primary)', paddingLeft: '24px', marginTop: '12px' }}>
-              <li style={{ marginBottom: '8px' }}><strong>Third-Party OAuth:</strong> We use GitHub OAuth exclusively for registration and login. We retrieve only your baseline profile (Email, Name, Avatar) to establish your developer identity.</li>
-              <li style={{ marginBottom: '8px' }}><strong>Cookies:</strong> We utilize secure, HTTP-only cookies strictly for session management and identity authentication. We do not use tracking or advertising cookies.</li>
-              <li style={{ marginBottom: '8px' }}><strong>Bot Protection:</strong> To defend our control plane against automated abuse, we implement Cloudflare Turnstile. This service operates in a non-interactive mode and may collect ephemeral telemetry, including your IP address and browser fingerprint, solely for human-verification purposes. For more details, please review the <a href="https://www.cloudflare.com/en-gb/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)' }}>Cloudflare Turnstile Privacy Policy</a>.</li>
-              <li style={{ marginBottom: '8px' }}><strong>Anti-Abuse Telemetry:</strong> We collect necessary environmental metadata (e.g., request rates, geographic origin) to validate environment security and enforce our rate-limiting quotas.</li>
+              <li style={{ marginBottom: '8px' }}><strong>Sign-in:</strong> GitHub OAuth supplies account details such as your GitHub ID, username, email address, and avatar for authentication and account management. Session and verification cookies support sign-in and bot checks.</li>
+              <li style={{ marginBottom: '8px' }}><strong>Abuse prevention:</strong> We use request metadata, which can include IP addresses and request rates, to verify access and apply rate limits. Cloudflare Turnstile processes browser and network signals. See the <a href="https://www.cloudflare.com/en-gb/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)' }}>Turnstile Privacy Policy</a>.</li>
+              <li style={{ marginBottom: '8px' }}><strong>Experiment records:</strong> We store token and quota records to manage access. Audit events can include an internal account ID, target URL, token ID or hint, Ray ID, edge location, execution time, fault, HTTP status, and timing. Avoid placing credentials or personal information in URLs.</li>
             </ul>
           </section>
 
           <section>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>2. Edge Passthrough & Upstream Disclosure</h2>
-            <div style={{ padding: '16px', background: 'rgba(255, 59, 48, 0.1)', borderLeft: '4px solid #ff3b30', borderRadius: '4px' }}>
-              <p style={{ color: 'var(--text-primary)', margin: 0 }}><strong>CRITICAL NOTICE:</strong> When you execute a RUN Cloud Injection directive, our Cloudflare Workers act as a proxy. To prevent our infrastructure from being utilized as an anonymous attack vector, we actively pass through the request.cf object to your specified Target Hostname. This means the target server will receive metadata including your approximate geographic coordinates (Longitude/Latitude) and IP reputation. This is a mandatory upstream anti-abuse mechanism.</p>
-            </div>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>2. Experiment traffic and AI features</h2>
+            <p style={{ color: 'var(--text-primary)' }}>When an experiment forwards a request, the authorized target receives the request path, forwarded headers, and any request body sent upstream. The Gateway strips Panic Design credentials used for the experiment. Cloudflare may include or rewrite network headers, including IP-related headers, depending on how the target is hosted. The Gateway uses Cloudflare request metadata internally for policy matching and telemetry.</p>
+            <p style={{ color: 'var(--text-primary)', marginTop: '12px' }}>When you use AI AutoFill or AI What-if, Cloudflare Workers AI processes your instruction along with the current form state for AutoFill or baseline experiment telemetry for What-if. Keep credentials and sensitive information out of prompts and experiment inputs. See <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--text-secondary)' }}>Cloudflare Workers AI data usage</a>.</p>
           </section>
 
           <section>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>3. Data Retention & Cryptographic Pseudonymization</h2>
-            <p style={{ color: 'var(--text-primary)' }}>We believe in the right to be forgotten. Upon account deletion:</p>
-            <ul style={{ color: 'var(--text-primary)', paddingLeft: '24px', marginTop: '12px' }}>
-              <li style={{ marginBottom: '8px' }}>All active Edge Chaos Tokens (JWTs) are invalidated across edge networks with a bounded 5-second nominal revocation SLA (up to 60 seconds under database degraded SWR fallback).</li>
-              <li style={{ marginBottom: '8px' }}>Your Personally Identifiable Information (PII) — including your email, name, and avatar — is permanently and irreversibly purged from our active identity store.</li>
-              <li style={{ marginBottom: '8px' }}>Telemetry records generated during fault injection runs are associated with a pseudonymized identifier (UUID) rather than direct account profile fields. These records follow a <strong>180-day target retention period</strong> for systemic reliability analysis and audit diagnostics. Records exceeding this 180-day target are periodically purged by an automated daily cleanup job on the Data Plane (up to 5,000 records per daily run in bounded batches of 500; larger backlogs drain progressively across consecutive runs, and unparseable legacy timestamps are preserved rather than assumed expired).</li>
-            </ul>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>3. Retention and account deletion</h2>
+            <p style={{ color: 'var(--text-primary)' }}>The Gateway targets <strong>180 days</strong> for experiment audit log retention. Scheduled cleanup processes expired records in batches, so records can remain longer while a backlog is processed. Records with unparseable timestamps are preserved by the scheduled job.</p>
+            <p style={{ color: 'var(--text-primary)', marginTop: '12px' }}>Deleting your account removes or replaces the GitHub profile fields in the active account record, revokes the Developer API Key, and marks active experiment tokens as revoked. Gateway requests are checked against revocation state with bounded caching. The account record retains its internal ID. Existing audit records remain linked to that ID and follow the audit retention process.</p>
           </section>
 
           <section>
-            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>4. California Privacy Rights (CCPA/CPRA)</h2>
-            <p style={{ color: 'var(--text-primary)' }}>If you are a California resident, you have the right to request access to your data and request its deletion (which is executed via the cryptographic pseudonymization and PII purge detailed above). We do not, and will never, sell your personal information.</p>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>4. Privacy questions and requests</h2>
+            <p style={{ color: 'var(--text-primary)' }}>Use <strong>Delete Account</strong> in your account menu to request account deletion in the service. For other privacy questions or requests, including access, correction, or deletion under applicable law, contact <a href="mailto:me@andrewwangdev.com" style={{ color: 'var(--text-secondary)' }}>me@andrewwangdev.com</a>. Keep API keys, JWTs, and experiment payloads out of your message.</p>
           </section>
         </div>
       </div>

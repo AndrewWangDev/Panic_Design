@@ -4,89 +4,89 @@ import React from 'react';
 
 const releases = [
   {
-    version: "v2.1.0 - Multi-Ecosystem Agent Skills, Deep Security Hardening & Zero-Blemish Edge UI",
+    version: "v2.1.0 - Agent Skills, Gateway Safeguards & Audit Updates",
     date: "November 19, 2026",
     changes: [
-      { type: "Feature", text: "Launched Multi-Ecosystem AI Agent Skill Integration (\"Add to Cursor / Codex\") featuring one-click install specifications for Cursor (.cursor/rules), Claude Code / Codex, and Antigravity, alongside globally edge-cached raw SKILL.md delivery (/SKILL.md)." },
-      { type: "Feature", text: "Shipped end-to-end telemetry observability for 444 No Response, Fail-Open (PASSTHROUGH) bypasses, and multi-faceted fault breakdowns (latency, jitter, packet loss, payload corruption) across logs console and real-time topology map." },
-      { type: "Security", text: "Enforced strict account deletion lifecycle validation (githubId: { not: null }) across all protected API routes and quota allocators, neutralizing ghost session reuse on stateless JWT cookies (SEC-01)." },
-      { type: "Security", text: "Implemented M2M active token concurrency TOCTOU double-check, strictly enforcing the 5-token cap under distributed race conditions (SEC-02)." },
-      { type: "Security", text: "Hardened Gateway data plane with in-memory revocation micro-caching (5s TTL) to shield Cloudflare D1 from lock contention, case-insensitive Bearer parsing, and full CORS preflight handling (SEC-03, SEC-08, SEC-15)." },
-      { type: "Security", text: "Sanitized sensitive credentials from DoH target URLs and standardized wrangler.example.toml while isolating production D1 database UUIDs in .gitignore (SEC-10, SEC-11)." },
+      { type: "Feature", text: "Published Agent Skill installation examples and made the guide available at /SKILL.md." },
+      { type: "Feature", text: "Added audit and Dashboard views for empty HTTP 444 responses, policy passthrough, latency, jitter, simulated loss, and response mutation." },
+      { type: "Security", text: "Added account-state checks to protected routes and quota handling after account deletion." },
+      { type: "Security", text: "Added a second active-token check during Agent API issuance." },
+      { type: "Security", text: "Added isolate-local revocation caching, case-insensitive bearer parsing, and Gateway CORS preflight handling." },
+      { type: "Security", text: "Added credential redaction for audit URLs and example Wrangler configuration." },
       { type: "Bugfix", text: "Eliminated Windows Chromium native spin button steppers and subpixel scrollbar artifacts across AIOps What-If simulation and parameter inputs via global CSS reset and bespoke dark scrollbar styling." },
-      { type: "Bugfix", text: "Added atomic quota refund protection (refundQuota) upon edge probe test failures to prevent false-positive credit deductions (SEC-13)." }
+      { type: "Bugfix", text: "Added quota refunds when a Gateway probe fails." }
     ]
   },
   {
-    version: "v2.0.0 - Enterprise AI Agent M2M Ingress, Payload Mutilation & Zero-Trust Edge Architecture",
+    version: "v2.0.0 - Agent API, Response Mutation & Gateway Security",
     date: "November 2026",
     changes: [
-      { type: "Feature", text: "Launched AI Agent & Developer M2M Ingress API (POST /api/v1/chaos/tokens) powered by SHA-256 hashed Developer API Keys (pd_live_...), enabling seamless integration with Cursor, Claude Code, and autonomous test suites." },
-      { type: "Feature", text: "Introduced Cloudflare D1-backed Real-Time Audit & Telemetry Console (/logs) streaming multi-cloud edge ingress logs, Ray IDs, authentic PoP tracking, and multi-faceted fault breakdowns." },
-      { type: "Feature", text: "Engineered Edge Payload Mutilation Engine featuring three deterministic corruptions: Unexpected EOF (truncated chunk stream), Type Poisoning (primitive inversion), and Empty Shell (zero-byte stripping)." },
-      { type: "Feature", text: "Added \"444 No Response\" edge fault emulation to test low-level client socket timeouts and TCP RST connection pool resiliency." },
+      { type: "Feature", text: "Added the Agent API for minting experiment tokens with a Developer API Key. The service stores a SHA-256 hash of the key." },
+      { type: "Feature", text: "Added the D1-backed Audit Logs console for recorded Gateway events, Ray IDs, ingress PoP codes, and fault details." },
+      { type: "Feature", text: "Added response mutation modes for supported responses: Unexpected EOF text truncation, Type Poisoning for JSON, and Empty Shell JSON replacement." },
+      { type: "Feature", text: "Added a deterministic empty HTTP 444 response as an observable simulated loss signal." },
       { type: "Feature", text: "Supported dual-header edge ingress (X-Chaos-Token & Authorization: Bearer) with automated header scrubbing to prevent upstream credential leakage." },
-      { type: "Security", text: "Enforced strict zero-trust cryptographic separation: isolated Web Auth session cookies from Data Plane Token signing via dedicated CHAOS_JWT_SECRET." },
-      { type: "Security", text: "Implemented dual-stack DNS-over-HTTPS (DoH) SSRF prevention blocking private RFC 1918/4193 subnets, loopbacks, and IPv4-mapped IPv6 obfuscation vectors." },
-      { type: "Security", text: "Hardened account deletion lifecycle: purged API key hashes and prefixes upon account deletion to eliminate zombie M2M credentials." },
+      { type: "Security", text: "Separated web session authentication from Gateway token signing with a dedicated CHAOS_JWT_SECRET." },
+      { type: "Security", text: "Added A and AAAA destination checks for private and other restricted addresses before forwarding." },
+      { type: "Security", text: "Cleared Developer API Key credentials when an account is deleted." },
       { type: "Bugfix", text: "Resolved quota refund race conditions by migrating to atomic database decrement operators." },
-      { type: "Bugfix", text: "Fixed upstream gzip/brotli compression desynchronization during payload mutilation by negotiating Accept-Encoding: identity at the edge." }
+      { type: "Bugfix", text: "Requested identity encoding for eligible response-mutation experiments and handled compressed upstream bodies." }
     ]
   },
   {
-    version: "v1.4.0 - Compliance Architecture & Telemetry UX Polish",
+    version: "v1.4.0 - Privacy, Terms & Dashboard Updates",
     date: "June 6, 2026",
     changes: [
-      { type: "Feature", text: "Enforced CCPA/CPRA-compliant Privacy Policy and Terms of Service, strictly adhering to the Data Minimization architecture." },
-      { type: "Feature", text: "Introduced a highly customizable real-time telemetry panel within the User Center dropdown to intuitively track quota consumption and reset heartbeats." },
-      { type: "Feature", text: "Designed a unified, cyberpunk-themed Global Interceptor (Error Modal) to gracefully handle network exceptions, rate-limiting warnings, and critical credential exposures." },
-      { type: "Bugfix", text: "Resolved Next.js SSR hydration mismatches with browser contexts, ensuring flawless rendering of complex interactive components within the Edge Runtime." },
-      { type: "Bugfix", text: "Unified the control plane testing state machine and flushed deprecated instruction caches, guaranteeing absolute timing precision for \"RUN INJECTION AGAIN\" triggers." }
+      { type: "Feature", text: "Published the hosted service Privacy Policy and Terms of Service." },
+      { type: "Feature", text: "Added quota use and reset information to the account menu." },
+      { type: "Feature", text: "Added a shared dialog for network errors, rate limits, and credential warnings." },
+      { type: "Bugfix", text: "Fixed hydration mismatches in browser-dependent components." },
+      { type: "Bugfix", text: "Updated RUN state handling and cleared stale instructions before repeat runs." }
     ]
   },
   {
-    version: "v1.3.0 - Enterprise Risk Control & Edge Quota Scheduler",
+    version: "v1.3.0 - Abuse Prevention & Quota Management",
     date: "June 4, 2026",
     changes: [
-      { type: "Feature", text: "Integrated Cloudflare Turnstile (Invisible Mode), establishing an absolute zero-trust defense against automated bot abuse with zero user friction." },
-      { type: "Feature", text: "Deployed multi-tiered edge compute quotas (Hourly/Daily) to precisely throttle proxy tunnel concurrency and safeguard core compute resources." },
+      { type: "Feature", text: "Added Cloudflare Turnstile to help limit automated abuse." },
+      { type: "Feature", text: "Added hourly and daily quota limits for experiment token issuance." },
       { type: "Feature", text: "Established a strict concurrency cap for Active Tokens (Max 5 per account) and introduced granular Custom TTL validation for JWT expiration." },
-      { type: "Bugfix", text: "Refactored the Turnstile communication lifecycle with an underlying heartbeat retry mechanism, gracefully mitigating intermittent loading failures caused by local DNS blackholing." },
-      { type: "Bugfix", text: "Precisely decoupled quota deduction logic, strictly isolating free \"configuration generation\" from compute-heavy \"Edge Injection (RUN CLOUD INJECTION)\" executions." }
+      { type: "Bugfix", text: "Updated Turnstile retry handling after intermittent loading failures." },
+      { type: "Bugfix", text: "Separated configuration generation from Gateway experiment quota handling." }
     ]
   },
   {
-    version: "v1.2.0 - Introducing AIOps Copilot & Semantic Guardrails",
+    version: "v1.2.0 - AI Configuration & Validation",
     date: "June 2, 2026",
     changes: [
-      { type: "Feature", text: "Deeply integrated Cloudflare Workers AI (Llama 4 Scout 17B - @cf/meta/llama-4-scout-17b-16e-instruct) to power the AIOps Copilot, enabling complex network fault orchestration via natural language directives." },
-      { type: "Feature", text: "Forged strict AI Semantic Guardrails to proactively intercept and nullify malicious network attack intents, such as DDoS or privilege escalation attempts, at the source." },
-      { type: "Feature", text: "Launched the Copilot Insight module, automatically generating comprehensive \"Pre- vs. Post-Injection\" qualitative assessments and network state post-mortems." },
-      { type: "Bugfix", text: "Fortified underlying JSON Schema validation and T1/T3 routing constraints, categorically eliminating AI state hallucinations when processing conflicting fault parameters." },
-      { type: "Bugfix", text: "Optimized the AI Autofill rendering lifecycle, ensuring seamless UI state resets and rollbacks during terminal suspension or request interruptions." }
+      { type: "Feature", text: "Added Cloudflare Workers AI to propose experiment settings from natural-language instructions." },
+      { type: "Feature", text: "Added checks for unsafe or unsupported AI requests." },
+      { type: "Feature", text: "Added AI-generated comparisons for hypothetical experiment outcomes." },
+      { type: "Bugfix", text: "Added response schema validation and checks for conflicting fault parameters." },
+      { type: "Bugfix", text: "Updated AI AutoFill state handling when requests are interrupted." }
     ]
   },
   {
-    version: "v1.1.0 - Global Topology Visualization & LGPA Telemetry Engine",
+    version: "v1.1.0 - Topology View & LGPA",
     date: "May 31, 2026",
     changes: [
-      { type: "Feature", text: "Integrated a 3D TopoJSON rendering engine to provide real-time, spatial visual projection of cloud injection routing trajectories (W1 ➔ W2 ➔ W3)." },
-      { type: "Feature", text: "Engineered the Localized Geodesic Proximity Algorithm (LGPA) to dynamically calculate authentic edge RTT and spatial network topology displacement." },
-      { type: "Feature", text: "Forged an immersive Terminal Panel where map packet animation rates are now strictly synchronized with real-time injection latency parameters." },
-      { type: "Bugfix", text: "Refactored map data label rendering logic with dynamic collision detection, ensuring pristine visual clarity under high-concurrency topology rendering." },
-      { type: "Bugfix", text: "Calibrated data-plane telemetry extraction logic, leveraging Cloudflare Edge-native Contexts to achieve absolute physical geolocation of the user's ingress node (W1)." }
+      { type: "Feature", text: "Added a TopoJSON map for viewing the modeled W1, W2, and W3 path." },
+      { type: "Feature", text: "Added Latency-Guided Proximity Arbitration (LGPA) to model a candidate W2 from available coordinates and timing." },
+      { type: "Feature", text: "Added terminal output and map animation driven by experiment settings." },
+      { type: "Bugfix", text: "Improved label placement in the topology view." },
+      { type: "Bugfix", text: "Updated telemetry parsing to display the reported ingress PoP location as W1." }
     ]
   },
   {
-    version: "v1.0.0 - Core Architecture & Control Plane Genesis",
+    version: "v1.0.0 - Control Plane & Gateway",
     date: "May 29, 2026",
     changes: [
-      { type: "Feature", text: "Architected a stateless JWT infrastructure and leveraged lucide-react with d3-geo to construct a high-performance dashboard, drastically reducing traditional DB I/O latency and Control Plane TTFB." },
-      { type: "Feature", text: "Integrated Prisma as the ORM layer to architect a highly scalable and robust backend data model." },
-      { type: "Feature", text: "Initialized Control Plane and Data Plane logic, firmly establishing the core operational boundary and isolation model." },
-      { type: "Feature", text: "Implemented NextAuth.js for GitHub OAuth integration, delivering a secure, frictionless, and developer-centric authentication flow." },
-      { type: "Feature", text: "Standardized baseline chaos injection policies, comprehensively covering both L3 network routing and L7 application layer degradation." },
-      { type: "Feature", text: "Officially migrated the platform to the cloud via @opennextjs/cloudflare, leveraging global edge nodes to guarantee ultra-low latency responses." }
+      { type: "Feature", text: "Added signed JWTs and built the experiment Dashboard with lucide-react and d3-geo." },
+      { type: "Feature", text: "Integrated Prisma for data access." },
+      { type: "Feature", text: "Separated control-plane policy management from Gateway request execution." },
+      { type: "Feature", text: "Added GitHub OAuth sign-in with NextAuth.js." },
+      { type: "Feature", text: "Added HTTP status fault injection and L4-style degradation emulation on the request path." },
+      { type: "Feature", text: "Moved the control plane to Cloudflare Workers using OpenNext." }
     ]
   }
 ];
@@ -98,7 +98,7 @@ export default function Changelog() {
         <div style={{ marginBottom: '64px' }}>
           <h1 style={{ fontSize: '2.5rem', fontWeight: 700, margin: '0 0 16px 0', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>About panic.design</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, margin: 0 }}>
-            Built for engineering teams who understand that failure is not an option—it is a guarantee.
+            Changes to experiment execution, observability, and the Dashboard.
           </p>
         </div>
 

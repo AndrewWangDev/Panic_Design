@@ -181,8 +181,8 @@ cp wrangler.example.toml wrangler.toml
 
 | 仓库 | 已验证回归测试 | 证据 |
 | :--- | :---: | :--- |
-| 控制面 | **156 / 156** | [`8bbc82d` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) |
-| 数据面 | **50 / 50** | [`c928f47` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) |
+| 控制面 | **156 / 156** | [`9d31ed3` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) |
+| 数据面 | **50 / 50** | [`be5b79e` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) |
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 
@@ -195,4 +195,4 @@ cp wrangler.example.toml wrangler.toml
 
 [MIT 协议](LICENSE) · [隐私政策](https://panic.andrewwangdev.com/privacy) · [服务条款](https://panic.andrewwangdev.com/terms) · Built by [Andrew Wang Dev](https://andrewwangdev.com)。
 
-IP Geolocation by [DB-IP](https://db-ip.com)，地理数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。随附数据由 DB-IP 原始数据转换而来。见[数据来源与授权](public/geoip/LICENSE.txt)。
+IP Geolocation by [DB-IP](https://db-ip.com)，地理数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。随附数据由 DB-IP 原始数据转换而来。见[数据来源与授权](public/geoip/LICENSE.txt)和 [World Atlas 底图声明](public/world-110m.LICENSE.txt)。

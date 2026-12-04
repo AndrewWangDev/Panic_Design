@@ -34,7 +34,7 @@ Please confirm the following checks have been executed and passed locally:
 - [ ] `npm test` passed (all Vitest unit tests succeed)
 - [ ] `npm run lint` passed (zero ESLint errors or unhandled warnings)
 - [ ] `npm run build` completed successfully (TypeScript typings and Turbopack build pass)
-- [ ] No secrets, private credentials, or internal test files committed
+- [ ] Examples, logs, and screenshots use placeholders and redact credentials and personal data
 - [ ] Relevant unit tests or documentation added/updated
 
 ## Telemetry / Screenshots (Optional)

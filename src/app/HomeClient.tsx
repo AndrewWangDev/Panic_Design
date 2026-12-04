@@ -128,7 +128,7 @@ function HomeContent() {
               <ShieldAlert size={24} /> 🛑 BETA ENROLLMENT LIMIT REACHED
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              The panic.design sandbox has reached its maximum compliance allocation. Current platform access is restricted to 100 total participants to enforce strict network infrastructure sandboxing.
+              The hosted beta is currently at its 100-account capacity.
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => setDismissedLimitModal(true)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}>
@@ -189,8 +189,8 @@ function HomeContent() {
             <div className={styles.betaTag}>[ Beta ] Edge-Native Chaos Gateway</div>
             <h1 className={styles.heroTitle}>Design the <span className="glow-text">Panic.</span></h1>
             <p className={styles.heroSubtitle}>
-              Don&apos;t wait for routing anomalies. Engineer them.<br/>
-              A serverless control plane to inject precise network degradation across global edge nodes.
+              Test how your HTTP clients handle faults.<br/>
+              Send selected requests through the Gateway, measure the response, and inspect the audit record.
             </p>
             <div className={styles.heroActions}>
               {status === 'loading' ? (
@@ -258,18 +258,18 @@ function HomeContent() {
                     {terminalStep >= 0 && (
                       <div className={styles.typingLine}>
                         <span className={styles.commandPrompt} />
-                        curl -i &quot;https://gateway.andrewwangdev.com/?token=eyJhbGciOiJI...&quot;
+                        curl -i -H &quot;X-Chaos-Token: $PANIC_TOKEN&quot; &quot;https://gateway.andrewwangdev.com/&quot;
                       </div>
                     )}
                     {terminalStep >= 1 && (
                       <>
-                        <div className={styles.outputLine}>* Connected to gateway.andrewwangdev.com (104.18.2.161) port 443</div>
-                        <div className={styles.outputLine}>* SSL connection using TLSv1.3 / AEAD-CHACHA20-POLY1305-SHA256</div>
+                        <div className={styles.outputLine}>* Example connection to gateway.andrewwangdev.com over HTTPS</div>
+                        <div className={styles.outputLine}>* TLS connection established</div>
                       </>
                     )}
                     {terminalStep >= 2 && (
                       <>
-                        <div className={styles.outputLine}>&gt; GET /?token=eyJhbGciOiJI... HTTP/2</div>
+                        <div className={styles.outputLine}>&gt; GET / HTTP/2</div>
                         <div className={styles.outputLine}>&gt; Host: gateway.andrewwangdev.com</div>
                         <div className={styles.outputLine}>&gt;</div>
                       </>
@@ -308,13 +308,13 @@ function HomeContent() {
         </div>
         
         <div className={styles.bentoGrid}>
-          {/* Card 1: Zero-Intrusion */}
+          {/* Card 1: Deployment model */}
           <div className={styles.bentoCard}>
             <div>
               <Zap size={32} className={styles.bentoIcon} />
-              <h3 className={styles.bentoTitle}>Absolute Zero-Intrusion</h3>
+              <h3 className={styles.bentoTitle}>Gateway-based experiments</h3>
               <p className={styles.bentoDesc}>
-                No SDKs. No code changes to your backend business logic. Route your API traffic through our Serverless Gateway and control chaos directly at the network layer.
+                Route selected HTTP requests through the Gateway. The target application needs no fault-injection SDK or code changes.
               </p>
             </div>
             {/* Minimal CSS Network Topology Vector */}
@@ -332,13 +332,13 @@ function HomeContent() {
             </div>
           </div>
 
-          {/* Card 1.5: Intent-Driven AIOps */}
+          {/* Card 1.5: AI-assisted configuration */}
           <div className={styles.bentoCard}>
             <div>
               <Cpu size={32} className={styles.bentoIcon} />
-              <h3 className={styles.bentoTitle}>Intent-Driven AIOps</h3>
+              <h3 className={styles.bentoTitle}>AI-assisted configuration</h3>
               <p className={styles.bentoDesc}>
-                Powered by Cloudflare AI. Describe your disaster scenario in natural language. Our embedded Llama 4 Scout 17B engine instantly translates semantic intent into deterministic L4/L7 fault parameters, fully sandboxed by strict edge guardrails.
+                Describe an experiment in plain language. AI AutoFill proposes fault parameters for you to review. Use AI What-if to explore hypothetical changes.
               </p>
             </div>
             {/* Minimal CSS AI Vector */}
@@ -359,18 +359,18 @@ function HomeContent() {
           {/* Card 2: Stateless Tokens */}
           <div className={styles.bentoCard}>
             <ShieldAlert size={32} className={styles.bentoIcon} />
-            <h3 className={styles.bentoTitle}>Stateless Cryptography</h3>
+            <h3 className={styles.bentoTitle}>Signed, revocable tokens</h3>
             <p className={styles.bentoDesc}>
-              Built exclusively for edge networks. Every request is verified via HMAC-SHA256 JWT signatures for low-latency abuse prevention and bounded O(1) revocation (5s nominal SLA).
+              The Gateway verifies short-lived HS256 experiment tokens and checks revocation state with bounded caching.
             </p>
           </div>
 
           {/* Card 3: Global Network */}
           <div className={styles.bentoCard}>
             <Globe2 size={32} className={styles.bentoIcon} />
-            <h3 className={styles.bentoTitle}>Global Network</h3>
+            <h3 className={styles.bentoTitle}>Modeled network paths</h3>
             <p className={styles.bentoDesc}>
-              Simulate realistic BGP routing anomalies and packet loss across 300+ global edge locations.
+              Explore latency-aware paths with LGPA, a 15-node simulation that uses ingress and target-IP coordinates when available.
             </p>
           </div>
         </div>

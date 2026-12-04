@@ -168,7 +168,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_revoke_chaos_token',
     {
       title: 'Revoke Chaos Token',
-      description: 'Immediately revoke a specific Chaos Token by tokenId and free up a concurrent active token slot. Call panic_list_chaos_tokens if you do not have the tokenId.',
+      description: 'Mark a specific Chaos Token as revoked by tokenId and free an active slot. Gateway checks can reuse cached state. Use panic_list_chaos_tokens to look up the tokenId.',
       inputSchema: z.strictObject({
         tokenId: z.string().min(1).describe('ID of the token to revoke (from panic_mint_chaos_token or panic_list_chaos_tokens)')
       }),
@@ -193,7 +193,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_revoke_all_chaos_tokens',
     {
       title: 'Revoke All Chaos Tokens',
-      description: 'Emergency kill switch: atomically rotate the account jwtSalt and revoke ALL active chaos tokens immediately. Requires confirm=true.',
+      description: 'Rotate the account jwtSalt and mark all active Chaos Tokens as revoked in one transaction. Gateway checks can reuse cached state. Requires confirm=true.',
       inputSchema: z.strictObject({
         confirm: z.literal(true).describe('Must be explicitly set to true to confirm global revocation of all active chaos tokens')
       }),
@@ -244,7 +244,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_query_audit_logs',
     {
       title: 'Query Audit Logs',
-      description: 'Query paginated ChaosLog records and aggregated KPI summary metrics. Useful after sending traffic through gateway.andrewwangdev.com: filter by target and/or fault (omit source or note that gateway execution logs inherit the minted token source, e.g. AGENT_API for MCP/REST tokens), then correlate matching entries by tokenId, rayId, and executedAt timestamp.',
+      description: 'Query recorded audit events and aggregated metrics. Gateway writes are asynchronous and rate-limited per token. Useful after sending traffic through gateway.andrewwangdev.com: filter by target and/or fault (omit source or note that gateway execution logs inherit the minted token source, e.g. AGENT_API for MCP/REST tokens), then correlate matching entries by tokenId, rayId, and executedAt timestamp.',
       inputSchema: z.strictObject({
         source: z.enum(['WEB_DASHBOARD', 'AGENT_API', 'DIRECT_DATA_PLANE']).optional().describe('Optional ingress source filter (MCP/REST-minted tokens inherit source="AGENT_API" in gateway execution logs; omit to inspect all sources)'),
         fault: z.string().optional().describe('Optional injectedFault filter (e.g. "502", "504", "429", "444", "latency", "TOKEN_MINTED")'),

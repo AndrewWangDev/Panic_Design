@@ -381,7 +381,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start' }}>
             <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>CHAOS POLICY</div>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>
-              {fault === 'latency' ? 'Traffic Degradation' : fault === '502' ? 'Bad Gateway (502)' : fault === '429' ? 'Rate Limit (429)' : fault === '444' ? 'No Response (444)' : 'Gateway Timeout (504)'}
+              {fault === 'latency' ? 'Traffic Degradation' : fault === '502' ? 'Bad Gateway (502)' : fault === '429' ? 'Rate Limit (429)' : fault === '444' ? 'Loss Signal (444)' : 'Gateway Timeout (504)'}
             </div>
           </div>
 
@@ -427,7 +427,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           </g>
         
         <g className="routes" key={`routes-${animKey}`}>
-          {/* Actual physical route 1 */}
+          {/* Modeled RUN segment W1 to W2 */}
           {!isPending && effW1 && effW2 && !flag_1 && renderCurve(effW1, effW2, t1Color, "route-1", false, flag_route_1)}
           {/* Abort Wall Route 1 */}
           {!isPending && effW1 && effW2 && flag_1 && abort1Data && (
@@ -451,7 +451,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
             </g>
           )}
 
-          {/* Actual physical route 2 */}
+          {/* Modeled RUN segment W2 to W3 */}
           {!isPending && effW2 && effW3 && !flag_2 && renderCurve(effW2, effW3, t3Color, "route-2", false, flag_route_2)}
           {/* Abort Wall Route 2 */}
           {!isPending && effW2 && effW3 && flag_2 && abort2Data && (

@@ -52,7 +52,7 @@ const FAULT_OPTIONS = [
   { value: '502', label: '502 Bad Gateway' },
   { value: '504', label: '504 Gateway Timeout' },
   { value: '429', label: '429 Rate Limit' },
-  { value: '444', label: '444 No Response' },
+  { value: '444', label: 'HTTP 444 Loss Signal' },
   { value: 'PASSTHROUGH', label: 'Policy Passthrough' },
   { value: 'TOKEN_MINTED', label: 'Token Minted' },
   { value: 'TOKEN_REVOKED', label: 'Token Revoked' },
@@ -90,7 +90,7 @@ function renderFaultBadges(log: LogItem) {
     return <span className={styles.badgeAmber}>429 Rate Limit</span>;
   }
   if (fault === '444') {
-    return <span className={styles.badgeRed}>444 No Response</span>;
+    return <span className={styles.badgeRed}>HTTP 444 Loss Signal</span>;
   }
   if (fault === 'latency') {
     const lat = policy?.latency ?? log.latencyMs ?? 0;
@@ -319,7 +319,7 @@ export default function AuditLogsPage() {
             </span>
           </h1>
           <p className={styles.subtitle}>
-            Real-time observability and audit trail across Web Console, AI Agents, and Gateway Ingress
+            Recorded events from the Web Console, Agent API, and Gateway
           </p>
         </div>
 

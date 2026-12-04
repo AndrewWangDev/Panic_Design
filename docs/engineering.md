@@ -2,15 +2,15 @@
 
 [Product overview](../README.md) · [简体中文](engineering.zh-CN.md) · [Gateway source](https://github.com/AndrewWangDev/Panic_Design_Gateway) · [Agent Skill](../public/SKILL.md)
 
-Implementation snapshot: control plane [`2b019e3`](https://github.com/AndrewWangDev/Panic_Design/tree/2b019e3c7d2e9a57fab8aa56925386725b292ff6), data plane [`a95a0e79`](https://github.com/AndrewWangDev/Panic_Design_Gateway/tree/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3). Descriptions below are implementation contracts, not production SLA measurements.
+The contracts below describe the [control-plane source](../src) and the [Gateway request handler](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts). See [verification and development](#6-verification-and-development) for CI and release records.
 
 ## 1. Independent planes
 
 ![Panic Design architecture](readme/architecture.svg)
 
-The control plane is Next.js/OpenNext with Auth.js, Prisma and Cloudflare bindings. A validated AI AutoFill request uses Workers AI to propose experiment settings, not to execute network traffic. Users review the result, then mint an expiring signed policy. The control plane's Web, REST and MCP surfaces share the token lifecycle and quota model.
+The control plane is Next.js/OpenNext with Auth.js, Prisma and Cloudflare bindings. A validated AI AutoFill request uses Workers AI to propose experiment settings for the user to review. Users review the result, then mint an expiring signed policy. The control plane's Web, REST and MCP surfaces share the token lifecycle and quota model.
 
-The data plane is a Hono Worker. It consumes the policy through a dedicated chaos JWT carried by the caller, verifies it using HS256, checks target safety and D1-backed revocation, evaluates request scope, and injects the selected behavior or proxies the request. It does not need a synchronous control-plane application call on the request path. Both planes use the same D1 state, not a separate consensus system.
+The data plane is a Hono Worker. It consumes the policy through a dedicated chaos JWT carried by the caller, verifies it using HS256, checks target safety and D1-backed revocation, evaluates request scope, and injects the selected behavior or proxies the request. The Gateway handles the request independently of the control-plane application and checks its shared D1 state.
 
 ## 2. Experiment parameters and API contracts
 
@@ -32,28 +32,28 @@ Sources: [`chaosParams.ts`](../src/lib/chaosParams.ts), [`chaosTokens.ts`](../sr
 
 ### Injection semantics
 
-Synthetic status faults return HTTP responses without requiring a real upstream failure. Direct `fault="444"` and a sampled drop in `fault="latency"` both stop upstream forwarding and return an empty HTTP 444. The response is intentional: without it, a request lost before reaching the gateway and a deliberate silent drop at the gateway can be indistinguishable from the client alone. A timeout or missing response is therefore inconclusive without independent audit evidence. With valid, scope-matching requests, `packetLoss=0` never selects the drop branch, `packetLoss=100` always selects it, and intermediate values are probabilistic, not exact finite-sample ratios. A miss continues through normal policy and upstream processing, not necessarily HTTP 200. Audit records distinguish direct `injectedFault="444"` from sampled drops with `injectedFault="latency"`, `statusCode=444`. Correlate token ID, Ray ID and execution time rather than filtering all drops by fault `444`. In latency mode, a sampled delay is added before proxying; Uniform samples within the jitter bounds, Normal uses a Box–Muller sample centered at the base delay, and Spikes has a low-probability maximum-jitter branch. These are simulated response-path behaviors, not OS-level traffic shaping. Response mutation operates on application bodies: Empty Shell substitutes JSON, Type Poisoning modifies compatible JSON values, and Unexpected EOF truncates text and adds an explanatory marker. Null-body responses remain null; compressed or oversized bodies can bypass mutation. The text-mutation reader is bounded to 2 MiB.
+Synthetic status faults return HTTP responses without requiring a real upstream failure. Direct `fault="444"` and a sampled drop in `fault="latency"` both stop upstream forwarding and return an empty HTTP 444. The response is intentional: without it, a request lost before reaching the gateway and a deliberate silent drop at the gateway can be indistinguishable from the client alone. A timeout or missing response is therefore inconclusive without independent audit evidence. With valid, scope-matching requests, `packetLoss=0` never selects the drop branch, `packetLoss=100` always selects it, and intermediate values are probabilistic, not exact finite-sample ratios. A miss continues through normal policy and upstream processing, not necessarily HTTP 200. Audit records distinguish direct `injectedFault="444"` from sampled drops with `injectedFault="latency"`, `statusCode=444`. Correlate token ID, Ray ID and execution time rather than filtering all drops by fault `444`. In latency mode, a sampled delay is added before proxying; Uniform samples within the jitter bounds, Normal uses a Box–Muller sample centered at the base delay, and Spikes has a low-probability maximum-jitter branch. These policies simulate degradation on the HTTP request path. Response mutation operates on application bodies: Empty Shell substitutes JSON, Type Poisoning modifies compatible JSON values, and Unexpected EOF truncates text and adds an explanatory marker. Null-body responses remain null. Unexpected EOF and Type Poisoning skip compressed bodies and bodies above the 2 MiB read limit. See the [response mutation specification](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/docs/engineering.md#response-mutation).
 
-Source: [gateway implementation at `a95a0e79`](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3/src/index.ts).
+Source: [Gateway request handler](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts).
 
 ## 3. Agent interface and audit correlation
 
 Native MCP uses stateless Streamable HTTP POST `/api/mcp`, Bearer Developer API Key authentication, and an Accept header compatible with JSON and event streams. It exposes six tools, two resources (`panic://specs/fault-matrix` and `panic://tokens/active`) and `chaos_resilience_experiment`.
 
-The MCP or REST tool mints the token. The client issues a separate HTTP request with `X-Chaos-Token` to the gateway. Logs for MCP/REST-issued tokens inherit `AGENT_API` unless the token uses another source; `DIRECT_DATA_PLANE` is not a mandatory filter for agent experiments. Filter by target/fault and correlate `tokenId`, `rayId` and execution time. The audit write is asynchronous; absence from the first query is not proof that a request never executed.
+Mint the token through MCP or REST, then issue a separate gateway request with `X-Chaos-Token`. These tokens normally carry the `AGENT_API` source. Use `tokenId`, `rayId`, `executedAt`, and `statusCode` to correlate an event with the response. The Gateway queues eligible audit writes asynchronously, up to five per second per token per isolate. Poll for the event and treat a missing record as inconclusive. A write can fail, and legacy database writes may omit newer correlation fields.
 
 ## 4. Telemetry and LGPA
 
-`W1` is ingress PoP geometry, not user GPS. `W3` is an approximate target-IP coordinate pair obtained from the offline GeoIP dataset and recorded in a Web-issued token when available. The probe route first uses valid gateway telemetry or the token claim, then falls back to local lookup. An unset gateway sentinel is not a real location. GeoIP for CDN / Anycast IPs does not identify the physical origin or prove which PoP served the request. LGPA (Latency-Guided Proximity Arbitration) interpolates a simulated position between valid endpoints using latency proportions and selects from the control plane's 15-candidate topology with geodesic distance and bearing logic. A wider ingress lookup table on the gateway describes real reported ingress colos, not additional LGPA simulation candidates.
+`W1` locates the Gateway's reported ingress PoP. `W3` is an approximate target-IP coordinate from the offline GeoIP dataset and is included in Web-issued tokens when available. The probe route uses valid gateway telemetry or the token claim before falling back to local lookup. For CDN and Anycast addresses, interpret `W3` as an IP geolocation estimate. LGPA (Latency-Guided Proximity Arbitration) interpolates a simulated position between valid endpoints using latency proportions and selects from the control plane's 15-candidate topology with geodesic distance and bearing. The Gateway's ingress lookup table covers a separate set of reported Cloudflare colos.
 
 | Quantity | Meaning and limitation |
 | :--- | :--- |
-| T1 | Client-to-edge component estimated by differential telemetry; not synchronized one-way hardware timing. |
-| T2 | Computed injection delay reported by the proxy; not an independent wall-clock measurement. |
-| T3 | Elapsed time around upstream `fetch()`, not a complete streaming body-transfer duration. |
-| W2 | Simulated candidate location; no physical Anycast rerouting is performed. |
+| T1 | Differential estimate of the client-to-edge latency component. |
+| T2 | Computed injection delay reported by the proxy. |
+| T3 | Elapsed time from starting the upstream `fetch()` until it resolves. |
+| W2 | Selected candidate location in the simulated topology. |
 
-Source: [`lgpa.ts`](../src/lib/lgpa.ts), [`chaosParams.ts`](../src/lib/chaosParams.ts), [gateway](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/a95a0e79bb33fd59785bd7c4a5dc6009bae2aaf3/src/index.ts).
+Source: [`lgpa.ts`](../src/lib/lgpa.ts), [`chaosParams.ts`](../src/lib/chaosParams.ts), [gateway](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts).
 
 ### Offline GeoIP lookup
 
@@ -78,16 +78,20 @@ python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
 
 Review the generated files, update the dataset source/version in [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt), run differential and regression checks, and verify the final OpenNext assets before deploying. Dataset updates currently use the manual workflow above. [DB-IP](https://db-ip.com/db/download/ip-to-city-lite) data is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), separately from the application license.
 
+### Map asset attribution
+
+The map uses `world-atlas@2.0.2` `countries-110m.json`, bundled unchanged as `public/world-110m.json`. The topology is derived from Natural Earth public-domain data. The [bundled notice](../public/world-110m.LICENSE.txt) includes the World Atlas ISC license and source details.
+
 ## 5. Security and residual risk
 
 | Area | Implementation and boundary |
 | :--- | :--- |
 | Signing and lifecycle | Dedicated chaos signing key (not a web session key). Validate signature, expiry and token/user revocation state. Missing key fails closed; missing, invalid and revoked tokens are rejected. |
-| Outbound destination | Control plane performs preflight and data plane performs target/DNS safety checks, including private and sensitive IP classes. The Workers fetch resolver is not exposed for socket-level IP pinning; the check-to-use DNS boundary remains. |
-| Scope | Unsupported or unmatched scoped request conditions are not authorization bypasses: valid policy and target checks still precede injection evaluation. The non-matching path forwards without the selected injection. |
+| Outbound destination | Control plane performs preflight and data plane performs target/DNS safety checks, including private and sensitive IP classes. The Workers fetch resolver is not exposed for socket-level IP pinning. DNS answers can change between validation and the connection. |
+| Scope | Authorization and destination checks apply before scope evaluation. Valid requests outside the configured scope continue without the selected fault. |
 | Proxy hygiene | Strip internal chaos credentials before origin forwarding, do not auto-follow redirects, strip hop-by-hop response headers, disable credential reflection and apply defensive response headers. |
 
-Use only authorized systems and low-frequency, bounded experiments. Never include developer API keys, JWTs, signed URLs or user identity in a README, issue or demo recording. The project does not guarantee that upstream DNS, TLS or response timing is deterministic. No compliance certification or global availability/performance SLA is asserted.
+Use only authorized systems and low-frequency, bounded experiments. Redact Developer API keys, JWTs, signed URLs, and personal data before publishing examples, issue reports, or recordings.
 
 ### Token revocation
 
@@ -116,8 +120,8 @@ Use this preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-
 
 Run `npm run lint`, `npm test` and `npm run build` from the control-plane checkout.
 
-- Control plane: [`8bbc82d` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) passed lint, 156 tests in 14 files (including 11 offline GeoIP cases), and the production build.
-- Data plane: [`c928f47` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) passed typechecking and all 50 tests.
+- Control plane: [`9d31ed3` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) passed lint, 156 tests in 14 files (including 11 offline GeoIP cases), and the production build.
+- Data plane: [`be5b79e` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) passed typechecking and all 50 tests.
 
 ### GeoIP and map verification
 
@@ -128,5 +132,3 @@ The following checks were recorded for the December 2026 GeoIP release at `2b019
 - The production dashboard and both sampled shards returned HTTP 200. The SHA-256 hashes of `v4-68.bin` and `v6-2a09.bin` matched the release build.
 
 For production verification, record the actual deployment version, authorized test origin, token hint, request correlation ID, observed HTTP status and revocation outcome. Compare latency mode to a separate 0ms proxy baseline, not just the direct origin or computed T2 header.
-
-[Prior README snapshot](https://github.com/AndrewWangDev/Panic_Design/blob/7893b352ddbe472d13526c1d8d00d4bb993f57b0/README.md) is retained for historical context. Its legacy transport-level claims and latency descriptions should not be carried forward as actual implementation guarantees.

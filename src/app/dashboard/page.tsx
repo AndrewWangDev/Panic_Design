@@ -268,7 +268,7 @@ const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemet
 # Ready for edge network injection.
 
 export PANIC_TOKEN="${tokenDisplay}"
-curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
+curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
 
 # [System] Awaiting trigger...`;
 
@@ -433,7 +433,7 @@ curl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"
           `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
           `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1}ms)`,
           `> [Network] ├─ [Step 2] Hysteresis Check     : Threshold Broken! Topology Drift Detected.`,
-          `> [Network] ├─ [Step 3] Spatial Interpolation: Recalculating Absolute Displacement...`,
+          `> [Network] ├─ [Step 3] Spatial interpolation: estimating the modeled path...`,
           `> [Network] └─ [Step 4] Proximity Anchoring  : Anchor re-snapped to [${w2_colo}] (Δd ≈ ${snap_error_km}km)`,
           `> `,
           `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
@@ -1756,7 +1756,7 @@ export default function Dashboard() {
               <Lock size={20} /> Authentication Required
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: authLoginError ? '12px' : '24px' }}>
-              You are viewing the read-only sandbox. Sign in via GitHub to generate live chaos tokens and orchestrate physical edge networks.
+              You are viewing the read-only sandbox. Sign in via GitHub to mint experiment tokens and run authorized HTTP tests.
             </p>
             {authLoginError && (
               <p style={{ color: '#f87171', fontSize: '0.85rem', marginBottom: '16px' }}>
@@ -1965,7 +1965,7 @@ export default function Dashboard() {
                   className={`${styles.capsuleBtn} ${fault === '444' ? styles.active : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('444'); }}
                 >
-                  444 No Response
+                  HTTP 444 Loss Signal
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === 'latency' ? styles.active : ''} ${isFlashing ? styles.inputFlash : ''}`}
@@ -2104,7 +2104,7 @@ export default function Dashboard() {
                       </h4>
                       <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                         Fast-fail L7 policies (502/504/429) terminate the connection at the edge proxy.<br/>
-                        Transport layer degradation is physically inapplicable.
+                        Latency, jitter, and probabilistic loss are configured in Traffic Degradation mode.
                       </p>
                     </div>
                   </div>
@@ -2139,11 +2139,11 @@ export default function Dashboard() {
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                 <span>Edge Payload {isSimulating && '- Global Telemetry'}</span>
                 {isLoggedIn ? (
-                  <span className={styles.liveStreamBadge} title="Real-time connected to Cloudflare D1 telemetry stream">
-                    <span className={styles.liveStreamDot} /> LIVE STREAM
+                  <span className={styles.liveStreamBadge} title="Recorded Gateway audit events, refreshed periodically">
+                    <span className={styles.liveStreamDot} /> AUDIT FEED
                   </span>
                 ) : (
-                  <span className={styles.demoStreamBadge} title="Running guest simulation stream">
+                  <span className={styles.demoStreamBadge} title="Guest demo messages">
                     <span className={styles.demoStreamDot} /> GUEST DEMO
                   </span>
                 )}
@@ -2214,7 +2214,7 @@ export default function Dashboard() {
               <div className={`${styles.terminalContainer} ${isSimulating ? styles.terminalContainerSimulating : styles.terminalContainerNormal}`}>
                 <div className={styles.codeBlock} style={{ overflowY: generatedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
                   {generatedToken && (
-                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i "https://gateway.andrewwangdev.com/?token=$PANIC_TOKEN"`)}>
+                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"`)}>
                       {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
                     </button>
                   )}
@@ -2501,7 +2501,7 @@ export default function Dashboard() {
                                 {aiState.data.error_code === 'INCOMPLETE_PARAM' && (
                                   <>
                                     <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem' }}>⚠️ PARAMETER MISSING</div>
-                                    <div style={{ color: '#e2e8f0' }}>Chaos injection intent detected, but required physical parameters are missing.</div>
+                                    <div style={{ color: '#e2e8f0' }}>The hypothetical scenario needs more details to model the requested fault.</div>
                                     <div style={{ color: '#f87171' }}>Missing Entity: [ {aiState.data.error_message} ]</div>
                                     <div style={{ color: '#94a3b8' }}>The engine refuses to execute blind faults. Please specify the exact blast radius or injection target.</div>
                                   </>
@@ -2530,7 +2530,7 @@ export default function Dashboard() {
                                     <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>⚡ LOGIC RECALIBRATED</div>
                                     <div style={{ color: '#e2e8f0', marginBottom: '4px' }}>OSI model layer conflict detected.</div>
                                     <div style={{ color: '#94a3b8' }}>{aiState.data.warning_message}</div>
-                                    <div style={{ color: '#94a3b8', marginTop: '4px' }}>Automatically stripped unreachable L7 status assertions. Enforcing L4 physical layer blockade. Geodesic topology simulation and secondary risk predictions have been updated accordingly.</div>
+                                    <div style={{ color: '#94a3b8', marginTop: '4px' }}>This hypothetical scenario models a transport-style failure. Application responses are unavailable in the model.</div>
                                   </div>
                                 )}
                                 {typeof aiState.data.insight === 'object' && aiState.data.insight !== null ? (

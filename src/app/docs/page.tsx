@@ -64,12 +64,12 @@ export default function Docs() {
           <div id="auth" ref={authRef} style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
             <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid #333', paddingBottom: '12px' }}>1. Authentication & Security</h2>
             <p style={{ color: 'var(--text-primary)', lineHeight: 1.7, marginBottom: '16px' }}>
-              Panic Design implements a strict zero-trust dual-key architecture separating Control Plane orchestration from Data Plane execution:
+              The control plane uses a Developer API Key for API access. The Gateway uses a separate, short-lived experiment JWT for requests:
             </p>
             <ul style={{ color: 'var(--text-secondary)', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.95rem', margin: 0 }}>
               <li><strong>Control Plane (Token Minting & M2M API)</strong>: Authenticate with your persistent Developer API Key (<code style={codeStyle}>pd_live_...</code>) via <code style={codeStyle}>Authorization: Bearer pd_live_...</code>.</li>
-              <li><strong>Data Plane (Edge Gateway Ingress)</strong>: Pass the ephemeral chaos JWT via <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> (recommended) or <code style={codeStyle}>Authorization: Bearer &lt;jwt&gt;</code>. The gateway validates the token against <code style={codeStyle}>CHAOS_JWT_SECRET</code> and automatically scrubs <code style={codeStyle}>X-Chaos-Token</code> before forwarding to your upstream.</li>
-              <li><strong>Gateway CORS Policy (Non-Credentialed)</strong>: The Data Plane reflects arbitrary request <code style={codeStyle}>Origin</code> headers with <code style={codeStyle}>Access-Control-Allow-Origin</code> strictly without <code style={codeStyle}>Access-Control-Allow-Credentials</code>, relying on stateless bearer chaos JWTs rather than browser cookies.</li>
+              <li><strong>Data Plane (Edge Gateway Ingress)</strong>: Pass the ephemeral chaos JWT via <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> (recommended) or <code style={codeStyle}>Authorization: Bearer &lt;jwt&gt;</code>. The Gateway verifies the token signature, expiry, and revocation state and removes experiment credentials before forwarding.</li>
+              <li><strong>Gateway CORS Policy (Non-Credentialed)</strong>: The Gateway reflects the request <code style={codeStyle}>Origin</code> in <code style={codeStyle}>Access-Control-Allow-Origin</code> and omits <code style={codeStyle}>Access-Control-Allow-Credentials</code>. Browser clients authenticate Gateway requests with the experiment JWT.</li>
             </ul>
           </div>
 
@@ -99,7 +99,7 @@ export default function Docs() {
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>targetHost</code></td>
                   <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
                   <td style={{ padding: '16px 0', color: '#ef4444', fontSize: '0.8rem' }}>required</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>The FQDN of your backend.</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>The authorized upstream hostname or public IP address, with an optional port.</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>fault</code></td>
@@ -110,20 +110,26 @@ export default function Docs() {
                   </td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
-                  <td style={{ padding: '16px 0' }}><code style={codeStyle}>latency</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
+                  <td style={{ padding: '16px 0' }}><code style={codeStyle}>scope</code></td>
+                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Target latency in ms (required if fault is latency).</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Global (default), Cloud ASNs, Cellular, Cross-Region, or Bots Only. A request outside the configured scope can be forwarded without the selected fault after authorization.</td>
+                </tr>
+                <tr style={{ borderBottom: '1px solid #222' }}>
+                  <td style={{ padding: '16px 0' }}><code style={codeStyle}>latency</code></td>
+                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Base delay in milliseconds for latency mode, from 0 to 10,000. Default: 0.</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>jitter</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
+                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Latency jitter fluctuation in ms.</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Jitter in milliseconds, from 0 to 10,000. Default: 0. In latency mode it cannot exceed the base delay.</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>packetLoss</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
+                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Simulated Packet Loss probability (0–100%) per eligible HTTP request in <code style={codeStyle}>latency</code> mode. 0 disables loss, 100 always triggers, and intermediate rates are sampled independently. A hit returns an empty HTTP 444 without forwarding upstream. A miss continues through configured latency, jitter, and normal forwarding and response handling.</td>
                 </tr>
@@ -137,13 +143,13 @@ export default function Docs() {
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>mutilationStrategy</code></td>
                   <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Strategy for payload mutilation: <code style={codeStyle}>None</code>, <code style={codeStyle}>Unexpected EOF</code>, <code style={codeStyle}>Type Poisoning</code>, <code style={codeStyle}>Empty Shell</code>.</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Optional response mutation in latency mode when an eligible request reaches upstream response handling: <code style={codeStyle}>None</code>, <code style={codeStyle}>Unexpected EOF</code>, <code style={codeStyle}>Type Poisoning</code>, <code style={codeStyle}>Empty Shell</code>.</td>
                 </tr>
                 <tr style={{ borderBottom: '1px solid #222' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>customTtl</code></td>
                   <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>optional</td>
-                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Token TTL in hours (0.05 to 2h for M2M API, default 0.25h; up to 168h via Web Console).</td>
+                  <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>Agent API token TTL in hours, from 0.05 to 2. Default: 0.25 hours (15 minutes).</td>
                 </tr>
               </tbody>
             </table>
@@ -170,9 +176,9 @@ export default function Docs() {
             <div style={{ padding: '24px', fontFamily: 'var(--font-mono), monospace', fontSize: '0.85rem', color: '#d4d4d8', minHeight: '340px' }}>
               {activeSection === 'auth' && (
                 <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
-                  <span style={{ color: '#38bdf8' }}>Authorization</span>: <span style={{ color: '#a78bfa' }}>Bearer</span> <span style={{ color: '#4ade80' }}>$PANIC_TOKEN</span>
+                  <span style={{ color: '#38bdf8' }}>X-Chaos-Token</span>: <span style={{ color: '#4ade80' }}>$PANIC_TOKEN</span>
                   
-                  <div style={{ color: '#6b7280', marginTop: '16px' }}># Inject this header into your edge router or API gateway.</div>
+                  <div style={{ color: '#6b7280', marginTop: '16px' }}># Send this credential to the Panic Design Gateway.</div>
                 </div>
               )}
 
@@ -188,16 +194,19 @@ export default function Docs() {
                     &nbsp;&nbsp;<span style={{ color: '#38bdf8' }}>&quot;distribution&quot;</span>: <span style={{ color: '#a3e635' }}>&quot;Normal&quot;</span>,<br/>
                     &nbsp;&nbsp;<span style={{ color: '#38bdf8' }}>&quot;mutilationStrategy&quot;</span>: <span style={{ color: '#a3e635' }}>&quot;Type Poisoning&quot;</span><br/>
                     {'}'}<br/>
-                    <span style={{ color: '#a78bfa' }}>headers</span> = {'{"Authorization": "Bearer $PANIC_DESIGN_API_KEY", "Content-Type": "application/json"}'}<br/>
-                    <br/>
+                    <span style={{ color: '#f472b6' }}>import</span> os<br/>
                     <span style={{ color: '#f472b6' }}>import</span> requests<br/>
+                    <span style={{ color: '#a78bfa' }}>headers</span> = {'{"Authorization": "Bearer " + os.environ["PANIC_DESIGN_API_KEY"]}'}<br/>
+                    <br/>
                     <span style={{ color: '#a78bfa' }}>response</span> = requests.post(<br/>
                     &nbsp;&nbsp;<span style={{ color: '#a3e635' }}>&quot;https://panic.andrewwangdev.com/api/v1/chaos/tokens&quot;</span>,<br/>
                     &nbsp;&nbsp;json=payload,<br/>
                     &nbsp;&nbsp;headers=headers<br/>
                     )<br/><br/>
-                    <span style={{ color: '#6b7280' }}># Returns JSON</span><br/>
-                    <span style={{ color: '#a78bfa' }}>print</span>(response.json())
+                    response.raise_for_status()<br/>
+                    result = response.json()<br/>
+                    <span style={{ color: '#6b7280' }}># Keep result[&quot;jwtToken&quot;] private for the Gateway request.</span><br/>
+                    <span style={{ color: '#a78bfa' }}>print</span>(result[&quot;tokenId&quot;], result[&quot;expiresAt&quot;])
                   </div>
                 </div>
               )}
@@ -221,29 +230,39 @@ export default function Docs() {
           </thead>
           <tbody>
             <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>403 Forbidden</td>
-              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>forbidden / invalid_token</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Invalid or revoked chaos token, or signature verification failure.</td>
+              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>400 Bad Request</td>
+              <td style={{ padding: '20px 24px' }}>Plain text</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The token has missing or malformed claims, or the destination failed the Gateway’s safety checks.</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid #222' }}>
+              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>401 Unauthorized</td>
+              <td style={{ padding: '20px 24px' }}>Plain text</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Missing, invalid, expired, or revoked experiment token, or no matching token or account record.</td>
             </tr>
             <tr style={{ borderBottom: '1px solid #222' }}>
               <td style={{ padding: '20px 24px', color: '#f59e0b', fontWeight: 600 }}>429 Too Many Requests</td>
-              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>rate_limit_exceeded</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Injected simulated rate limit or client IP concurrency limit reached.</td>
+              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>rate_limit_exceeded</code> for Gateway-generated responses</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>A synthetic rate-limit response, the Gateway’s per-token request limit, or a 429 from the upstream. Check the JSON policy field or correlate with an audit event to identify an injection.</td>
             </tr>
             <tr style={{ borderBottom: '1px solid #222' }}>
               <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>502 Bad Gateway</td>
-              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>bad_gateway</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Simulated or real upstream failure during chaotic injection.</td>
+              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>bad_gateway</code> for Gateway-generated responses</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>A synthetic Bad Gateway response, an upstream fetch failure, or a 502 passed through from the upstream.</td>
             </tr>
             <tr style={{ borderBottom: '1px solid #222' }}>
               <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>504 Gateway Timeout</td>
-              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>gateway_timeout</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>Upstream server failed to respond within the Edge TTL threshold.</td>
+              <td style={{ padding: '20px 24px' }}><code style={codeStyle}>gateway_timeout</code> for the synthetic response</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The synthetic 504 policy waits about two seconds and returns a timeout response. An upstream 504 can also be passed through.</td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid #222' }}>
+              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>503 Service Unavailable</td>
+              <td style={{ padding: '20px 24px' }}>Plain text</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The Gateway could not check revocation state and had no acceptable cached record.</td>
             </tr>
             <tr>
               <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>HTTP 444</td>
               <td style={{ padding: '20px 24px' }}><code style={codeStyle}>Empty body</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The gateway stops upstream forwarding and intentionally returns HTTP 444 as an observable fault signal. The audit record reports <code style={codeStyle}>statusCode=444</code> with <code style={codeStyle}>injectedFault=444</code> in direct mode or <code style={codeStyle}>injectedFault=latency</code> for a Packet Loss hit. Confirm injection by matching the response to the gateway audit record. A timeout or missing response alone is inconclusive.</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The gateway stops upstream forwarding and intentionally returns HTTP 444 as an observable fault signal. When recorded, the corresponding audit event contains <code style={codeStyle}>statusCode=444</code> with <code style={codeStyle}>injectedFault=444</code> in direct mode or <code style={codeStyle}>injectedFault=latency</code> for a Packet Loss hit. Confirm injection by matching the response to the gateway audit record. A timeout or missing response alone is inconclusive.</td>
             </tr>
           </tbody>
         </table>
@@ -265,7 +284,7 @@ export default function Docs() {
               <span>Remote MCP Server (Stateless Streamable HTTP)</span>
             </div>
             <p style={{ color: '#d4d4d8', lineHeight: 1.7, fontSize: '0.9rem', margin: '0 0 12px 0' }}>
-              Endpoint: <code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code> with headers <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code> and <code style={codeStyle}>Accept: application/json, text/event-stream</code> (designed for non-browser M2M CLI/IDE MCP clients; no browser CORS headers).
+              Endpoint: <code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code> with headers <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code> and <code style={codeStyle}>Accept: application/json, text/event-stream</code> for clients that support authenticated Streamable HTTP.
             </p>
             <ul style={{ color: '#a1a1aa', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               <li><strong>Tools</strong>: <code style={codeStyle}>panic_mint_chaos_token</code>, <code style={codeStyle}>panic_list_chaos_tokens</code>, <code style={codeStyle}>panic_revoke_chaos_token</code>, <code style={codeStyle}>panic_revoke_all_chaos_tokens</code>, <code style={codeStyle}>panic_get_quota_status</code>, <code style={codeStyle}>panic_query_audit_logs</code>.</li>
@@ -278,14 +297,14 @@ export default function Docs() {
           <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '12px', padding: '24px', marginBottom: '32px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#10b981', fontWeight: 600, fontSize: '0.95rem' }}>
               <ShieldCheck size={18} />
-              <span>Zero-Touch Agent Workflow</span>
+              <span>Agent experiment workflow</span>
             </div>
             <ol style={{ color: '#d4d4d8', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               <li>Generate your Developer API Key in the user dropdown: <strong>Developer API Key ➔ Generate Key</strong>.</li>
               <li>Provide the key to your AI agent environment via the <code style={codeStyle}>PANIC_DESIGN_API_KEY</code> variable.</li>
               <li>The agent calls <code style={codeStyle}>POST /api/v1/chaos/tokens</code> to mint a chaos token with desired fault parameters.</li>
               <li>The agent tests upstream resilience by calling <code style={codeStyle}>https://gateway.andrewwangdev.com</code> with header <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code>.</li>
-              <li>All agent activities are streamed in real-time to your <strong style={{ color: '#10b981' }}>Live Audit Console</strong> (<code style={codeStyle}>/logs</code>).</li>
+              <li>Recorded audit events are available in the <strong style={{ color: '#10b981' }}>Audit Logs Console</strong> (<code style={codeStyle}>/logs</code>).</li>
             </ol>
           </div>
 
@@ -300,27 +319,29 @@ export default function Docs() {
             lineHeight: 1.6,
             overflowX: 'auto'
           }}>
-{`# 1. Mint Chaos Token via Agent API
-curl -s -X POST https://panic.andrewwangdev.com/api/v1/chaos/tokens \\
+{`# 1. Save the issued experiment JWT without printing the mint response (requires jq).
+CHAOS_JWT=$(curl --silent --show-error --fail \\
+  -X POST https://panic.andrewwangdev.com/api/v1/chaos/tokens \\
   -H "Authorization: Bearer $PANIC_DESIGN_API_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"targetHost": "api.example.com", "fault": "502", "customTtl": 0.25}'
+  -d '{"targetHost": "api.example.com", "fault": "502", "customTtl": 0.25}' \\
+  | jq -er '.jwtToken // error("Missing experiment token")') || exit 1
 
-# 2. Test Upstream Circuit Breaker via Gateway Ingress
+# 2. Send a request to a path on your authorized target through the Gateway.
 curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
   "https://gateway.andrewwangdev.com/v1/checkout"`}
           </pre>
         </div>
 
-        {/* 5. Real-Time Audit & Observability Telemetry API */}
+        {/* 5. Audit Logs API */}
         <div style={{ marginBottom: '80px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
             <Activity size={28} color="#10b981" />
-            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>5. Real-Time Audit & Observability API</h2>
+            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>5. Audit Logs API</h2>
           </div>
 
           <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7, fontSize: '1rem', marginBottom: '24px' }}>
-            Query your Cloudflare D1 distributed audit logs programmatically for integration with external dashboards, CI/CD telemetry, or SIEM platforms.
+            Query recorded audit events via the control plane. Gateway writes are asynchronous and rate-limited per token. Allow time for a record to appear, and treat a missing record alone as inconclusive.
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
@@ -390,16 +411,16 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
           </div>
           
           <p style={{ color: '#a1a1aa', marginBottom: '40px', lineHeight: 1.7, fontSize: '1.05rem' }}>
-            The <strong style={{ color: '#fff' }}>Localized Geodesic Proximity Algorithm (LGPA)</strong> guarantees authentic physical displacement mapping across global proxy layers.
+            <strong style={{ color: '#fff' }}>Latency-Guided Proximity Arbitration (LGPA)</strong> models latency-aware network paths using ingress PoP geometry, target-IP coordinates, and a 15-node simulation topology. RUN shows measured Gateway telemetry alongside this model. AI What-if explores hypothetical changes.
           </p>
 
           <div style={{ display: 'grid', gap: '24px' }}>
             {[
-              { title: "Phase 1: Latency Calibration", desc: "Isolate Edge execution time. Derive pure single-trip Time-of-Flight (T1/T3)." },
+              { title: "Phase 1: Model Endpoints", desc: "Use the ingress PoP and the approximate target-IP location as model endpoints." },
               { title: "Phase 2: Geodesic Linear Interpolation", desc: "Compute virtual W2 coordinate via fractional latency alpha factor." },
-              { title: "Phase 3: Distance Perimeter Check", desc: "Execute Haversine scan across 300+ edge cluster topology." },
-              { title: "Phase 4: Vector Angle Arbitration", desc: "Calculate spherical Azimuth bearing to resolve equidistant data centers." },
-              { title: "Phase 5: Mesh Dictionary Snapping", desc: "Snap to physical W2 infrastructure node for verified spatial telemetry." }
+              { title: "Phase 3: Distance Perimeter Check", desc: "Compare the interpolated position with the 15 candidate nodes using geodesic distance." },
+              { title: "Phase 4: Vector Angle Arbitration", desc: "Use the path bearing when nearby candidates have similar distances." },
+              { title: "Phase 5: Modeled W2", desc: "Display the selected candidate as the modeled W2 node." }
             ].map((phase, i) => (
               <div key={i} style={{ display: 'flex', gap: '16px', alignItems: 'flex-start' }}>
                 <CheckCircle2 size={24} color="#333" style={{ marginTop: '2px', flexShrink: 0 }} />

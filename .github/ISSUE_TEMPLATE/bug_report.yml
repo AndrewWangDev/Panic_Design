@@ -16,7 +16,8 @@ body:
       description: Which part of panic.design is experiencing this issue?
       options:
         - "Control Plane Dashboard / UI"
-        - "Tokens API (/api/tokens/*)"
+        - "Dashboard Tokens API (/api/tokens/*)"
+        - "Agent REST and MCP interfaces (/api/v1/chaos/*, /api/mcp)"
         - "Quota & OCC Concurrency Control"
         - "LGPA Spatial Simulation & Map"
         - "Workers AI (Llama 4 Scout AIOps)"

@@ -56,10 +56,11 @@ Obtain your Developer API Key from the Panic Design web interface:
   }
   ```
 - **Supported Parameters**:
-  - `targetHost` *(string, required)*: Fully qualified domain name or public IP of your upstream service.
+  - `targetHost` *(string, required)*: Authorized upstream hostname or public IP, with an optional port.
   - `fault` *(string, required)*: `'502'` | `'504'` | `'429'` | `'444'` | `'latency'`.
-  - `latency` *(number, optional)*: Injected delay in ms (0-10000, required if fault is latency).
-  - `jitter` *(number, optional)*: Fluctuating variance in ms (0-10000).
+  - `scope` *(string, optional)*: `Global` (default), `Cloud ASNs`, `Cellular`, `Cross-Region`, or `Bots Only`.
+  - `latency` *(number, optional)*: Base delay in ms (0–10,000, default 0) for latency mode.
+  - `jitter` *(number, optional)*: Jitter in ms (0–10,000, default 0). In latency mode it cannot exceed the base delay.
   - `packetLoss` *(number, optional)*: Probability of simulated loss per eligible HTTP request (0–100%, default 0) in `fault="latency"` mode. A hit stops upstream forwarding and returns HTTP 444 with an empty body.
   - `distribution` *(string, optional)*: `'Uniform'` | `'Normal'` | `'Spikes'`.
   - `mutilationStrategy` *(string, optional)*: `'None'` | `'Unexpected EOF'` | `'Type Poisoning'` | `'Empty Shell'`.
@@ -86,15 +87,12 @@ Send your HTTP traffic to the Panic Design Data Plane with the `X-Chaos-Token` h
 ```bash
 curl -i -H "X-Chaos-Token: $JWT_TOKEN" "https://gateway.andrewwangdev.com/v1/checkout"
 ```
-Or via query parameter:
-```bash
-curl -i "https://gateway.andrewwangdev.com/v1/checkout?token=$JWT_TOKEN"
-```
+Use the JWT only in the Gateway request. Keep the Developer API Key and the JWT out of URLs, logs, and shared transcripts.
 
 ---
 
 ### C. Revoke a Chaos Token
-When testing completes or when you need to free up an active slot:
+Revoke the experiment token when testing completes. The control plane marks it revoked and frees the active slot. The Gateway can briefly reuse cached revocation state. With D1 available, verify that the token is rejected with HTTP 401 after the nominal cache window.
 - **Endpoint**: `DELETE https://panic.andrewwangdev.com/api/v1/chaos/tokens/:id`
 - **Headers**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
 - **Response**:
@@ -114,7 +112,7 @@ When testing completes or when you need to free up an active slot:
 
 ### E. Quota Status & Emergency Kill Switch
 - **Quota & Slot Occupancy**: `GET https://panic.andrewwangdev.com/api/user/stats` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
-- **Emergency Global Revoke**: `POST https://panic.andrewwangdev.com/api/user/revoke-all` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
+- **Revoke All Account Tokens**: `POST https://panic.andrewwangdev.com/api/user/revoke-all` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
 
 ### F. Native Remote MCP Endpoint (Streamable HTTP)
 If your agent client supports MCP natively without shell access, connect directly to:
@@ -132,7 +130,7 @@ If your agent client supports MCP natively without shell access, connect directl
 2. **400 SSRF_DETECTED**:
    - Panic Design enforces dual-stack (A + AAAA) private network protection. Loopback addresses (`127.0.0.1`, `::1`), link-local (`169.254.169.254`), and internal subnets are blocked.
 3. **Audit Visibility**:
-   - Every token minted or revoked by your agent is recorded under `[AGENT]` source and visible in real time on the [Audit Logs Console](https://panic.andrewwangdev.com/logs).
+   - Query `AGENT_API` for Agent API token lifecycle events. Gateway execution records inherit the token’s mint source and are written asynchronously, subject to per-token limits. Search for the recorded event in the [Audit Logs Console](https://panic.andrewwangdev.com/logs).
 4. **Verify Packet Loss**:
    - Correlate the empty HTTP 444 response with a gateway execution record using `tokenId`, Ray ID (`cf-ray` in the response, `rayId` in the log), `executedAt`, and `statusCode`. Expect `injectedFault="latency"` and `statusCode=444` for a probabilistic loss hit, or `injectedFault="444"` and `statusCode=444` for direct 444.
    - Treat a timeout, connection failure, HTTP 000, missing response, or unexecuted request alone as inconclusive.

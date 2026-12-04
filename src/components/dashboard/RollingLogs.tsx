@@ -5,14 +5,14 @@ import { useSession } from 'next-auth/react';
 import styles from '@/app/dashboard/dashboard.module.css';
 
 const FABRIC_TELEMETRY_MSGS = [
-  "[ANYCAST] Routing optimization verified. Active edge PoPs: 285+ locations.",
-  "[HEARTBEAT] Node SJC (San Jose): 8ms latency, Cloudflare D1 Primary OK.",
-  "[HEARTBEAT] Node LAX (Los Angeles): 11ms latency, Edge Cluster Active.",
-  "[HEARTBEAT] Node FRA (Frankfurt): 14ms latency, Edge Replica in-sync.",
-  "[HEARTBEAT] Node NRT (Tokyo): 26ms latency, Regional Mesh OK.",
-  "[FABRIC] Zero-trust TLS session validated with edge proxy gateway.",
-  "[MESH] Chaos engine listening on global edge anycast network.",
-  "[TELEMETRY] Upstream health probe: 99.98% availability across nodes."
+  "[EXAMPLE] Gateway audit events record the reported ingress PoP.",
+  "[EXAMPLE] Correlate a run with the token ID and Ray ID.",
+  "[EXAMPLE] A matched latency policy can add delay before forwarding.",
+  "[EXAMPLE] An eligible loss hit returns an empty HTTP 444.",
+  "[EXAMPLE] A scope mismatch can pass through without injection.",
+  "[EXAMPLE] The Gateway checks experiment tokens before forwarding.",
+  "[EXAMPLE] The topology view shows a modeled path.",
+  "[EXAMPLE] AI What-if explores hypothetical experiment outcomes."
 ];
 
 interface FaultPolicy {
@@ -96,7 +96,7 @@ function formatAuditItemToText(item: AuditLogItem): { text: string; prefixColor:
     faultDesc = '429 Rate Limit';
     prefixColor = '#fbbf24';
   } else if (item.injectedFault === '444' || policy?.fault === '444') {
-    faultDesc = '444 No Response';
+    faultDesc = 'HTTP 444 Loss Signal';
     prefixColor = '#f87171';
   } else if (item.injectedFault === 'latency' || policy?.fault === 'latency') {
     const lat = policy?.latency ?? item.latencyMs;
@@ -149,8 +149,8 @@ export const RollingLogs = () => {
       const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
       const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
       setStream([
-        { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Connected as @${userName} to Cloudflare D1 stream.`, prefixColor: '#10b981' },
-        { key: 'init-2', text: `[${formatAuditTime()}] [MESH] Global anycast edge gateway online. Awaiting ingress...`, prefixColor: '#06b6d4' }
+        { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Signed in as @${userName}. Audit events refresh periodically.`, prefixColor: '#10b981' },
+        { key: 'init-2', text: `[${formatAuditTime()}] [SYSTEM] Waiting for recorded audit events.`, prefixColor: '#06b6d4' }
       ]);
     });
 
@@ -194,7 +194,7 @@ export const RollingLogs = () => {
               };
             });
             setStream([
-              { key: 'init-0', text: `[${formatAuditTime()}] [SYSTEM] Connected as @${userName} to Cloudflare D1 stream.`, prefixColor: '#10b981' },
+              { key: 'init-0', text: `[${formatAuditTime()}] [SYSTEM] Signed in as @${userName}. Audit events refresh periodically.`, prefixColor: '#10b981' },
               ...recentLines
             ]);
           }

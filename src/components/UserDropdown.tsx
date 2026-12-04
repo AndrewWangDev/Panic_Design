@@ -99,7 +99,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   };
 
   const handleRevokeApiKey = async () => {
-    if (!confirm('Are you sure you want to revoke this Developer API Key? Any AI Agents or scripts using this key will immediately be blocked.')) {
+    if (!confirm('Revoke this Developer API Key? Agents and scripts will need a valid key for future control-plane requests. Existing experiment tokens have their own revocation controls.')) {
       return;
     }
     setIsKeyLoading(true);
@@ -357,7 +357,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               <div className={styles.modalTitle}>Revoke All Tokens</div>
             </div>
             <div className={styles.modalBody}>
-              Are you sure you want to revoke <strong>ALL</strong> your edge tokens? This will block all traffic using these tokens across edge nodes (subject to a 5-second nominal revocation SLA) and cannot be undone.
+              Revoke <strong>all</strong> active experiment tokens? The Gateway checks revocation on subsequent requests and can briefly reuse cached results.
             </div>
             <div className={styles.modalActions}>
               <button className={styles.cancelBtn} onClick={() => setShowRevokeModal(false)} disabled={isRevoking}>
@@ -380,8 +380,8 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               <div className={styles.modalTitleDelete}>Delete Account</div>
             </div>
             <div className={styles.modalBody}>
-              Are you sure you want to delete your account? This will <strong>permanently disconnect</strong> your GitHub profile, scramble your identity, and invalidate all active chaos tokens.<br /><br />
-              Your historical metrics will be retained under GDPR Article 4(5) pseudonymization for system reliability, and you will permanently lose access to your remaining usage quota.
+              Delete your account? This removes or replaces the GitHub profile fields in your account record, revokes your Developer API Key, and marks your active experiment tokens as revoked.<br /><br />
+              Existing audit records remain subject to the retention policy. You will lose access to your remaining quota.
             </div>
             <div className={styles.modalActions}>
               <button className={styles.cancelBtn} onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>
