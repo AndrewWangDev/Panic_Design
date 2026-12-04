@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="696" viewBox="0 0 1200 696" role="img" aria-labelledby="title desc">
+<title id="title">Panic Design architecture</title><desc id="desc">Independent control plane issues signed chaos tokens. HTTP callers carry a token to the Hono edge gateway, which checks policy and either injects a response or proxies to an authorized origin. Both planes share D1; telemetry is written asynchronously.</desc>
+<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0B1517"/><stop offset="1" stop-color="#122124"/></linearGradient><pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse"><path d="M36 0H0V36" fill="none" stroke="#335256" stroke-width="1" opacity=".22"/></pattern><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="#A5BEBB"/></marker><marker id="accentArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10Z" fill="#65E6AC"/></marker></defs>
+<rect x="1" y="1" width="1198" height="694" rx="20" fill="url(#bg)" stroke="#335256" stroke-width="2" opacity="1"/>
+<text x="34" y="40" fill="#65E6AC" font-family="'SFMono-Regular',Consolas,'Liberation Mono',monospace" font-size="17" font-weight="550" text-anchor="start" letter-spacing=".7">SYSTEM DESIGN  /  INDEPENDENT PLANES</text>
+<text x="34" y="79" fill="#EFFAF6" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="32" font-weight="700" text-anchor="start">Separate policy from the request path.</text>
+<rect x="34" y="108" width="1132" height="253" rx="14" fill="#122124" stroke="#335256" stroke-width="1.2" opacity="1"/>
+<text x="50" y="137" fill="#65E6AC" font-family="'SFMono-Regular',Consolas,'Liberation Mono',monospace" font-size="17" font-weight="550" text-anchor="start" letter-spacing=".7">01  CONTROL PLANE</text>
+<rect x="50" y="153" width="252" height="170" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="50" y="153" width="4" height="170" rx="2" fill="#79CDE0" stroke="none" stroke-width="1" opacity="1"/>
+<text x="68" y="184" fill="#79CDE0" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">Entry points</text>
+<text x="68" y="213" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Web + AI AutoFill</text>
+<text x="68" y="238" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Native MCP</text>
+<text x="68" y="263" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">REST / Agent Skill</text>
+<rect x="354" y="153" width="429" height="170" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="354" y="153" width="4" height="170" rx="2" fill="#65E6AC" stroke="none" stroke-width="1" opacity="1"/>
+<text x="372" y="184" fill="#65E6AC" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">Next.js / OpenNext</text>
+<text x="372" y="213" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Auth, quotas &amp; validation</text>
+<text x="372" y="238" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Mint / revoke signed JWT</text>
+<text x="372" y="263" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Audit query &amp; experiment UI</text>
+<rect x="857" y="153" width="291" height="170" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="857" y="153" width="4" height="170" rx="2" fill="#65E6AC" stroke="none" stroke-width="1" opacity="1"/>
+<text x="875" y="184" fill="#65E6AC" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">Shared D1</text>
+<text x="875" y="213" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">User / Token / ChaosLog</text>
+<text x="875" y="238" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Policy + audit state</text>
+<path d="M302 229H349" fill="none" stroke="#A5BEBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M783 229H852" fill="none" stroke="#A5BEBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<text x="50" y="347" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Caller receives a scoped, expiring token.</text>
+<rect x="34" y="384" width="1132" height="264" rx="14" fill="#102025" stroke="#335256" stroke-width="1.2" opacity="1"/>
+<text x="50" y="414" fill="#79CDE0" font-family="'SFMono-Regular',Consolas,'Liberation Mono',monospace" font-size="17" font-weight="550" text-anchor="start" letter-spacing=".7">02  DATA PLANE  /  HTTP TRAFFIC</text>
+<rect x="50" y="447" width="252" height="132" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="50" y="447" width="4" height="132" rx="2" fill="#79CDE0" stroke="none" stroke-width="1" opacity="1"/>
+<text x="68" y="478" fill="#79CDE0" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">HTTP caller</text>
+<text x="68" y="507" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">X-Chaos-Token</text>
+<text x="68" y="532" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Request to gateway</text>
+<rect x="354" y="447" width="429" height="161" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="354" y="447" width="4" height="161" rx="2" fill="#65E6AC" stroke="none" stroke-width="1" opacity="1"/>
+<text x="372" y="478" fill="#65E6AC" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">Hono edge gateway</text>
+<text x="372" y="507" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">HS256 + DNS safety + revocation</text>
+<text x="372" y="532" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Scope / delay / fault evaluation</text>
+<text x="372" y="557" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Proxy or synthetic response</text>
+<rect x="857" y="447" width="291" height="132" rx="13" fill="#122124" stroke="#335256" stroke-width="1.5" opacity="1"/>
+<rect x="857" y="447" width="4" height="132" rx="2" fill="#79CDE0" stroke="none" stroke-width="1" opacity="1"/>
+<text x="875" y="478" fill="#79CDE0" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="23" font-weight="650" text-anchor="start">Authorized origin</text>
+<text x="875" y="507" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">Existing HTTPS service</text>
+<text x="875" y="532" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="19" font-weight="400" text-anchor="start">No installed agent</text>
+<path d="M302 506H349" fill="none" stroke="#A5BEBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M783 506H852" fill="none" stroke="#A5BEBB" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+<path d="M783 467H815V341H1002V328" fill="none" stroke="#65E6AC" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+<text x="826" y="374" fill="#65E6AC" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="16" font-weight="550" text-anchor="start">Revocation + async audit</text>
+<text x="50" y="633" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">Solid: HTTP / management exchange     Dashed: gateway state and audit</text>
+<text x="34" y="676" fill="#A5BEBB" font-family="Inter,system-ui,-apple-system,'Segoe UI',Arial,sans-serif" font-size="18" font-weight="400" text-anchor="start">LGPA visualizes simulated W2 geometry; it does not steer Cloudflare Anycast.</text>
+</svg>
