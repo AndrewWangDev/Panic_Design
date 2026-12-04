@@ -18,7 +18,7 @@
 
 Panic Design is a self-hostable chaos engineering platform for developers testing retries, timeouts, circuit breakers and response validation. Issue an expiring, signed experiment policy and send selected HTTP requests through an independent edge gateway. **No fault-injection agent or SDK needs to be installed inside the target service.**
 
-Unlike host-level chaos tools, Panic Design focuses on the HTTP request path: L4-style degradation is emulated through delay, jitter and observable loss signals; L7 failures and response mutations are applied at the proxy. Traffic that does not pass through the gateway is not affected.
+On the HTTP request path, the gateway emulates L4-style degradation through delay, jitter and observable loss signals and applies L7 failures and response mutations. Experiments affect only traffic sent through the gateway.
 
 ## Why Panic Design?
 
@@ -57,11 +57,11 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" \
   "https://gateway.andrewwangdev.com/health"
 ```
 
-A valid matching 502 policy returns a synthetic HTTP `502`. Compare with the healthy direct-origin baseline and inspect the `x-panic-*` telemetry, audit entries and RUN visualization. Use **AI What-if** to explore hypothetical changes; a prediction is not evidence of an actual injected request.
+A valid matching 502 policy returns a synthetic HTTP `502`. Use the healthy direct-origin response as a baseline and inspect the `x-panic-*` telemetry, audit entries and RUN visualization. Compare live experiment results and explore hypothetical scenarios with AI What-if.
 
 ### 3. Revoke
 
-Revoke the experiment token in the console. After the nominal cache window, verify that another request is rejected with `401` when revocation state is available. Check that the direct-origin baseline still works. Do not publish the JWT or developer credentials.
+Revoke the experiment token and verify that subsequent gateway requests are rejected. Check that the direct-origin baseline still works. Keep the JWT and developer credentials private. [Revocation behavior](docs/engineering.md#token-revocation)
 
 [Open the live console →](https://panic.andrewwangdev.com)
 
@@ -134,7 +134,7 @@ POST `/api/v1/chaos/tokens` with `Authorization: Bearer <developer-api-key>` and
 
 </details>
 
-For agent experiments, correlate the actual HTTP response with `tokenId`, `rayId` and execution time. Audit records inherit the mint source (for example `AGENT_API`); do not assume all gateway events have `DIRECT_DATA_PLANE` as their source.
+Correlate experiment responses with structured audit events using token ID, Ray ID, and execution time.
 
 ## Architecture
 
@@ -145,22 +145,22 @@ For agent experiments, correlate the actual HTTP response with `tokenId`, `rayId
 | **Control plane** (this repository) | Auth, AI configuration, policy validation, token lifecycle, quota, audit UI, REST, MCP | Next.js 16 · OpenNext · Auth.js · Prisma · D1 · Workers AI |
 | **[Data plane](https://github.com/AndrewWangDev/Panic_Design_Gateway)** | Token verification, destination safety, scope evaluation, fault injection, proxying and async audit writes | Hono · Cloudflare Workers · D1 |
 
-### Observe the path, not just the response
+### Explore modeled network paths
 
-LGPA (Latency-Guided Proximity Arbitration) uses W1 ingress PoP geometry, W3 target-IP coordinates and latency proportions to model W2, a candidate location from the 15-node simulation topology. It does not steer physical Anycast routes. Actual gateway headers and audit events remain separate from modeled geography.
+LGPA models latency-aware network scenarios using ingress PoP geometry, target-IP coordinates, and a 15-node simulation topology.
 
-**Offline GeoIP, built into the control plane.** W3 lookup uses DB-IP City Lite, partitioned into gzip-packed IPv4/IPv6 prefix assets. The existing Workers `ASSETS` binding reads only the relevant shard and performs a binary search; successful coordinates are cached. No runtime third-party GeoIP API or API key is required. Missing coordinates remain unknown rather than being used for LGPA interpolation. CDN / Anycast coordinates are approximate and do not establish physical origin location.
+Offline IPv4 and IPv6 geolocation with compressed prefix indexes, on-demand binary search, and coordinate caching.
 
 [Read the engineering notes →](docs/engineering.md) · [GeoIP data attribution](public/geoip/LICENSE.txt)
 
 ## Designed for controlled experiments
 
-- Dedicated HS256 signing key, expiry, quota and revocation checks; separate developer and chaos credentials.
-- Destination preflight and DNS safety checks before forwarding. Workers `fetch()` does not provide socket-level IP pinning; DNS check-to-use risk remains.
-- Nominal 5-second revocation cache; only on D1 read failure may cached state younger than 60 seconds be used. These are implementation settings, not global revocation SLAs.
-- Asynchronous audit events and a bounded 180-day retention policy, subject to deployed migrations and Cron configuration.
+- Dedicated HS256 signing key, token expiry and quotas. Developer credentials and experiment tokens are separate.
+- Destination validation and DNS safety checks before upstream forwarding. [Security model](docs/engineering.md#5-security-and-residual-risk)
+- Distributed token revocation with bounded caching and fail-closed safeguards. [Revocation behavior](docs/engineering.md#token-revocation)
+- Asynchronous audit logging with a configurable retention schedule. [Retention policy](docs/engineering.md#audit-log-retention)
 
-Use only systems you own or are explicitly authorized to test. This is a controlled HTTP experiment proxy, not a host-level network impairment tool.
+Purpose-built for controlled, HTTP-level resilience experiments. Use only systems you own or are explicitly authorized to test.
 
 ## Self-hosting
 
@@ -173,18 +173,18 @@ npm ci
 cp wrangler.example.toml wrangler.toml
 ```
 
-Configure resources, bindings and secrets; apply D1 migrations. For local development, use `.dev.vars` and `npx wrangler d1 migrations apply DB --local`. Run `npm run dev` or `npm run deploy` after configuring the appropriate environment. Use an OpenNext/Workers preview to verify GeoIP `ASSETS` behavior; standalone Next.js may not expose that binding. The generated assets are already included in a normal checkout. Configure your own hostnames and OAuth settings for a fork.
+Configure resources, bindings and secrets; apply D1 migrations. For local development, use `.dev.vars` and `npx wrangler d1 migrations apply DB --local`. Run `npm run dev` or `npm run deploy` after configuring the appropriate environment. The generated assets are already included in a normal checkout. Configure your own hostnames and OAuth settings for a fork.
 
-[Configuration example](wrangler.example.toml) · [Gateway setup](https://github.com/AndrewWangDev/Panic_Design_Gateway#self-hosting) · [Engineering guide](docs/engineering.md)
+[Configuration example](wrangler.example.toml) · [Gateway setup](https://github.com/AndrewWangDev/Panic_Design_Gateway#self-hosting) · [OpenNext deployment and development](docs/engineering.md#opennext-deployment-and-development)
 
 ## Engineering & verification
 
 | Repository | Verified regression tests | Evidence |
 | :--- | :---: | :--- |
-| Control plane | **156 / 156** | [CI at `2b019e3`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47317543766) |
-| Data plane | **50 / 50** | [CI at `a95a0e79`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47049589111) |
+| Control plane | **156 / 156** | [CI at `8bbc82d`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) |
+| Data plane | **50 / 50** | [CI at `c928f47`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) |
 
-Snapshot verified on **2026-12-04**: control-plane lint, 14 test files (11 GeoIP tests), Next.js build and gateway typecheck passed. See [engineering verification](docs/engineering.md#6-verification-and-development) for audit coverage, deployment checks and known boundaries. Local OpenNext preview verified W3 and the two LGPA route segments in RUN and AI What-if. Production checks for the December 2026 GeoIP release verified the dashboard and two deployed shard files.
+Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 
 ---
 
@@ -195,4 +195,4 @@ Snapshot verified on **2026-12-04**: control-plane lint, 14 test files (11 GeoIP
 
 [MIT License](LICENSE) · [Privacy](https://panic.andrewwangdev.com/privacy) · [Terms](https://panic.andrewwangdev.com/terms) · Built by [Andrew Wang Dev](https://andrewwangdev.com).
 
-IP Geolocation by [DB-IP](https://db-ip.com), licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled data retains IP ranges and coordinates, merges adjacent equal-coordinate intervals and splits them into gzip-packed prefix shards. See [data source and license](public/geoip/LICENSE.txt).
+IP Geolocation by [DB-IP](https://db-ip.com), licensed separately under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The bundled dataset has been transformed from the original DB-IP data. See [data source and license](public/geoip/LICENSE.txt).

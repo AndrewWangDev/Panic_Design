@@ -83,20 +83,49 @@ Review the generated files, update the dataset source/version in [`public/geoip/
 | Area | Implementation and boundary |
 | :--- | :--- |
 | Signing and lifecycle | Dedicated chaos signing key (not a web session key). Validate signature, expiry and token/user revocation state. Missing key fails closed; missing, invalid and revoked tokens are rejected. |
-| Revocation | A nominal 5-second isolate-local cache avoids unnecessary D1 reads. Only on D1 read failure may cached revocation state younger than 60 seconds be used; otherwise return 503 when state cannot be checked. Do not describe this as measured global revocation latency. |
 | Outbound destination | Control plane performs preflight and data plane performs target/DNS safety checks, including private and sensitive IP classes. The Workers fetch resolver is not exposed for socket-level IP pinning; the check-to-use DNS boundary remains. |
 | Scope | Unsupported or unmatched scoped request conditions are not authorization bypasses: valid policy and target checks still precede injection evaluation. The non-matching path forwards without the selected injection. |
 | Proxy hygiene | Strip internal chaos credentials before origin forwarding, do not auto-follow redirects, strip hop-by-hop response headers, disable credential reflection and apply defensive response headers. |
-| Retention | The project targets a 180-day audit-log retention policy. The data-plane scheduled handler runs bounded deletion batches (up to 10 × 500 rows per invocation); the sample schedule is `17 3 * * *` UTC. It preserves unparseable dates rather than treating them as known expired timestamps. Confirm actual migrations and Cron settings in each deployment. |
 
 Use only authorized systems and low-frequency, bounded experiments. Never include developer API keys, JWTs, signed URLs or user identity in a README, issue or demo recording. The project does not guarantee that upstream DNS, TLS or response timing is deterministic. No compliance certification or global availability/performance SLA is asserted.
 
+### Token revocation
+
+Each Gateway isolate reuses a cached D1 revocation record for less than 5 seconds. The first request at or after the 5-second mark checks D1 again. Only when that read fails may the isolate reuse a cached record less than 60 seconds old. If the read fails and no acceptable cached record is available, the Gateway returns HTTP 503 and rejects the request. A revoked token, a mismatched signing salt or a missing token record returns HTTP 401.
+
+To verify revocation using the Quick Start token, repeat the Gateway request after the nominal cache window with D1 available and check for HTTP 401. An isolate can continue to use an active cached record during a D1 read failure within the fallback window.
+
+### Audit log retention
+
+The Gateway writes audit events asynchronously. Its scheduled cleanup targets logs older than 180 days and runs at most 10 batches of up to 500 rows per invocation. Rows with unparseable timestamps are preserved. Apply the database migrations and configure the Gateway Cron Trigger to enable cleanup. The Gateway sample configuration uses `17 3 * * *` (03:17 UTC daily). The schedule is configurable in Wrangler, and the retention age and batch limits are defaults of the scheduled handler.
+
 ## 6. Verification and development
 
-- Control plane: `npm test`, `npm run lint`, `npm run build`; [verified 156/156 tests in 14 files](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47317543766), including 11 offline GeoIP cases.
+### OpenNext deployment and development
+
+Build and run the local Cloudflare Worker preview with the project's bindings:
+
+```bash
+npx opennextjs-cloudflare build
+npx opennextjs-cloudflare preview
+```
+
+Use this preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build. A standalone Next.js server may lack the binding.
+
+### CI results
+
+Run `npm run lint`, `npm test` and `npm run build` from the control-plane checkout.
+
+- Control plane: [`8bbc82d` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) passed lint, 156 tests in 14 files (including 11 offline GeoIP cases), and the production build.
+- Data plane: [`c928f47` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) passed typechecking and all 50 tests.
+
+### GeoIP and map verification
+
+The following checks were recorded for the December 2026 GeoIP release at `2b019e3`.
+
 - GeoIP verification checked interval structure in all 1,639 shards and compared 7,515 IPv4 and 21,763 IPv6 samples with the original MMDB, including interval boundaries and missing data. All sampled lookups matched. All 1,641 GeoIP files in the OpenNext build matched the source assets byte for byte.
-- Local OpenNext preview ran RUN and AI What-if with test substitutes for authentication, Turnstile, Gateway and Workers AI. Both modes showed W3 and both LGPA route segments. The production dashboard and both sampled shards returned HTTP 200. The SHA-256 hashes of `v4-68.bin` and `v6-2a09.bin` matched the release build.
-- Data plane: `npm test`, `npx tsc --noEmit`; [verified 50/50 tests](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47049589111). External DNS and upstream network access may cause environmental failures; do not substitute CI success for a live authenticated MCP/REST/gateway experiment.
+- Local OpenNext preview ran RUN and AI What-if with test substitutes for authentication, Turnstile, Gateway and Workers AI. Both modes showed W3 and both LGPA route segments.
+- The production dashboard and both sampled shards returned HTTP 200. The SHA-256 hashes of `v4-68.bin` and `v6-2a09.bin` matched the release build.
 
 For production verification, record the actual deployment version, authorized test origin, token hint, request correlation ID, observed HTTP status and revocation outcome. Compare latency mode to a separate 0ms proxy baseline, not just the direct origin or computed T2 header.
 

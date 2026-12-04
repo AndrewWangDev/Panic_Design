@@ -91,20 +91,49 @@ python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
 | 领域 | 实现及边界 |
 | :--- | :--- |
 | 签名与生命周期 | 独立 Chaos 签名密钥（不是 Web 会话密钥）。检查签名、有效期及令牌/用户撤销状态。缺失密钥时拒绝操作；缺失、无效或已撤销的令牌被拒绝。 |
-| 撤销 | 标称 5 秒的 isolate 本地缓存减少 D1 读取。仅在 D1 读取失败时可使用未满 60 秒的缓存状态；无法检查且无可接受缓存时返回 503。不是实测的全球撤销延迟。 |
 | 目标地址 | 控制面预检及数据面目标/DNS 安全检查覆盖私有和敏感地址。Workers fetch 不提供套接字级 IP 固定能力，DNS 检查与实际使用之间的边界仍存在。 |
 | 流量范围 | 不受支持或未命中的范围条件不构成授权绕过：策略与目标检查仍先于注入匹配。未命中时不执行所选注入，继续转发。 |
 | 代理安全 | 转发前移除内部实验凭证，不自动跟随重定向，移除逐跳响应头，防止凭证反射并应用防御性响应头。 |
-| 保留策略 | 目标为 180 天审计日志保留。数据面定时处理器按有界批次删除，每次最多 10 × 500 行；示例 Cron 为 UTC `17 3 * * *`。无法解析的时间戳保留，不当作已过期处理。需确认实际部署的迁移及 Cron。 |
 
 仅对明确授权系统执行低频、有界实验。不要在 README、Issue 或录像中泄露 Developer API Key、JWT、签名 URL 或用户身份。项目不保证上游 DNS、TLS 或响应时延具有确定性；不声称拥有合规认证或全球性能/可用性 SLA。
 
+### 令牌撤销
+
+每个 Gateway isolate 可以复用未满 5 秒的 D1 撤销记录，缓存达到 5 秒后，下一次请求会重新读取 D1。仅当读取失败时才可复用未满 60 秒的缓存记录。读取失败且无可用缓存时，Gateway 拒绝请求并返回 HTTP 503。令牌已撤销、签名盐不匹配或令牌记录缺失时返回 HTTP 401。
+
+按快速体验验证撤销时，待标称缓存窗口过去并确认 D1 可用，再次请求网关并检查 HTTP 401。D1 读取失败时，isolate 可能在回退窗口内继续使用缓存中尚未撤销的记录。
+
+### 审计日志保留
+
+Gateway 异步写入审计事件。定时清理面向超过 180 天的日志，每次最多处理 10 批，每批最多 500 行。无法解析时间戳的记录保留。应用数据库迁移并配置 Gateway Cron Trigger 后启用清理。Gateway 示例配置为 UTC `17 3 * * *`（每日 03:17）。可在 Wrangler 中配置清理计划，保留天数和批量上限由定时处理器采用默认值。
+
 ## 6. 工程验证与开发
 
-- 控制面：`npm test`、`npm run lint`、`npm run build`；[156/156 项测试、14 个文件通过](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47317543766)，含 11 项离线 GeoIP 用例。
+### OpenNext 部署与开发
+
+使用项目的绑定配置构建并运行本地 Cloudflare Worker 预览。
+
+```bash
+npx opennextjs-cloudflare build
+npx opennextjs-cloudflare preview
+```
+
+用该预览验证 Cloudflare `ASSETS` Binding，并检查构建产物中的 `.open-next/assets/geoip/`。独立运行的 Next.js 服务可能不提供该绑定。
+
+### CI 结果
+
+在控制面仓库运行 `npm run lint`、`npm test` 和 `npm run build`。
+
+- 控制面 [`8bbc82d` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) 通过了 Lint、14 个文件中的 156 项测试（含 11 项离线 GeoIP 用例）以及生产构建。
+- 数据面 [`c928f47` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) 通过了类型检查和全部 50 项测试。
+
+### GeoIP 与地图验收
+
+以下记录来自 `2b019e3` 的 2026 年 12 月 GeoIP 发布。
+
 - 检查了全部 1,639 个 GeoIP 分片的区间结构，并用原始 MMDB 对照了 7,515 个 IPv4 和 21,763 个 IPv6 样本，覆盖区间边界及缺失数据，查询结果全部一致。OpenNext 产物中的 1,641 个 GeoIP 文件与源码资产逐字节一致。
-- 在本地 OpenNext 预览中运行了 RUN 和 AI What-if。登录、Turnstile、Gateway 和 Workers AI 使用测试替身。两个流程均显示 W3 及两段 LGPA 路径。生产控制台和抽查的两份分片均返回 HTTP 200，`v4-68.bin` 与 `v6-2a09.bin` 的 SHA-256 均与发布产物一致。
-- 数据面：`npm test`、`npx tsc --noEmit`；[50/50 项测试通过](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47049589111)。外部 DNS 和上游网络可能导致环境相关失败；CI 通过不能替代生产环境有认证的 MCP / REST / 网关实验。
+- 在本地 OpenNext 预览中运行了 RUN 和 AI What-if。登录、Turnstile、Gateway 和 Workers AI 使用测试替身。两个流程均显示 W3 及两段 LGPA 路径。
+- 生产控制台和抽查的两份分片均返回 HTTP 200，`v4-68.bin` 与 `v6-2a09.bin` 的 SHA-256 均与发布产物一致。
 
 生产验收记录实际部署版本、授权目标、令牌提示标识、请求关联 ID、真实 HTTP 状态及撤销结果。延迟模式与独立 0ms 网关基线对比，不仅依赖直连源站或计算得到的 T2。
 

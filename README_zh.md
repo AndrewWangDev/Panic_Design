@@ -18,7 +18,7 @@
 
 Panic Design 是一套支持自主部署的混沌工程平台，用于验证客户端重试、超时、熔断及响应校验机制。通过签发具有有效期的签名实验策略，将选定的 HTTP 请求送入独立边缘网关执行故障注入。**无需在被测服务中安装故障注入 Agent 或 SDK。**
 
-与主机级混沌工程工具不同，Panic Design 聚焦 HTTP 请求链路：通过延迟、抖动和可观测丢包信号模拟 L4 风格的网络退化，在代理层执行 L7 状态码故障和响应内容变异。未经过网关的请求不受实验影响。
+网关在 HTTP 请求链路上通过延迟、抖动和可观测丢包信号模拟 L4 风格的网络退化，并在代理层注入 L7 故障及响应内容变异。实验仅覆盖经由网关的流量。
 
 ## 为什么选择 Panic Design？
 
@@ -57,11 +57,11 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" \
   "https://gateway.andrewwangdev.com/health"
 ```
 
-当请求有效且命中 502 策略时，预期返回合成 HTTP `502`。与直接访问源站的健康基线对比，检查 `x-panic-*` 响应头、审计记录及 RUN 可视化。通过 **AI What-if** 探索假设场景；预测结果不等同于真实故障注入证据。
+当请求有效且命中 502 策略时，预期返回合成 HTTP `502`。以直连源站的健康响应为基线，检查 `x-panic-*` 响应头、审计记录及 RUN 可视化。对比实际实验结果，并使用 AI What-if 探索假设场景。
 
 ### 3. 撤销实验
 
-在控制台撤销实验令牌。经过标称缓存窗口后，在撤销状态可用的条件下验证再次请求被 `401` 拒绝，并检查直接访问源站的基线仍然正常。不要公开完整 JWT 或开发者凭证。
+撤销实验令牌，并验证后续网关请求被拒绝。确认直接访问源站的基线仍然正常。请妥善保管 JWT 和开发者凭证。详见[撤销机制](docs/engineering.zh-CN.md#令牌撤销)。
 
 [打开在线控制台 →](https://panic.andrewwangdev.com)
 
@@ -134,7 +134,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" \
 
 </details>
 
-Agent 实验应通过 `tokenId`、`rayId` 和执行时间关联实际 HTTP 响应与审计事件。数据面日志继承令牌签发来源（如 `AGENT_API`），并非所有网关执行记录都属于 `DIRECT_DATA_PLANE`。
+使用令牌 ID、Ray ID 和执行时间，将实验响应与结构化审计事件关联。
 
 ## 系统架构
 
@@ -145,22 +145,22 @@ Agent 实验应通过 `tokenId`、`rayId` 和执行时间关联实际 HTTP 响�
 | **控制面**（本仓库） | 身份认证、AI 配置、策略校验、令牌生命周期、配额、审计 UI、REST、MCP | Next.js 16 · OpenNext · Auth.js · Prisma · D1 · Workers AI |
 | **[数据面](https://github.com/AndrewWangDev/Panic_Design_Gateway)** | 令牌校验、目的地址安全检查、范围匹配、故障注入、代理与异步审计写入 | Hono · Cloudflare Workers · D1 |
 
-### 不止于响应码：观测链路
+### 探索模拟网络路径
 
-LGPA（Latency-Guided Proximity Arbitration，延迟引导的邻近仲裁）结合 W1 入口 PoP、W3 目标 IP 坐标及延迟比例，基于 15 个候选节点构建 W2 模拟位置。该模型不改变真实 Anycast 路由；实际响应头和审计事件与推演地理拓扑分别解释。
+LGPA 结合入口 PoP 的地理位置、目标 IP 坐标和由 15 个节点组成的模拟拓扑，对考虑延迟的网络场景建模。
 
-**离线 GeoIP，内置于控制面。** W3 采用 DB-IP City Lite，将 IPv4 / IPv6 前缀数据分片并进行 gzip 压缩。复用 Workers 的 `ASSETS` Binding 按需读取单个分片、二分查找并缓存有效坐标。运行时不依赖第三方 GeoIP API 或 API Key；坐标缺失时保留未知状态，不进行 LGPA 插值。CDN / Anycast IP 的坐标为近似估计，不能确定源站实际物理位置。
+支持 IPv4 和 IPv6 离线定位，使用压缩前缀索引、按需二分查找及坐标缓存。
 
 [阅读工程设计说明 →](docs/engineering.zh-CN.md) · [GeoIP 数据署名](public/geoip/LICENSE.txt)
 
 ## 为可控实验而设计
 
-- 独立 HS256 签名密钥、有效期、配额与撤销检查，开发者凭证和实验令牌分离。
-- 转发前执行目的地址预检与 DNS 安全检查；Workers `fetch()` 不提供套接字级 IP 固定能力，DNS 检查到实际使用之间仍存在平台边界。
-- 标称 5 秒撤销缓存，仅在 D1 读取失败时可使用未满 60 秒的缓存状态。上述值为实现配置，而非全球撤销延迟 SLA。
-- 异步审计写入及有界的 180 天保留策略，实际执行依赖部署中的数据库迁移与 Cron 配置。
+- 使用独立 HS256 签名密钥，启用令牌有效期检查与配额管理。开发者凭证与实验令牌分离。
+- 转发至上游前验证目标地址并执行 DNS 安全检查。详见[安全模型](docs/engineering.zh-CN.md#5-安全与剩余风险)。
+- 分布式令牌撤销，采用有界缓存和故障时拒绝请求的保护机制。详见[撤销机制](docs/engineering.zh-CN.md#令牌撤销)。
+- 异步记录审计事件，日志清理计划可配置。详见[保留策略](docs/engineering.zh-CN.md#审计日志保留)。
 
-仅测试自有或获得明确授权的系统。本项目是受控 HTTP 实验代理，不是主机级网络故障注入工具。
+专为可控的 HTTP 层韧性实验设计。仅测试自有或获得明确授权的系统。
 
 ## 自主部署
 
@@ -173,18 +173,18 @@ npm ci
 cp wrangler.example.toml wrangler.toml
 ```
 
-配置资源、Binding、密钥并应用 D1 迁移。对于本地开发，使用 `.dev.vars` 并执行 `npx wrangler d1 migrations apply DB --local`。完成对应环境配置后执行 `npm run dev` 或 `npm run deploy`。使用 OpenNext / Workers 预览验证 GeoIP 的 `ASSETS` 行为；普通 Next.js 服务器可能不提供该 Binding。生成好的 GeoIP 分片已随仓库提供。自主部署时需配置自己的域名及 OAuth 设置。
+配置资源、Binding、密钥并应用 D1 迁移。对于本地开发，使用 `.dev.vars` 并执行 `npx wrangler d1 migrations apply DB --local`。完成对应环境配置后执行 `npm run dev` 或 `npm run deploy`。生成好的 GeoIP 分片已随仓库提供。自主部署时需配置自己的域名及 OAuth 设置。
 
-[配置示例](wrangler.example.toml) · [数据面部署说明](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/README_zh.md#自主部署) · [工程设计说明](docs/engineering.zh-CN.md)
+[配置示例](wrangler.example.toml) · [数据面部署说明](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/README_zh.md#自主部署) · [OpenNext 部署与开发](docs/engineering.zh-CN.md#opennext-部署与开发)
 
 ## 工程验证
 
 | 仓库 | 已验证回归测试 | 证据 |
 | :--- | :---: | :--- |
-| 控制面 | **156 / 156** | [`2b019e3` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47317543766) |
-| 数据面 | **50 / 50** | [`a95a0e79` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47049589111) |
+| 控制面 | **156 / 156** | [`8bbc82d` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47328226685) |
+| 数据面 | **50 / 50** | [`c928f47` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47329829887) |
 
-**2026-12-04** 已验证代码基线：控制面 Lint、14 个测试文件（其中 11 项 GeoIP 用例）、Next.js 构建，以及数据面类型检查均通过。审计覆盖范围、部署验收与已知边界见[工程验证](docs/engineering.zh-CN.md#6-工程验证与开发)。本地 OpenNext 预览已验证 RUN 和 AI What-if 的 W3 节点及两段 LGPA 路径。2026 年 12 月 GeoIP 数据发布后，生产控制台和两份分片通过了检查。
+请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 
 ---
 
@@ -195,4 +195,4 @@ cp wrangler.example.toml wrangler.toml
 
 [MIT 协议](LICENSE) · [隐私政策](https://panic.andrewwangdev.com/privacy) · [服务条款](https://panic.andrewwangdev.com/terms) · Built by [Andrew Wang Dev](https://andrewwangdev.com)。
 
-IP Geolocation by [DB-IP](https://db-ip.com)，地理数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。随附资产保留地址区间与经纬度，将相邻同坐标区间合并并切分为 gzip 前缀分片。见[数据来源与授权](public/geoip/LICENSE.txt)。
+IP Geolocation by [DB-IP](https://db-ip.com)，地理数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权。随附数据由 DB-IP 原始数据转换而来。见[数据来源与授权](public/geoip/LICENSE.txt)。
