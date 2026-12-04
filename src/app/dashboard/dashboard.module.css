@@ -1389,6 +1389,22 @@
   .latencyCol {
     width: 100%;
   }
+
+  .payloadContent {
+    flex-direction: column;
+  }
+
+  .mapActive {
+    flex-shrink: 0;
+    height: clamp(360px, 70vw, 480px);
+    border-right: none;
+    margin-right: 0;
+    padding-right: 0;
+  }
+
+  .terminalContainerSimulating {
+    width: 100%;
+  }
   
   .terminalContainer {
     border-right: none;

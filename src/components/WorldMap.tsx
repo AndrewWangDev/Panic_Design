@@ -334,7 +334,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   else if (fault === '504') defaultW2Label = "504 Gateway Timeout";
   else if (fault === '429') defaultW2Label = "429 Too Many Requests";
   else if (isPacketLoss) defaultW2Label = "Packet Loss";
-  else if (t2 && t2 > 0) defaultW2Label = `Latency +${t2}ms`;
+  else if (effT2 > 0) defaultW2Label = `Latency +${effT2}ms`;
   
   const w2LabelOverride = aiMapData?.W2_label || defaultW2Label;
   const w3LabelOverride = aiMapData?.W3_label;
@@ -358,7 +358,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
     <div ref={containerRef} style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
       
       {/* Top HUD */}
-      <div style={{ padding: '24px', display: 'flex', gap: '64px', justifyContent: 'flex-start', zIndex: 10, pointerEvents: 'none' }}>
+      <div style={{ padding: 'clamp(12px, 2vw, 24px)', display: 'flex', flexWrap: 'wrap', gap: '12px clamp(16px, 5vw, 64px)', zIndex: 10, pointerEvents: 'none' }}>
         {/* Left Column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto' }}>
@@ -369,7 +369,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           {fault === 'latency' && latencyParams && (
             <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto' }}>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>PARAMS</div>
-              <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)' }}>
                 Base: {latencyParams.base}ms | Jitter: {latencyParams.jitter}ms {latencyParams.distribution ? `| Dist: ${latencyParams.distribution}` : ''}
               </div>
             </div>
@@ -380,7 +380,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start' }}>
             <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>CHAOS POLICY</div>
-            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
+            <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>
               {fault === 'latency' ? 'Traffic Degradation' : fault === '502' ? 'Bad Gateway (502)' : fault === '429' ? 'Rate Limit (429)' : fault === '444' ? 'No Response (444)' : 'Gateway Timeout (504)'}
             </div>
           </div>
@@ -388,7 +388,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           {fault === 'latency' && mutilationStrategy && mutilationStrategy !== 'None' && (
             <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start', width: '100%' }}>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>MUTILATION STRATEGY</div>
-              <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#ef4444', fontFamily: 'var(--font-mono)', whiteSpace: 'nowrap' }}>
+              <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#ef4444', fontFamily: 'var(--font-mono)' }}>
                 {mutilationStrategy}
               </div>
             </div>
@@ -628,6 +628,9 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         </g>
         </g>
       </svg>
+      <small style={{ position: 'absolute', bottom: 6, right: 10, color: 'var(--text-secondary)' }}>
+        <a href="https://db-ip.com">IP Geolocation by DB-IP</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+      </small>
       </div>
     </div>
   );

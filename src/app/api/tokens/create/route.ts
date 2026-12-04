@@ -160,7 +160,7 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    // Resolve W3 (Target Host) coordinates with 300ms fail-fast timeout and 24h LRU caching before DB writes
+    // Resolve the target's W3 coordinates from local GeoIP assets before signing the token.
     let w3: [number, number] | undefined = undefined;
     if (resolvedHost.primaryIp) {
       const coords = await resolveGeoCoordinates(resolvedHost.primaryIp);

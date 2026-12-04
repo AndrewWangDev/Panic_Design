@@ -1,3 +1,7 @@
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import { isValidNonZeroCoord } from './chaosParams';
+import subdividedPrefixes from '../../public/geoip/prefixes.json';
+
 /**
  * Security utilities for SSRF protection and input validation in Edge runtime.
  */
@@ -489,20 +493,59 @@ export function validateSameOrigin(req: Request): boolean {
   }
 }
 
-/**
- * In-memory LRU cache for GeoIP coordinates.
- * Caps outbound requests to third-party geo services.
- */
+/** Cache successful W3 lookups across requests in the same isolate. */
 const geoCache = new Map<string, { coords: [number, number]; timestamp: number }>();
 const GEO_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+const geoSubdivisions = new Set(subdividedPrefixes);
 
 export function _clearGeoCache(): void {
   geoCache.clear();
 }
 
-/**
- * Resolves W3 target host coordinates with 300ms fail-fast timeout and 24h LRU caching.
- */
+function geoAddress(ip: string): Uint8Array | null {
+  const literal = ip.trim().replace(/^\[(.*)\]$/, '$1');
+  if (literal.includes('.')) {
+    const tail = literal.slice(literal.lastIndexOf(':') + 1).split('.');
+    if (tail.length !== 4 || tail.some(octet => !/^(0|[1-9]\d{0,2})$/.test(octet) || Number(octet) > 255)) return null;
+    if (!literal.includes(':')) return Uint8Array.from(tail.map(Number));
+  }
+  const words = parseIpv6Words(literal);
+  if (!words) return null;
+  const bytes = Uint8Array.from(words.flatMap(word => [word >>> 8, word & 255]));
+  // MMDB iteration emits the IPv4 subtree once. These DB-IP IPv6 prefixes alias it.
+  if (words.slice(0, 5).every(word => word === 0) && (words[5] === 0 || words[5] === 0xffff)) return bytes.subarray(12);
+  if (words[0] === 0x2002) return bytes.subarray(2, 6);
+  if (words[0] === 0x2001 && words[1] === 0) return bytes.subarray(4, 8);
+  return bytes;
+}
+
+function lookupRange(buffer: ArrayBuffer, address: Uint8Array): [number, number] | null {
+  const width = address.length;
+  const stride = 2 * width + 16;
+  if (buffer.byteLength % stride !== 0) return null;
+  const view = new DataView(buffer);
+  function compare(offset: number) {
+    for (let i = 0; i < width; i++) {
+      const difference = address[i] - view.getUint8(offset + i);
+      if (difference !== 0) return difference;
+    }
+    return 0;
+  }
+  let low = 0, high = buffer.byteLength / stride - 1;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const offset = mid * stride;
+    if (compare(offset) < 0) high = mid - 1;
+    else if (compare(offset + width) > 0) low = mid + 1;
+    else {
+      const coordOffset = offset + 2 * width;
+      const coords = [view.getFloat64(coordOffset), view.getFloat64(coordOffset + 8)];
+      return isValidNonZeroCoord(coords) ? coords : null;
+    }
+  }
+  return null;
+}
+
 export async function resolveGeoCoordinates(ip: string): Promise<[number, number] | null> {
   if (!ip || isPrivateIp(ip)) return null;
 
@@ -513,12 +556,18 @@ export async function resolveGeoCoordinates(ip: string): Promise<[number, number
   }
 
   try {
-    const geoRes = await fetch(`https://ipapi.co/${ip}/json/`, {
-      signal: AbortSignal.timeout(300)
-    });
-    const geoData = (await geoRes.json()) as { longitude?: unknown; latitude?: unknown } | null;
-    if (geoData && typeof geoData.longitude === 'number' && typeof geoData.latitude === 'number') {
-      const coords: [number, number] = [geoData.longitude, geoData.latitude];
+    const address = geoAddress(ip);
+    if (!address) return null;
+    const hex = Array.from(address, byte => byte.toString(16).padStart(2, '0')).join('');
+    let shard = `v${address.length === 4 ? 4 : 6}-${hex.slice(0, 2)}`;
+    for (let i = 2; i < hex.length && geoSubdivisions.has(shard); i++) shard += hex[i];
+    const assets = getCloudflareContext().env.ASSETS;
+    if (!assets) return null;
+    const response = await assets.fetch(`https://assets.local/geoip/${shard}.bin`);
+    if (!response.ok || !response.body || response.headers.get('content-type')?.includes('text/html')) return null;
+    const records = response.body.pipeThrough(new DecompressionStream('gzip'));
+    const coords = lookupRange(await new Response(records).arrayBuffer(), address);
+    if (coords) {
       geoCache.set(ip, { coords, timestamp: now });
       if (geoCache.size > 1000) {
         const firstKey = geoCache.keys().next().value;
