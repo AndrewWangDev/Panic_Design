@@ -15,6 +15,7 @@ export const PACKET_LOSS_MAX = 100;
 export const DEFAULT_LATENCY_MS = 50;
 export const DEFAULT_JITTER_MS = 0;
 export const DEFAULT_PACKET_LOSS = 0;
+export const DEFAULT_DISTRIBUTION = 'Uniform' as const;
 
 export const WEB_TTL_HOURS_MIN = 0.05;
 export const WEB_TTL_HOURS_MAX = 168;
@@ -363,4 +364,166 @@ export function computeLgpaTelemetryStep(params: {
       w2Dist: minDistance
     }
   };
+}
+
+/**
+ * Canonical ChaosLog.injectedFault execution outcome constants (`PD-005`, `PD-006a`).
+ */
+export const EXECUTED_FAULT_MUTATION_PREFIX = 'MUTATION:';
+
+export const NON_INJECTION_LOG_FAULTS = new Set<string>([
+  'TOKEN_MINTED',
+  'TOKEN_REVOKED',
+  'PASSTHROUGH',
+  'FAIL_OPEN',
+  'PASSTHROUGH_UPSTREAM_ERROR',
+  'UPSTREAM_ERROR',
+  'NO_FAULT_TRIGGERED',
+]);
+
+export const LATENCY_FAMILY_EXECUTED_FAULTS = [
+  'latency',
+  'DROP_444',
+  'MUTATION:Empty Shell',
+  'MUTATION:Unexpected EOF',
+  'MUTATION:Type Poisoning',
+] as const;
+
+export const PASSTHROUGH_FAMILY_LOG_FAULTS = [
+  'PASSTHROUGH',
+  'FAIL_OPEN',
+  'PASSTHROUGH_UPSTREAM_ERROR',
+] as const;
+
+/**
+ * Maps a fault code to its canonical UI display label (`PD-007a`).
+ */
+export function formatFaultDisplayName(fault: string | null | undefined): string {
+  switch (fault) {
+    case '502':
+      return '502 Bad Gateway';
+    case '504':
+      return '504 Gateway Timeout';
+    case '429':
+      return '429 Rate Limit';
+    case '444':
+      return '444 No Response';
+    case 'latency':
+      return 'Traffic Degradation';
+    default:
+      return fault ? `HTTP ${fault}` : 'Unknown';
+  }
+}
+
+/**
+ * Samples a simulated latency point (or `-1` for a probabilistic 444 drop) using the
+ * exact same probability distributions implemented in the Data Plane Gateway (`PD-007b`).
+ */
+export function sampleSimulatedLatencyMs(
+  baseLat: number,
+  jit: number,
+  dist: string,
+  dropRate: number,
+  randFn: () => number = Math.random
+): number {
+  if (dropRate > 0 && randFn() < dropRate / 100) {
+    return -1;
+  }
+  let val = baseLat;
+  if (jit > 0) {
+    if (dist === 'Uniform') {
+      val = baseLat + (randFn() * 2 - 1) * jit;
+    } else if (dist === 'Normal') {
+      let u = 0;
+      let v = 0;
+      while (u === 0) u = randFn();
+      while (v === 0) v = randFn();
+      const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
+      let num = z / 10.0 + 0.5;
+      if (num > 1 || num < 0) num = 0.5;
+      val = baseLat + (num * 2 - 1) * jit;
+    } else if (dist === 'Spikes') {
+      val = randFn() < 0.05 ? baseLat + jit : baseLat;
+    }
+  }
+  return Math.max(0, Math.round(val));
+}
+
+export interface TokenPreviewDocument {
+  mode: 'preview' | 'decoded';
+  header: Record<string, unknown>;
+  payload: Record<string, unknown>;
+  signature: string;
+}
+
+/**
+ * Builds an honest, schema-accurate JWT preview matching `buildChaosJwtClaims()`
+ * without fabricated claims or fake signatures (`PD-002c`).
+ */
+export function buildTokenPreviewPayload(params: {
+  targetHost: string;
+  scope: string;
+  fault: string;
+  latency: number;
+  jitter: number;
+  distribution: string;
+  packetLoss: number | string;
+  mutilationStrategy: string;
+  ttlSeconds: number;
+}): TokenPreviewDocument {
+  const isLatency = params.fault === 'latency';
+  return {
+    mode: 'preview',
+    header: {
+      alg: 'HS256',
+      typ: 'JWT'
+    },
+    payload: {
+      tokenId: '<assigned-on-mint>',
+      source: 'WEB_DASHBOARD',
+      targetHost: params.targetHost || '<pending-target-host>',
+      scope: params.scope,
+      fault: params.fault || '<unset>',
+      latency: isLatency ? params.latency : 0,
+      jitter: isLatency ? params.jitter : 0,
+      distribution: isLatency ? params.distribution : DEFAULT_DISTRIBUTION,
+      packetLoss: isLatency ? (Number(params.packetLoss) || 0) : 0,
+      mutilationStrategy: isLatency ? params.mutilationStrategy : 'None',
+      ttlHours: Number((params.ttlSeconds / 3600).toFixed(4)),
+      userId: '<authenticated-user-id>',
+      jwtSalt: '<account-jwt-salt>',
+      issuedWithSalt: '<account-jwt-salt>',
+      w3: '<resolved-on-mint>',
+      iat: '<mint-unix-seconds>',
+      exp: `<iat + ${params.ttlSeconds}s>`
+    },
+    signature: '<HS256-signature-generated-server-side>'
+  };
+}
+
+/**
+ * Decodes an actual minted JWT (base64url header + payload) for read-only inspection
+ * in the Dashboard preview card (`PD-002c`).
+ */
+export function decodeJwtForPreview(jwt: string): TokenPreviewDocument | null {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length !== 3) return null;
+    const decodePart = (segment: string) => {
+      const normalized = segment.replace(/-/g, '+').replace(/_/g, '/');
+      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), '=');
+      const decoded = typeof atob === 'function'
+        ? atob(padded)
+        : Buffer.from(padded, 'base64').toString('utf8');
+      return JSON.parse(decoded) as Record<string, unknown>;
+    };
+    return {
+      mode: 'decoded',
+      header: decodePart(parts[0]),
+      payload: decodePart(parts[1]),
+      signature: `${parts[2].slice(0, 12)}... (HS256 server-signed)`
+    };
+  } catch {
+    return null;
+  }
 }

@@ -2,28 +2,23 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { signIn } from 'next-auth/react';
 import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
 import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
 import WorldMap, { type AiMapData } from '@/components/WorldMap';
-import dynamic from 'next/dynamic';
-import type { TurnstileInstance } from '@marsidev/react-turnstile';
+import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 import {
   aiMinutesToWebTtlState,
+  buildTokenPreviewPayload,
   buildWebTtlCreatePayload,
   computeLgpaTelemetryStep,
+  decodeJwtForPreview,
+  formatFaultDisplayName,
   resolveFormTtlMinutes,
+  sampleSimulatedLatencyMs,
   type TtlPreset,
   type W1CoordSource,
 } from '@/lib/chaosParams';
-
-const Turnstile = dynamic(
-  () => import('@marsidev/react-turnstile').then(mod => mod.Turnstile),
-  { ssr: false }
-);
-
-import { generateMockSignature } from '@/lib/lgpa';
 
 interface TokenFaultConfig {
   fault?: string;
@@ -166,9 +161,7 @@ const renderFaultBadges = (config: TokenFaultConfig | null | undefined, isRevoke
     );
   }
   
-  const faultName = config.fault === '429' ? '429 Rate Limit'
-                : config.fault === '504' ? '504 Gateway Timeout'
-                : `${config.fault} Bad Gateway`;
+  const faultName = formatFaultDisplayName(config.fault);
                 
   return <span className={getBadgeClass(styles.badgeRed)}>{faultName}</span>;
 };
@@ -618,24 +611,8 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
   const [points, setPoints] = useState<number[]>([]);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
 
-  const generatePoint = (baseLat: number, jit: number, dist: string, dropRate: number) => {
-    if (dropRate > 0 && Math.random() < (dropRate / 100)) {
-      return -1; // Dropped packet
-    }
-    let val = baseLat;
-    if (dist === 'Uniform') {
-      val = baseLat + (Math.random() * 2 - 1) * jit;
-    } else if (dist === 'Normal') {
-      let u = 0, v = 0;
-      while(u === 0) u = Math.random();
-      while(v === 0) v = Math.random();
-      const num = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
-      val = baseLat + num * (jit / 2);
-    } else if (dist === 'Spikes') {
-      val = baseLat + (Math.random() > 0.85 ? Math.random() * jit : 0);
-    }
-    return Math.max(0, val);
-  };
+  const generatePoint = (baseLat: number, jit: number, dist: string, dropRate: number) =>
+    sampleSimulatedLatencyMs(baseLat, jit, dist, dropRate);
 
   const initialSimParamsRef = useRef({ latency, jitter, distribution, packetLoss });
 
@@ -972,58 +949,7 @@ export default function Dashboard() {
   const [simulationKey, setSimulationKey] = useState(0);
   const [simulationEpoch, setSimulationEpoch] = useState(0);
 
-  const turnstileTokenRef = useRef<string | null>(null);
-  const turnstileRef = useRef<TurnstileInstance | null>(null);
-  const [showTurnstile, setShowTurnstile] = useState(false);
-  const turnstileResolveRef = useRef<((token: string) => void) | null>(null);
-
-  // Defer Turnstile mount — only loads iframe skeleton, NO PoW computation
-  useEffect(() => {
-    const timer = setTimeout(() => setShowTurnstile(true), 800);
-    return () => clearTimeout(timer);
-  }, []);
-
-  // Called by Turnstile onSuccess — resolves pending Promise if any
-  const handleTurnstileSuccess = useCallback((token: string) => {
-    if (turnstileResolveRef.current) {
-      turnstileResolveRef.current(token);
-      turnstileResolveRef.current = null;
-      // Reset after a delay to prepare for the next request without breaking the current one
-      setTimeout(() => turnstileRef.current?.reset(), 500);
-    } else {
-      turnstileTokenRef.current = token;
-    }
-  }, []);
-
-  // On-demand: triggers .execute() and returns a Promise<string> for the token
-  const requestTurnstileToken = useCallback((): Promise<string> => {
-    // If we already have a valid token waiting (spontaneous solve), consume it
-    if (turnstileTokenRef.current) {
-      const t = turnstileTokenRef.current;
-      turnstileTokenRef.current = null;
-      setTimeout(() => turnstileRef.current?.reset(), 500);
-      return Promise.resolve(t);
-    }
-    
-    // Otherwise trigger execution and wait for onSuccess callback
-    return new Promise<string>((resolve, reject) => {
-      turnstileResolveRef.current = resolve;
-      if (turnstileRef.current) {
-        // DO NOT call reset() here! It destroys the iframe and causes execute() to hang!
-        turnstileRef.current.execute();
-      } else {
-        reject(new Error('Turnstile not mounted'));
-      }
-      
-      // Timeout safety: reject after 10s
-      setTimeout(() => {
-        if (turnstileResolveRef.current === resolve) {
-          turnstileResolveRef.current = null;
-          reject(new Error('Turnstile verification timeout'));
-        }
-      }, 10000);
-    });
-  }, []);
+  const { requestTurnstileToken, signInWithTurnstile, isSigningIn } = useTurnstileAuth();
 
   const activeTokensRef = useRef<HTMLDivElement>(null);
 
@@ -1032,39 +958,13 @@ export default function Dashboard() {
   const [showConcurrentModal, setShowConcurrentModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(true);
-  const [isSigningIn, setIsSigningIn] = useState(false);
   const [authLoginError, setAuthLoginError] = useState<string | null>(null);
 
   const handleDashboardLogin = async () => {
-    if (isSigningIn) return;
     setAuthLoginError(null);
-    setIsSigningIn(true);
-    try {
-      let token: string | null = null;
-      try {
-        token = await requestTurnstileToken();
-      } catch (err) {
-        if (process.env.NODE_ENV === 'development') {
-          await signIn('github', { callbackUrl: '/dashboard' });
-          return;
-        }
-        throw err;
-      }
-      const res = await fetch('/api/turnstile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token })
-      });
-      const data = (await res.json()) as { success?: boolean; error?: string };
-      if (!res.ok || !data.success) {
-        setAuthLoginError(data.error || 'Security verification failed. Please try again.');
-        setIsSigningIn(false);
-        return;
-      }
-      await signIn('github', { callbackUrl: '/dashboard' });
-    } catch {
-      setAuthLoginError('Security component unavailable or timed out. Please retry.');
-      setIsSigningIn(false);
+    const res = await signInWithTurnstile('/dashboard');
+    if (!res.ok && res.error) {
+      setAuthLoginError(res.error);
     }
   };
 
@@ -1671,27 +1571,6 @@ export default function Dashboard() {
 
   return (
     <div className={styles.dashboard}>
-      <div>
-        {showTurnstile && (
-          <Turnstile
-            ref={turnstileRef}
-            siteKey="0x4AAAAAADgKGlhfvExJwp8F"
-            onSuccess={handleTurnstileSuccess}
-            onExpire={() => {
-              turnstileTokenRef.current = null;
-            }}
-            onError={() => {
-              turnstileTokenRef.current = null;
-              if (turnstileResolveRef.current) {
-                turnstileResolveRef.current = null;
-              }
-              setTimeout(() => turnstileRef.current?.reset(), 2000);
-            }}
-            options={{ theme: 'auto', size: 'invisible', execution: 'execute' }}
-          />
-        )}
-      </div>
-
       {quotaError && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
@@ -2296,57 +2175,36 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
-            {/* Compiled Chaos Token Preview */}
+            {/* Token Payload Preview / Decoded Minted JWT (PD-002c) */}
             {(!isTestPending && !isSimulating) && (
               <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
                 <div className={styles.cardHeader} style={{ justifyContent: 'space-between', marginBottom: '16px' }}>
-                  <span>Compiled Token</span>
+                  <span>{generatedToken ? 'Decoded JWT Payload' : 'Token Payload Preview'}</span>
                   <div style={{ fontSize: '0.9rem', color: generatedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
                     <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: generatedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${generatedToken ? '#10b981' : '#eab308'}` }} />
-                    {generatedToken ? 'PENDING INJECTION' : 'PENDING SIGNATURE'}
+                    {generatedToken ? 'MINTED (SERVER-SIGNED)' : 'DRAFT PREVIEW'}
                   </div>
                 </div>
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>
                   <pre style={{ margin: 0, fontFamily: 'var(--font-mono)' }} dangerouslySetInnerHTML={{
                     __html: (() => {
-                      const payloadObj = {
-                        target: {
-                          hostname: targetHost || 'pending...',
-                          scope: scope,
-                          ttl: ttl === 'custom' ? `${customTtl}h` : ttl,
-                          compliance_domain: "RFC-9110-COMPLIANT"
-                        },
-                        fault_profile: {
-                          category: fault === 'latency' ? 'Network Latency' : (fault === '502' ? 'Bad Gateway' : (fault === '504' ? 'Gateway Timeout' : (fault === '429' ? 'Rate Limit' : 'None'))),
-                          mutilation_strategy: mutilationStrategy !== 'None' ? mutilationStrategy : 'None',
-                          interception_layer: "L7_PROXY_W2"
-                        },
-                        algorithm_parameters: {
-                          distribution: distribution,
-                          packet_loss: `${packetLoss}%`,
-                          base_latency: `${latency}ms`,
-                          network_jitter: `${jitter}ms`,
-                          drift_tolerance: "40%"
-                        },
-                        engine_state: {
-                          real_time_simulation: "Active",
-                          telemetry_mode: "LGPA_ANALYTICS",
-                          fail_safe: "TRANSPARENT_BYPASS"
-                        },
-                        metadata: {
-                          nonce: "a7f2-88d4-991c",
-                          trace_origin: "CHENGDU_CONTROL_CENTER"
-                        }
-                      };
+                      const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl, customTtlSeconds });
+                      const previewTtlSeconds = ttlPayload.ttlSeconds ?? Math.floor(ttlPayload.customTtl * 3600);
+                      const doc = (generatedToken ? decodeJwtForPreview(generatedToken) : null) ?? buildTokenPreviewPayload({
+                        targetHost,
+                        scope,
+                        fault: fault || '',
+                        latency,
+                        jitter,
+                        distribution,
+                        packetLoss,
+                        mutilationStrategy,
+                        ttlSeconds: previewTtlSeconds
+                      });
                       return syntaxHighlight(JSON.stringify({
-                        header: {
-                          alg: "HS256",
-                          typ: "JWT",
-                          kid: "panic-sign-v1-primary/",
-                          iss: "panic.andrewwangdev.com/cp"
-                        },
-                        payload: payloadObj,
-                        signature: generateMockSignature({ payload: payloadObj })
+                        header: doc.header,
+                        payload: doc.payload,
+                        signature: doc.signature
                       }, null, 2));
                     })()
                   }} />

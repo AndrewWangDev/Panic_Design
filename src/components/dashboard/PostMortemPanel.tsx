@@ -110,13 +110,13 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
           General
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Send Packets</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>HTTP Requests Sent</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: 'var(--color-cyan, #0ea5e9)', fontWeight: 500 }}>
             {stats.sentCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Received Packets</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>HTTP Responses Received</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#10b981', fontWeight: 500 }}>
             {stats.receivedCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
           </span>
@@ -177,7 +177,7 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             alignItems: 'baseline'
           }}
         >
-          L3/L4 Traffic Shaping
+          HTTP Latency &amp; Drop Simulation
           <span style={{ fontSize: '0.6rem', color: '#475569', letterSpacing: '0' }}>*Excl. edge-terminated</span>
         </div>
 
@@ -214,7 +214,7 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Packet Loss Rate</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Simulated Drop Rate (444)</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: dropColor, fontWeight: 500 }}>
             {dropRate}%{' '}
             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)', marginLeft: '6px' }}>

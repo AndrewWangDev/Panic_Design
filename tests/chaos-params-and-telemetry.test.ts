@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   aiMinutesToWebTtlState,
+  buildTokenPreviewPayload,
   buildWebTtlCreatePayload,
   computeLgpaTelemetryStep,
+  decodeJwtForPreview,
+  formatFaultDisplayName,
   parseCoordHeader,
   resolveTelemetryW1,
   resolveWebTtlSeconds,
+  sampleSimulatedLatencyMs,
   WEB_TTL_MINUTES_MAX,
   WEB_TTL_MINUTES_MIN
 } from '../src/lib/chaosParams';
@@ -183,5 +187,50 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
+  });
+
+  it('formats 444 accurately, matches DP latency distribution formulas, and builds schema-honest JWT previews (PD-002c, PD-007a, PD-007b)', () => {
+    expect(formatFaultDisplayName('444')).toBe('444 No Response');
+    expect(formatFaultDisplayName('502')).toBe('502 Bad Gateway');
+    expect(formatFaultDisplayName('504')).toBe('504 Gateway Timeout');
+    expect(formatFaultDisplayName('429')).toBe('429 Rate Limit');
+
+    // Spikes: 5% threshold -> full jitter (+200), >= 0.05 -> base (1000)
+    expect(sampleSimulatedLatencyMs(1000, 200, 'Spikes', 0, () => 0.049)).toBe(1200);
+    expect(sampleSimulatedLatencyMs(1000, 200, 'Spikes', 0, () => 0.05)).toBe(1000);
+    expect(sampleSimulatedLatencyMs(1000, 200, 'Spikes', 0, () => 0.90)).toBe(1000);
+
+    // Normal: u=exp(-1/2), v=0 => z=1 => num=0.6 => base + (0.2)*jitter = 1000 + 40 = 1040 (matches DP L + (J/5)Z)
+    const seq = [Math.exp(-0.5), 1.0];
+    let idx = 0;
+    expect(sampleSimulatedLatencyMs(1000, 200, 'Normal', 0, () => seq[idx++])).toBe(1040);
+
+    // Normal out-of-range beyond ±5σ falls back to base latency (1000)
+    const extremeSeq = [1e-12, 1.0];
+    let extIdx = 0;
+    expect(sampleSimulatedLatencyMs(1000, 200, 'Normal', 0, () => extremeSeq[extIdx++])).toBe(1000);
+
+    // Preview payload includes honest schema & supports 444 without fake signature
+    const preview = buildTokenPreviewPayload({
+      targetHost: 'api.example.com',
+      scope: 'Global',
+      fault: '444',
+      latency: 0,
+      jitter: 0,
+      distribution: 'Uniform',
+      packetLoss: 0,
+      mutilationStrategy: 'None',
+      ttlSeconds: 900
+    });
+    expect(preview.payload.fault).toBe('444');
+    expect(preview.payload.source).toBe('WEB_DASHBOARD');
+    expect(preview.signature).toContain('server-side');
+    expect(preview.payload).not.toHaveProperty('compliance_domain');
+
+    // Real JWT decoding helper
+    const b64 = (obj: object) => Buffer.from(JSON.stringify(obj)).toString('base64url');
+    const decoded = decodeJwtForPreview(`${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ fault: '444', source: 'WEB_DASHBOARD' })}.abcdef1234567890`);
+    expect(decoded?.mode).toBe('decoded');
+    expect(decoded?.payload.fault).toBe('444');
   });
 });

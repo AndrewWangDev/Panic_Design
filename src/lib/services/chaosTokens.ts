@@ -9,6 +9,7 @@ import {
 } from '@/lib/security';
 import {
   ActiveTokenSummary,
+  buildChaosJwtClaims,
   countActiveTokens,
   D1DatabaseLike,
   mintTokenWithCap,
@@ -269,22 +270,23 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
       maxActiveWindowStart,
       signJwt: (tokenId) => {
         const iat = Math.floor(Date.now() / 1000);
-        return new SignJWT({
-          tokenId,
-          targetHost: cleanHost,
-          fault,
-          scope,
-          latency,
-          jitter,
-          distribution,
-          packetLoss,
-          mutilationStrategy,
-          ttlHours,
-          source: 'AGENT_API',
-          userId,
-          jwtSalt: userRecord.jwtSalt,
-          issuedWithSalt: userRecord.jwtSalt
-        })
+        return new SignJWT(
+          buildChaosJwtClaims({
+            tokenId,
+            targetHost: cleanHost,
+            fault,
+            scope: String(scope),
+            latency: Number(latency),
+            jitter: Number(jitter),
+            distribution: String(distribution),
+            packetLoss: Number(packetLoss),
+            mutilationStrategy: String(mutilationStrategy),
+            ttlHours,
+            source: 'AGENT_API',
+            userId,
+            jwtSalt: userRecord.jwtSalt
+          })
+        )
           .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
           .setIssuedAt(iat)
           .setExpirationTime(iat + expSeconds)

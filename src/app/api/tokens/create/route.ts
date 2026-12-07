@@ -17,6 +17,7 @@ import {
   resolveWebTtlSeconds,
 } from '@/lib/chaosParams';
 import {
+  buildChaosJwtClaims,
   countActiveTokens,
   D1DatabaseLike,
   mintTokenWithCap,
@@ -215,21 +216,24 @@ export async function POST(req: Request) {
       maxActiveWindowStart,
       signJwt: (tokenId) => {
         const iat = Math.floor(Date.now() / 1000);
-        return new SignJWT({
-          tokenId,
-          targetHost: cleanHost,
-          scope,
-          fault,
-          latency: effLatency,
-          jitter: effJitter,
-          distribution,
-          packetLoss,
-          mutilationStrategy,
-          userId: authedUserId,
-          jwtSalt: user.jwtSalt,
-          issuedWithSalt: user.jwtSalt,
-          w3
-        })
+        return new SignJWT(
+          buildChaosJwtClaims({
+            tokenId,
+            targetHost: cleanHost,
+            scope: typeof scope === 'string' ? scope : 'Global',
+            fault,
+            latency: effLatency,
+            jitter: effJitter,
+            distribution: typeof distribution === 'string' ? distribution : 'Uniform',
+            packetLoss: typeof packetLoss === 'number' ? packetLoss : 0,
+            mutilationStrategy: typeof mutilationStrategy === 'string' ? mutilationStrategy : 'None',
+            ttlHours,
+            source: 'WEB_DASHBOARD',
+            userId: authedUserId,
+            jwtSalt: user.jwtSalt,
+            w3
+          })
+        )
           .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
           .setIssuedAt(iat)
           .setExpirationTime(iat + expSeconds)

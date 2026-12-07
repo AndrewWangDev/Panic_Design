@@ -835,12 +835,15 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       const insertSeed = db.prepare(
         'INSERT INTO "Token" ("id", "userId", "targetHost", "config", "tokenHint", "isRevoked", "issuedWithSalt", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       );
-      for (let i = 1; i <= 4; i++) {
-        insertSeed.run(`cm_seed_${i}`, 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), `hint_${i}`, 0, 0, nowIso);
-      }
+      const spaceNow = new Date().toISOString().slice(0, 19).replace('T', ' ');
+      insertSeed.run('cm_seed_1', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_1', 0, 0, nowIso);
+      insertSeed.run('cm_seed_2', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_2', 0, 0, new Date().toISOString());
+      insertSeed.run('cm_seed_3', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_3', 0, 0, spaceNow);
+      insertSeed.run('cm_seed_4', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_4', 0, 0, nowIso);
       insertSeed.run('cm_expired', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_exp', 0, 0, expiredIso);
       insertSeed.run('cm_revoked', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_rev', 1, 0, nowIso);
       insertSeed.run('cm_corrupt_old', 'u1', '1.1.1.1', '{bad-json', 'hint_bad', 0, 0, expiredIso);
+      insertSeed.run('cm_unparseable_ts', 'u1', '1.1.1.1', JSON.stringify({ ttlHours: 1 }), 'hint_nan', 0, 0, 'not-a-timestamp');
     } else {
       for (let i = 1; i <= 4; i++) {
         fallbackRows.push({ id: `cm_seed_${i}`, userId: 'u1', targetHost: '1.1.1.1', config: JSON.stringify({ ttlHours: 1 }), tokenHint: `hint_${i}`, isRevoked: 0, issuedWithSalt: 0, createdAt: nowIso });
@@ -938,7 +941,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       // Total active (unrevoked, unexpired) tokens must strictly equal 5 (4 seed + 1 minted)
       if (db) {
         const countRow = db
-          .prepare(`SELECT COUNT(*) as cnt FROM "Token" WHERE "userId" = 'u1' AND "isRevoked" = 0 AND "id" NOT IN ('cm_expired', 'cm_corrupt_old')`)
+          .prepare(`SELECT COUNT(*) as cnt FROM "Token" WHERE "userId" = 'u1' AND "isRevoked" = 0 AND "id" NOT IN ('cm_expired', 'cm_corrupt_old', 'cm_unparseable_ts')`)
           .get() as { cnt: number };
         expect(countRow.cnt).toBe(5);
       } else {
@@ -1080,6 +1083,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       const exp = Number(verified.payload.exp);
       const iat = Number(verified.payload.iat);
       expect(exp - iat).toBe(420);
+      expect(verified.payload.source).toBe('WEB_DASHBOARD');
 
       // Verify /api/tokens/create rejects ttlSeconds: null and conflicting ttlSeconds vs customTtl (PD-R03)
       const nullTtlRes = await createPost(new Request('https://panic.andrewwangdev.com/api/tokens/create', {

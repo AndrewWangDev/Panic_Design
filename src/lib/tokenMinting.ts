@@ -14,6 +14,49 @@ export interface D1DatabaseLike {
 export const ACTIVE_TOKEN_CAP = 5;
 export const ACTIVE_TOKEN_WINDOW_DAYS = 7;
 
+export type ChaosTokenSource = 'WEB_DASHBOARD' | 'AGENT_API';
+
+export interface ChaosJwtClaimsInput {
+  tokenId: string;
+  targetHost: string;
+  scope: string;
+  fault: string;
+  latency: number;
+  jitter: number;
+  distribution: string;
+  packetLoss: number;
+  mutilationStrategy: string;
+  ttlHours: number;
+  source: ChaosTokenSource;
+  userId: string;
+  jwtSalt: number;
+  w3?: [number, number] | null;
+}
+
+/**
+ * Shared JWT claims builder across Web Dashboard, REST M2M, and MCP token minting (`PD-003`).
+ * Guarantees `source` is always embedded so Data Plane audit logs preserve channel attribution.
+ */
+export function buildChaosJwtClaims(input: ChaosJwtClaimsInput): Record<string, unknown> {
+  return {
+    tokenId: input.tokenId,
+    targetHost: input.targetHost,
+    scope: input.scope,
+    fault: input.fault,
+    latency: input.latency,
+    jitter: input.jitter,
+    distribution: input.distribution,
+    packetLoss: input.packetLoss,
+    mutilationStrategy: input.mutilationStrategy,
+    ttlHours: input.ttlHours,
+    source: input.source,
+    userId: input.userId,
+    jwtSalt: input.jwtSalt,
+    issuedWithSalt: input.jwtSalt,
+    ...(input.w3 !== undefined ? { w3: input.w3 } : {})
+  };
+}
+
 /**
  * Enforces strict separation between web authentication (AUTH_SECRET) and
  * chaos token signing/verification (CHAOS_JWT_SECRET) across all environments.
@@ -124,10 +167,7 @@ const ACTIVE_COUNT_WHERE_SQL = `
     AND "isRevoked" = 0
     AND "createdAt" >= strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', '-8 days')
     AND (
-      (CASE
-        WHEN typeof("createdAt") IN ('integer', 'real') THEN ("createdAt" / 1000.0)
-        ELSE COALESCE(unixepoch("createdAt", 'subsec'), 0)
-      END)
+      unixepoch("createdAt", 'subsec')
       +
       (CASE
         WHEN json_valid("config") THEN COALESCE(

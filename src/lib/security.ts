@@ -351,8 +351,7 @@ export function isValidTargetHost(rawHost: string): boolean {
     'gateway.andrewwangdev.com',
     'panic.andrewwangdev.com',
     'panic.design',
-    'gateway.panic.design',
-    'panicdesign.androwsmith7923.workers.dev'
+    'gateway.panic.design'
   ]);
   if (blockedSelfDomains.has(host) || host.endsWith('.workers.dev')) return false;
 

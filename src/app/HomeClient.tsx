@@ -2,12 +2,12 @@
 
 import React, { useState, useEffect } from 'react';
 import { Zap, ShieldAlert, Globe2, ArrowRight, Cpu, Bot } from 'lucide-react';
-import { useSession, signIn } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import styles from './page.module.css';
-import { Turnstile, type TurnstileInstance } from '@marsidev/react-turnstile';
 import AgentSkillModal from '@/components/AgentSkillModal';
+import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 
 interface AnimatedCounterProps {
   end: number;
@@ -42,56 +42,23 @@ const AnimatedCounter = ({ end, duration = 2000, prefix = "", suffix = "", isFlo
 };
 
 function HomeContent() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
   const [terminalStep, setTerminalStep] = useState(0);
   const isLoggedIn = !!session;
 
-  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const { signInWithTurnstile, isSigningIn } = useTurnstileAuth();
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
-  const turnstileRef = React.useRef<TurnstileInstance>(null);
   const [dismissedLimitModal, setDismissedLimitModal] = useState(false);
   const showLimitModal = (searchParams?.get('error') === 'EnrollmentFull') && !dismissedLimitModal;
   const [dismissedTurnstileModal, setDismissedTurnstileModal] = useState(false);
   const showTurnstileModal = (searchParams?.get('error') === 'TurnstileRequired') && !dismissedTurnstileModal;
 
-  const handleLogin = () => {
-    setIsLoggingIn(true);
-    // Yield to the browser to paint the "Redirecting..." UI, then trigger PoW calculation
-    requestAnimationFrame(() => {
-      setTimeout(() => {
-        if (turnstileRef.current) {
-          turnstileRef.current.execute();
-        } else {
-          if (process.env.NODE_ENV === 'development') {
-            signIn('github', { callbackUrl: '/dashboard' });
-          } else {
-            alert('Security component not loaded.');
-            setIsLoggingIn(false);
-          }
-        }
-      }, 50);
-    });
-  };
-
-  const onTurnstileSuccess = async (token: string) => {
-    try {
-      const res = await fetch('/api/turnstile', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token })
-      });
-      const data = await res.json();
-      if (!data.success) {
-        alert('Security verification failed.');
-        setIsLoggingIn(false);
-        return;
-      }
-      signIn('github', { callbackUrl: '/dashboard' });
-    } catch {
-      alert('Security verification error.');
-      setIsLoggingIn(false);
+  const handleLogin = async () => {
+    const res = await signInWithTurnstile('/dashboard');
+    if (!res.ok && res.error) {
+      alert(res.error);
     }
   };
 
@@ -214,9 +181,9 @@ function HomeContent() {
                 </>
               ) : (
                 <>
-                  <button className={styles.btnGithub} onClick={handleLogin} disabled={isLoggingIn}>
+                  <button className={styles.btnGithub} onClick={handleLogin} disabled={isSigningIn}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
-                    {isLoggingIn ? 'Redirecting...' : 'Authenticate with GitHub'}
+                    {isSigningIn ? 'Verifying...' : 'Authenticate with GitHub'}
                   </button>
                   <button
                     className={styles.btnAgentSkill}
@@ -228,20 +195,6 @@ function HomeContent() {
                   </button>
                 </>
               )}
-              {/* Invisible Turnstile */}
-              <div>
-                <Turnstile
-                  ref={turnstileRef}
-                  siteKey="0x4AAAAAADgKGlhfvExJwp8F"
-                  onSuccess={onTurnstileSuccess}
-                  onExpire={() => setIsLoggingIn(false)}
-                  onError={() => {
-                    alert('Security challenge encountered an error.');
-                    setIsLoggingIn(false);
-                  }}
-                  options={{ theme: 'dark', size: 'invisible', execution: 'execute' }}
-                />
-              </div>
             </div>
           </div>
           
@@ -276,9 +229,9 @@ function HomeContent() {
                     )}
                     {terminalStep >= 3 && (
                       <>
-                        <div className={styles.outputLine}>&lt; [Edge Node SJC] Intercepting request to api.your-app.com...</div>
+                        <div className={styles.outputLine}>&lt; [Edge PoP SJC] Verifying HS256 Chaos Token for api.your-app.com...</div>
                         <div className={styles.outputLine}>
-                          &lt; [Chaos Engine] Auth success: 0.4ms. Rule matched: 2000ms TCP Latency.
+                          &lt; [Chaos Engine] Policy matched: HTTP 502 Bad Gateway (fast-fail intercept).
                           <span className={styles.blinkingCursor}>_</span>
                         </div>
                       </>
@@ -287,11 +240,12 @@ function HomeContent() {
                 ) : (
                   <>
                     <div className={styles.errorLine}>&lt; HTTP/2 502 Bad Gateway</div>
-                    <div className={styles.outputLine}>&lt; x-panic-auth-latency: 0.4ms</div>
-                    <div className={styles.outputLine}>&lt; x-panic-trace-id: panic_req_9f8a7b6c</div>
-                    <div className={styles.outputLine}>&lt; x-panic-action: latency_2000ms, status_502_override</div>
+                    <div className={styles.outputLine}>&lt; x-panic-colo: SJC</div>
+                    <div className={styles.outputLine}>&lt; x-panic-w1: -121.8863,37.3382</div>
+                    <div className={styles.outputLine}>&lt; x-panic-t2: 0</div>
+                    <div className={styles.outputLine}>&lt; x-panic-t3: 0</div>
                     <div className={styles.outputLine}>&lt;</div>
-                    <div className={styles.typingLine}>&#123;&quot;panic_status&quot;: &quot;Outage Successfully Executed at Edge Node SJC&quot;&#125;</div>
+                    <div className={styles.typingLine}>&#123;&quot;error&quot;: &#123;&quot;code&quot;: &quot;bad_gateway&quot;, &quot;reason&quot;: &quot;ERR_CONNECTION_REFUSED (Chaos Intercept)&quot;&#125;, &quot;trace&quot;: &#123;&quot;edge_colo&quot;: &quot;SJC&quot;&#125;&#125;</div>
                     <span className={styles.blinkingCursor}>_</span>
                   </>
                 )}
@@ -402,9 +356,9 @@ function HomeContent() {
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
-              <AnimatedCounter end={1.4} isFloat={true} suffix="M" />
+              <AnimatedCounter end={5} />
             </div>
-            <div className={styles.metricLabel}>Outages Injected</div>
+            <div className={styles.metricLabel}>Fault Modes + Native MCP</div>
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>

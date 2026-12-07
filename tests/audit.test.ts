@@ -121,15 +121,15 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     expect(json.success).toBe(true);
   });
 
-  it('correctly aggregates multi-faceted fault breakdown (latency, jitter, drop, distribution, mutilation)', async () => {
+  it('aggregates strictly actual executed fault outcomes without inflating counts from Token.config or meta events (PD-006a, PD-006b)', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
     mockChaosLogFindMany
       .mockResolvedValueOnce([
         {
           id: 'log_combo',
-          source: 'EDGE_INGRESS',
+          source: 'WEB_DASHBOARD',
           targetUrl: 'https://api.example.com',
-          injectedFault: 'latency',
+          injectedFault: 'MUTATION:Unexpected EOF',
           tokenId: 'tok_combo',
           tokenHint: 'tok_combo...',
           edgeColo: 'SJC',
@@ -140,14 +140,20 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
         }
       ])
       .mockResolvedValueOnce([
-        {
-          injectedFault: 'latency',
-          targetUrl: 'https://api.example.com',
-          tokenId: 'tok_combo',
-          latencyMs: 1200
-        }
+        // Lifecycle & non-fault / natural upstream errors: MUST NOT increment faultCounts
+        { injectedFault: 'TOKEN_MINTED', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        { injectedFault: 'TOKEN_REVOKED', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        { injectedFault: 'PASSTHROUGH', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        { injectedFault: 'PASSTHROUGH_UPSTREAM_ERROR', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        { injectedFault: 'UPSTREAM_ERROR', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 500 },
+        { injectedFault: 'NO_FAULT_TRIGGERED', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        // Actual executed outcomes:
+        { injectedFault: 'MUTATION:Unexpected EOF', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 1200 },
+        { injectedFault: 'DROP_444', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 0 },
+        { injectedFault: 'latency', targetUrl: 'https://api.example.com', tokenId: 'tok_combo', latencyMs: 400 },
+        { injectedFault: '502', targetUrl: 'https://api.example.com', tokenId: 'tok_502', latencyMs: 0 }
       ]);
-    mockChaosLogCount.mockResolvedValue(1);
+    mockChaosLogCount.mockResolvedValue(10);
     mockTokenFindMany.mockResolvedValueOnce([
       {
         id: 'tok_combo',
@@ -156,7 +162,6 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
           latency: 1200,
           jitter: 300,
           packetLoss: 30,
-          distribution: 'Normal',
           mutilationStrategy: 'Unexpected EOF'
         })
       }
@@ -168,15 +173,17 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.summary.faultCounts).toEqual({
-      latency: 1,
-      jitter: 1,
+      'Unexpected EOF': 1,
+      latency: 2,
       drop: 1,
-      'Normal': 1,
-      'Unexpected EOF': 1
+      '502': 1
     });
+    // Missing distribution in Token.config falls back to global default 'Uniform' (PD-006b)
+    expect(json.logs[0].faultPolicy.distribution).toBe('Uniform');
+    expect(json.logs[0].faultPolicy.fault).toBe('MUTATION:Unexpected EOF');
   });
 
-  it('maintains stable summary metrics across pagination without drift (NEW-02 regression test)', async () => {
+  it('maintains stable summary metrics across pagination without drift and supports latency/PASSTHROUGH filter groups (NEW-02, PD-006a)', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
     // Simulate page 2 where visible logs have NO tokenId (or different tokenId)
     mockChaosLogFindMany
@@ -190,15 +197,14 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
           tokenHint: null,
           edgeColo: 'FRA',
           statusCode: 200,
-          latencyMs: 10,
+          latencyMs: 0,
           rayId: 'ray_p2',
           executedAt: new Date()
         }
       ])
-      // allUserLogs still has tok_combo from earlier
       .mockResolvedValueOnce([
         {
-          injectedFault: 'latency',
+          injectedFault: 'MUTATION:Type Poisoning',
           targetUrl: 'https://api.example.com',
           tokenId: 'tok_combo',
           latencyMs: 1200
@@ -213,14 +219,14 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
           latency: 1200,
           jitter: 250,
           packetLoss: 10,
-          distribution: 'Pareto',
-          mutilationStrategy: 'Garbage Injection'
+          distribution: 'Normal',
+          mutilationStrategy: 'Type Poisoning'
         })
       }
     ]);
 
     const { GET } = await import('../src/app/api/audit/logs/route');
-    const req = new Request('https://panic.andrewwangdev.com/api/audit/logs?page=2&limit=25');
+    const req = new Request('https://panic.andrewwangdev.com/api/audit/logs?page=2&limit=25&fault=latency');
     const res = await GET(req);
     expect(res.status).toBe(200);
     const json = await res.json();
@@ -233,16 +239,20 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     });
     expect(mockChaosLogFindMany).toHaveBeenCalledWith(expect.objectContaining({
       take: 25,
-      skip: 25
+      skip: 25,
+      where: expect.objectContaining({
+        injectedFault: {
+          in: ['latency', 'DROP_444', 'MUTATION:Empty Shell', 'MUTATION:Unexpected EOF', 'MUTATION:Type Poisoning']
+        }
+      })
     }));
-    // Verifies that tok_combo was resolved from allUserLogs even though page 2 logs had no tokenId!
+    // Page 2 with no tokenId still reflects actual executed summary from allUserLogs without config inflation
     expect(json.summary.faultCounts).toEqual({
-      latency: 1,
-      jitter: 1,
-      drop: 1,
-      'Pareto': 1,
-      'Garbage Injection': 1
+      'Type Poisoning': 1,
+      latency: 1
     });
+    // Row without conf falls back to global default 'Uniform' (PD-006b)
+    expect(json.logs[0].faultPolicy.distribution).toBe('Uniform');
   });
 
   it('handles invalid/non-numeric page and limit parameters gracefully without NaN (SEC-ISSUE-09)', async () => {

@@ -1,6 +1,13 @@
 import { getPrisma } from '@/lib/prisma';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { parseTargetHost } from '@/lib/security';
+import {
+  DEFAULT_DISTRIBUTION,
+  EXECUTED_FAULT_MUTATION_PREFIX,
+  LATENCY_FAMILY_EXECUTED_FAULTS,
+  NON_INJECTION_LOG_FAULTS,
+  PASSTHROUGH_FAMILY_LOG_FAULTS,
+} from '@/lib/chaosParams';
 
 export interface QueryAuditLogsInput {
   userId: string;
@@ -114,7 +121,15 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
 
   const where: Record<string, unknown> = { userId };
   if (source) where.source = source;
-  if (fault) where.injectedFault = fault;
+  if (fault) {
+    if (fault === 'latency') {
+      where.injectedFault = { in: [...LATENCY_FAMILY_EXECUTED_FAULTS] };
+    } else if (fault === 'PASSTHROUGH') {
+      where.injectedFault = { in: [...PASSTHROUGH_FAMILY_LOG_FAULTS] };
+    } else {
+      where.injectedFault = fault;
+    }
+  }
   if (target) where.targetUrl = { contains: target };
 
   const todayStart = new Date();
@@ -184,24 +199,23 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
   };
 
   for (const item of allUserLogs) {
-    const conf = (item.tokenId && tokenConfigMap[item.tokenId]) || null;
-    const isMeta = ['PASSTHROUGH', 'FAIL_OPEN', 'TOKEN_MINTED', 'TOKEN_REVOKED'].includes(item.injectedFault);
-    const primaryFault = isMeta ? item.injectedFault : (String(conf?.fault || '') || item.injectedFault);
+    const executed = item.injectedFault;
 
-    if (primaryFault === 'latency' || (item.latencyMs && item.latencyMs > 0 && !isMeta)) {
-      addFaultFacet('latency');
-    } else if (primaryFault) {
-      addFaultFacet(primaryFault);
-    }
-
-    if (conf) {
-      if (typeof conf.jitter === 'number' && conf.jitter > 0) addFaultFacet('jitter');
-      if (typeof conf.packetLoss === 'number' && conf.packetLoss > 0) addFaultFacet('drop');
-      if (typeof conf.mutilationStrategy === 'string' && conf.mutilationStrategy !== 'None') {
-        addFaultFacet(conf.mutilationStrategy);
-      }
-      if (typeof conf.distribution === 'string' && conf.distribution !== 'Uniform') {
-        addFaultFacet(conf.distribution);
+    // Count strictly actual executed fault outcomes; never inflate counts from Token.config
+    // or lifecycle/passthrough/natural upstream error events (`PD-006a`).
+    if (executed && !NON_INJECTION_LOG_FAULTS.has(executed)) {
+      if (executed === 'DROP_444') {
+        addFaultFacet('drop');
+      } else if (executed.startsWith(EXECUTED_FAULT_MUTATION_PREFIX)) {
+        const strategy = executed.slice(EXECUTED_FAULT_MUTATION_PREFIX.length);
+        if (strategy) addFaultFacet(strategy);
+        if (typeof item.latencyMs === 'number' && item.latencyMs > 0) {
+          addFaultFacet('latency');
+        }
+      } else if (executed === 'latency') {
+        addFaultFacet('latency');
+      } else {
+        addFaultFacet(executed);
       }
     }
 
@@ -240,8 +254,11 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
           } catch {}
         }
 
-        const isMetaFault = ['PASSTHROUGH', 'FAIL_OPEN', 'TOKEN_MINTED', 'TOKEN_REVOKED'].includes(l.injectedFault);
-        const effectiveFault = isMetaFault ? l.injectedFault : (String(conf?.fault || '') || l.injectedFault);
+        const isOutcomeOverride =
+          NON_INJECTION_LOG_FAULTS.has(l.injectedFault) ||
+          l.injectedFault === 'DROP_444' ||
+          l.injectedFault.startsWith(EXECUTED_FAULT_MUTATION_PREFIX);
+        const effectiveFault = isOutcomeOverride ? l.injectedFault : (String(conf?.fault || '') || l.injectedFault);
 
         const faultPolicy = conf
           ? {
@@ -249,7 +266,7 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
               latency: typeof conf.latency === 'number' ? conf.latency : (l.latencyMs ?? 0),
               jitter: typeof conf.jitter === 'number' ? conf.jitter : 0,
               packetLoss: typeof conf.packetLoss === 'number' ? conf.packetLoss : 0,
-              distribution: typeof conf.distribution === 'string' ? conf.distribution : 'Normal',
+              distribution: typeof conf.distribution === 'string' ? conf.distribution : DEFAULT_DISTRIBUTION,
               mutilationStrategy: typeof conf.mutilationStrategy === 'string' ? conf.mutilationStrategy : 'None'
             }
           : {
@@ -257,7 +274,7 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
               latency: l.latencyMs ?? 0,
               jitter: 0,
               packetLoss: 0,
-              distribution: 'Normal',
+              distribution: DEFAULT_DISTRIBUTION,
               mutilationStrategy: 'None'
             };
 

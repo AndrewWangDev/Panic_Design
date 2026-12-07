@@ -94,7 +94,7 @@ describe('Security: isValidTargetHost', () => {
     expect(isValidTargetHost('panic.andrewwangdev.com')).toBe(false);
     expect(isValidTargetHost('panic.design')).toBe(false);
     expect(isValidTargetHost('gateway.panic.design')).toBe(false);
-    expect(isValidTargetHost('panicdesign.androwsmith7923.workers.dev')).toBe(false);
+    expect(isValidTargetHost('other-worker.workers.dev')).toBe(false);
     expect(isValidTargetHost('custom-app.workers.dev')).toBe(false);
     expect(isValidTargetHost('api.andrewwangdev.com')).toBe(true);
   });

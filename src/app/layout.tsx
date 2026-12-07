@@ -3,6 +3,7 @@ import "./globals.css";
 
 import { SessionProvider } from "next-auth/react";
 import Navbar from "@/components/Navbar";
+import { TurnstileAuthProvider } from "@/components/TurnstileAuthProvider";
 
 export const metadata: Metadata = {
   title: {
@@ -48,10 +49,12 @@ export default function RootLayout({
       </head>
       <body>
         <SessionProvider>
-          <Navbar />
-          <main style={{ paddingTop: '70px' }}>
-            {children}
-          </main>
+          <TurnstileAuthProvider>
+            <Navbar />
+            <main style={{ paddingTop: '70px' }}>
+              {children}
+            </main>
+          </TurnstileAuthProvider>
         </SessionProvider>
       </body>
     </html>

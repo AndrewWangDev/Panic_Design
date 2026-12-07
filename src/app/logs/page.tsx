@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSession, signIn } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
 import CustomSelect from '@/app/dashboard/CustomSelect';
+import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 import styles from './logs.module.css';
 
 interface FaultPolicy {
@@ -47,13 +48,19 @@ const SOURCE_OPTIONS = [
 ];
 
 const FAULT_OPTIONS = [
-  { value: 'ALL', label: 'All Fault Policies' },
-  { value: 'latency', label: 'Latency & Chaos Matrix' },
+  { value: 'ALL', label: 'All Fault Outcomes' },
+  { value: 'latency', label: 'Latency / Drop / Mutation' },
+  { value: 'DROP_444', label: 'Probabilistic Drop (444)' },
+  { value: 'MUTATION:Type Poisoning', label: 'Mutation: Type Poisoning' },
+  { value: 'MUTATION:Unexpected EOF', label: 'Mutation: Unexpected EOF' },
+  { value: 'MUTATION:Empty Shell', label: 'Mutation: Empty Shell' },
   { value: '502', label: '502 Bad Gateway' },
   { value: '504', label: '504 Gateway Timeout' },
   { value: '429', label: '429 Rate Limit' },
   { value: '444', label: 'HTTP 444 Loss Signal' },
+  { value: 'NO_FAULT_TRIGGERED', label: 'No Fault Triggered' },
   { value: 'PASSTHROUGH', label: 'Policy Passthrough' },
+  { value: 'UPSTREAM_ERROR', label: 'Natural Upstream Error' },
   { value: 'TOKEN_MINTED', label: 'Token Minted' },
   { value: 'TOKEN_REVOKED', label: 'Token Revoked' },
 ];
@@ -79,6 +86,28 @@ function renderFaultBadges(log: LogItem) {
   }
   if (fault === 'PASSTHROUGH' || fault === 'FAIL_OPEN') {
     return <span className={styles.badgeGreen}>Passthrough</span>;
+  }
+  if (fault === 'PASSTHROUGH_UPSTREAM_ERROR') {
+    return <span className={styles.badgeNeutral}>Passthrough (Upstream Error)</span>;
+  }
+  if (fault === 'UPSTREAM_ERROR') {
+    return <span className={styles.badgeNeutral}>Upstream Error (502)</span>;
+  }
+  if (fault === 'NO_FAULT_TRIGGERED') {
+    return <span className={styles.badgeGreen}>No Fault Triggered</span>;
+  }
+  if (fault === 'DROP_444') {
+    return <span className={styles.badgeRed}>Dropped (444)</span>;
+  }
+  if (fault.startsWith('MUTATION:')) {
+    const strategy = fault.slice('MUTATION:'.length);
+    const delayMs = log.latencyMs ?? 0;
+    return (
+      <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+        {delayMs > 0 && <span className={styles.badgeAmber}>Lat: {delayMs}ms</span>}
+        <span className={styles.badgeRed}>{strategy}</span>
+      </div>
+    );
   }
   if (fault === '502') {
     return <span className={styles.badgeRed}>502 Bad Gateway</span>;
@@ -160,6 +189,7 @@ function getBreakdownBadgeProps(facet: string, count: number) {
 
 export default function AuditLogsPage() {
   const { data: session, status } = useSession();
+  const { signInWithTurnstile, isSigningIn, loginError } = useTurnstileAuth();
   const isLoggedIn = status === 'authenticated' && !!session?.user;
 
   const [logs, setLogs] = useState<LogItem[]>([]);
@@ -290,12 +320,18 @@ export default function AuditLogsPage() {
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px', lineHeight: 1.6 }}>
             Every chaos token minted via Web or Agent API, as well as traffic hitting our Data Plane gateway, produces structured logs linked to your account.
           </p>
+          {loginError && (
+            <p style={{ color: '#f87171', fontSize: '13px', marginBottom: '16px' }}>
+              {loginError}
+            </p>
+          )}
           <button
             className="btn-primary"
-            style={{ padding: '10px 24px', fontSize: '14px', cursor: 'pointer' }}
-            onClick={() => signIn('github', { callbackUrl: '/logs' })}
+            style={{ padding: '10px 24px', fontSize: '14px', cursor: isSigningIn ? 'wait' : 'pointer', opacity: isSigningIn ? 0.7 : 1 }}
+            disabled={isSigningIn}
+            onClick={() => void signInWithTurnstile('/logs')}
           >
-            Sign in with GitHub
+            {isSigningIn ? 'Verifying Security...' : 'Sign in with GitHub'}
           </button>
         </div>
       </div>
@@ -373,7 +409,7 @@ export default function AuditLogsPage() {
 
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>
-            Active Fault Breakdown
+            Executed Fault Breakdown
             {summary?.isSampled && (
               <span style={{ fontSize: '11px', color: '#9ca3af', marginLeft: '6px', fontWeight: 'normal' }}>
                 (recent {summary.sampledRecords ?? 500})

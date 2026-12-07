@@ -103,22 +103,6 @@ export function findBestColo(
 }
 
 /**
- * Generates deterministic mock JWT signature for UI preview
- */
-export function generateMockSignature(payloadObj: unknown): string {
-  const str = JSON.stringify(payloadObj);
-  let hash = 0;
-  for (let i = 0; i < str.length; i++) {
-    const char = str.charCodeAt(i);
-    hash = (hash << 5) - hash + char;
-    hash = hash & hash;
-  }
-  const hexHash = Math.abs(hash).toString(16).padStart(8, '0');
-  const deterministicString = `panic_v2_${hexHash}_edje_signature_payload`;
-  return btoa(deterministicString).replace(/=/g, '').padEnd(43, 'A').substring(0, 43);
-}
-
-/**
  * Calculates intermediate coordinates between two points along a great-circle path using Slerp (Spherical Linear Interpolation).
  * Handles antipodal, identical points, and properly wraps longitude around the 180-degree meridian.
  * 
