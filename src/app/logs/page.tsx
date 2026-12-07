@@ -34,6 +34,7 @@ interface LogItem {
 interface AuditSummary {
   totalInjections: number;
   todayInjections: number;
+  totalAuditEvents?: number;
   topTargets: Array<{ target: string; count: number }>;
   faultCounts: Record<string, number>;
   sampledRecords?: number;
@@ -49,7 +50,7 @@ const SOURCE_OPTIONS = [
 
 const FAULT_OPTIONS = [
   { value: 'ALL', label: 'All Fault Outcomes' },
-  { value: 'latency', label: 'Latency / Drop / Mutation' },
+  { value: 'latency', label: 'Latency Policy Family (All Outcomes)' },
   { value: 'DROP_444', label: 'Probabilistic Drop (444)' },
   { value: 'MUTATION:Type Poisoning', label: 'Mutation: Type Poisoning' },
   { value: 'MUTATION:Unexpected EOF', label: 'Mutation: Unexpected EOF' },
@@ -379,17 +380,19 @@ export default function AuditLogsPage() {
       {/* KPI Cards */}
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Total Injections</div>
-          <div className={styles.kpiValue}>{summary?.totalInjections ?? logs.length}</div>
-          <div className={styles.kpiSub} title="Daily Data Plane Cron targets removal of records older than 180 days in bounded batches of 500 (max 5,000/day)">Recorded chaos events (180-day target retention; daily batched purge)</div>
+          <div className={styles.kpiLabel}>Executed Fault Injections</div>
+          <div className={styles.kpiValue}>{summary?.totalInjections ?? 0}</div>
+          <div className={styles.kpiSub} title="Excludes token lifecycle, passthrough, no-fault, and upstream error records. Daily Data Plane Cron targets removal of records older than 180 days in bounded batches of 500 (max 5,000/day)">
+            Actual gateway faults{typeof summary?.totalAuditEvents === 'number' ? ` (${summary.totalAuditEvents} total audit events)` : ''} · 180-day target retention
+          </div>
         </div>
 
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Today&apos;s Invocations</div>
+          <div className={styles.kpiLabel}>Today&apos;s Executed Faults</div>
           <div className={styles.kpiValue} style={{ color: '#10b981' }}>
             {summary?.todayInjections ?? 0}
           </div>
-          <div className={styles.kpiSub}>Events executed since UTC 00:00</div>
+          <div className={styles.kpiSub}>Actual fault injections executed since UTC 00:00</div>
         </div>
 
         <div className={styles.kpiCard}>

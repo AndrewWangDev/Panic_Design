@@ -48,7 +48,7 @@ export async function POST(req: Request) {
 
     const prisma = getPrisma();
 
-    // Verify active, non-deleted user early before quota deduction or state modification (PD-BUG-03)
+    // Verify active, non-deleted user early before quota deduction or state modification
     const user = await prisma.user.findFirst({
       where: {
         id: session.user.id,
@@ -132,14 +132,14 @@ export async function POST(req: Request) {
       if (!isValid) return NextResponse.json({ error: 'Security verification failed' }, { status: 403 });
     }
 
-    // Pre-check dedicated signing secret across all environments before deducting quota or writing to DB (SEC-03-EXT)
+    // Pre-check dedicated signing secret across all environments before deducting quota or writing to DB
     const { env } = getCloudflareContext();
     const authSecret = requireChaosJwtSecret(env);
     if (!authSecret) {
       return missingChaosJwtSecretResponse();
     }
 
-    // Pre-flight DNS (A + AAAA) SSRF check before quota deduction or token creation (PD-SEC-02)
+    // Pre-flight DNS (A + AAAA) SSRF check before quota deduction or token creation
     const parsedTarget = parseTargetHost(cleanHost);
     const resolvedHost = await resolveHostIps(cleanHost);
     if (!parsedTarget?.isIp && resolvedHost.error) {
@@ -192,7 +192,7 @@ export async function POST(req: Request) {
     // Canonical integer seconds authority (180–604800s) with derived ttlHours for metadata compatibility
     const { expSeconds, ttlHours } = resolvedTtl;
 
-    // Prepare Token config JSON (persisting effLatency for consistent defaults PD-BUG-04)
+    // Prepare Token config JSON (persisting effLatency for consistent defaults)
     const config = JSON.stringify({
       fault,
       scope,
@@ -256,7 +256,7 @@ export async function POST(req: Request) {
 
     const { jwt, tokenHint, token } = mintResult;
 
-    // Record Audit Log for Token Minting (PD-BUG-04, PD-INFO-06)
+    // Record Audit Log for Token Minting
     if (prisma.chaosLog && typeof prisma.chaosLog.create === 'function') {
       const targetUrlHost = parsedTarget?.isIpv6 && !cleanHost.startsWith('[')
         ? `[${cleanHost}]`

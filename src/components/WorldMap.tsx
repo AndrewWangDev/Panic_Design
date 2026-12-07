@@ -293,7 +293,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
     );
   };
 
-  // Effective overrides from AI, stripping legacy [0,0] sentinel coordinates for W1 (PD-F03b)
+  // Effective overrides from AI, stripping legacy [0,0] sentinel coordinates for W1
   const rawW1 = aiMapData?.W1 || w1;
   const effW1 = rawW1 && (rawW1[0] !== 0 || rawW1[1] !== 0) ? rawW1 : null;
   const rawW2 = aiMapData?.W2 || w2;

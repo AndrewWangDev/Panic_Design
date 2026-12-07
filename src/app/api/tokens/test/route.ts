@@ -61,7 +61,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Missing token' }, { status: 400 });
     }
 
-    // Cryptographic JWT verification using dedicated CHAOS_JWT_SECRET across all environments (SEC-03-EXT)
+    // Cryptographic JWT verification using dedicated CHAOS_JWT_SECRET across all environments
     const { env } = getCloudflareContext();
     const authSecret = requireChaosJwtSecret(env);
     if (!authSecret) {
@@ -204,6 +204,7 @@ export async function POST(req: Request) {
         isGatewayError: true,
         totalLatency: t1_total,
         telemetry: null,
+        executedFault: null,
         chaosReason: null,
         chaosClientContext: null,
         mutilatedStrategy: null,
@@ -212,8 +213,9 @@ export async function POST(req: Request) {
       });
     }
 
-    // Extract colo and abort reasons first so missing/0,0 W1 can be disambiguated (PD-F03b)
+    // Extract colo, executed outcome, and abort reasons before resolving W1 coordinates
     const colo = resHeaders.get('x-panic-colo') || 'UNKNOWN';
+    const executedFault = resHeaders.get('X-Chaos-Executed-Fault') || resHeaders.get('x-chaos-executed-fault');
     const chaosReason = resHeaders.get('X-Chaos-Reason');
     const chaosClientContext = resHeaders.get('X-Chaos-Client-Context');
     const mutilatedStrategy = resHeaders.get('X-Chaos-Mutilated') || resHeaders.get('x-chaos-mutilated');
@@ -288,8 +290,10 @@ export async function POST(req: Request) {
          t2: t2,
          t3: t3_visual,
          colo,
-         w1_colo
+         w1_colo,
+         executedFault
       },
+      executedFault,
       chaosReason,
       chaosClientContext,
       mutilatedStrategy,

@@ -90,7 +90,7 @@ describe('User Lifecycle APIs: revoke-all and delete', () => {
       }));
     });
 
-    it('enforces 10 req/min per-user rate limit with Retry-After on revoke-all (PD-MCP-01)', async () => {
+    it('enforces 10 req/min per-user rate limit with Retry-After on revoke-all', async () => {
       const { POST } = await import('../src/app/api/user/revoke-all/route');
       for (let i = 0; i < 10; i++) {
         mockAuth.mockResolvedValueOnce({ user: { id: 'user_rl_revoke' } });
@@ -132,7 +132,7 @@ describe('User Lifecycle APIs: revoke-all and delete', () => {
       expect(transactionArgs.length).toBe(2);
     });
 
-    it('blocks cross-origin malicious mutation requests with 403 (PD-AUDIT-03)', async () => {
+    it('blocks cross-origin malicious mutation requests with 403', async () => {
       const { POST: revokePost } = await import('../src/app/api/user/revoke-all/route');
       const maliciousReq = new Request('https://panic.andrewwangdev.com/api/user/revoke-all', {
         method: 'POST',
@@ -246,7 +246,7 @@ describe('User Lifecycle APIs: revoke-all and delete', () => {
     });
   });
 
-  describe('POST /api/user/api-key (PD-INFO-08)', () => {
+  describe('POST /api/user/api-key', () => {
     it('generates API key without cascading token revocation by default', async () => {
       mockAuth.mockResolvedValueOnce({ user: { id: 'user_test_1' } });
       const { POST: apiKeyPost } = await import('../src/app/api/user/api-key/route');

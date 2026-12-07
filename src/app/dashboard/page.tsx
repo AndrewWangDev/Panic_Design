@@ -9,6 +9,7 @@ import WorldMap, { type AiMapData } from '@/components/WorldMap';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 import {
   aiMinutesToWebTtlState,
+  applyWebRunOutcomeToPostMortem,
   buildTokenPreviewPayload,
   buildWebTtlCreatePayload,
   computeLgpaTelemetryStep,
@@ -65,6 +66,7 @@ interface TelemetryMetrics {
   actualPacketLossRate?: string;
   mutilated?: boolean;
   mutilatedStrategy?: string | null;
+  executedFault?: string | null;
   responseBody?: string;
   chaosReason?: string | null;
   skippedLgpaReason?: string | null;
@@ -227,7 +229,7 @@ const LoadingCycleText = () => {
   return <span>{steps[stepIdx]}</span>;
 };
 
-const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
   const [testState, setTestState] = useState<'idle' | 'testing' | 'done'>('idle');
@@ -336,7 +338,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
           },
         });
 
-        // Apply baseline update or explicit null reset when W1/W3 is unknown/invalid (PD-F03b)
+        // Apply baseline update or explicit null reset when W1/W3 is unknown/invalid
         baselineT1Ref.current = lgpaStep.nextBaseline.t1;
         baselineW2Ref.current = lgpaStep.nextBaseline.w2;
         baselineW2ColoRef.current = lgpaStep.nextBaseline.w2Colo;
@@ -370,8 +372,13 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
           });
         }
       } else if (onTelemetryReceived && data.telemetry) {
+        const resolvedExecutedFault =
+          typeof data.executedFault === 'string'
+            ? data.executedFault
+            : (typeof data.telemetry.executedFault === 'string' ? data.telemetry.executedFault : null);
         onTelemetryReceived({
           ...data.telemetry,
+          executedFault: resolvedExecutedFault,
           totalLatency: data.totalLatency,
           status: data.status,
           responseBody: data.responseBody,
@@ -500,27 +507,32 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         const t1_rtt = Math.round((realTelemetry.t1 ?? 0) * 2);
         const t2_rtt = Math.round(realTelemetry.t2 ?? 0);
         const t3_rtt = Math.round((realTelemetry.t3 ?? 0) * 2);
+        const executedOutcome = typeof data.executedFault === 'string' ? data.executedFault : null;
 
-        if (data.status === 444) {
+        if (executedOutcome) {
+          lines.push(`[Telemetry] Gateway Executed Outcome: ${executedOutcome}`);
+        }
+
+        if (executedOutcome === 'DROP_444' || executedOutcome === '444') {
           lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (PACKET_DROP)`);
+          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (${executedOutcome === 'DROP_444' ? 'SIMULATED_DROP_444' : 'SYNTHETIC_444'})`);
           lines.push(`[System] Target Unreachable. Edge payload dropped.`);
-        } else if (fault === 'latency') {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Injected Latency (T2): ${t2_rtt}ms`);
-          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): ${t3_rtt}ms`);
-        } else if (fault === '502') {
+        } else if (executedOutcome === '502' || executedOutcome === '429') {
           lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (ABORTED)`);
-          lines.push(`[System] Target Unreachable. Edge payload delivered.`);
-        } else if (fault === '504') {
+          lines.push(`[System] Synthetic HTTP ${executedOutcome} delivered by Edge Gateway.`);
+        } else if (executedOutcome === '504') {
           lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
           lines.push(`[Telemetry] Edge Processing (T2): ${t2_rtt}ms (Timeout Wait)`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (TIMEOUT_EXCEEDED)`);
-        } else if (fault === '429') {
+        } else if (executedOutcome === 'UPSTREAM_ERROR' || executedOutcome === 'PASSTHROUGH_UPSTREAM_ERROR') {
           lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (ABORTED)`);
-          lines.push(`[System] Target Unreachable. Edge payload delivered.`);
+          lines.push(`[Telemetry] Injected Latency (T2): ${t2_rtt}ms`);
+          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (${executedOutcome})`);
+        } else {
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
+          lines.push(`[Telemetry] Injected Latency (T2): ${t2_rtt}ms`);
+          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): ${t3_rtt}ms`);
         }
         
         lines.push('');
@@ -1051,7 +1063,7 @@ export default function Dashboard() {
     if (data.faultType !== undefined) {
       setFault(data.faultType);
       if (data.faultType !== 'latency') {
-        // Explicitly clear leftover latency/mutilation form state when AI selects an HTTP Error (PD-F04a)
+        // Explicitly clear leftover latency/mutilation form state when AI selects an HTTP Error
         setDistribution('Uniform');
         setLatency(0);
         setJitter(0);
@@ -1230,7 +1242,7 @@ export default function Dashboard() {
     });
   };
 
-  // Load state from localStorage on initial render asynchronously after commit (PD-F08b)
+  // Load state from localStorage on initial render asynchronously after commit
   useEffect(() => {
     let cancelled = false;
     const frameId = requestAnimationFrame(() => {
@@ -1426,7 +1438,7 @@ export default function Dashboard() {
     setIsGenerating(true);
     setIsGeneratingTurnstile(true);
 
-    // Snapshot form version and fields at T0 so in-flight edits do not mix payloads or resurface stale tokens (PD-R06a)
+    // Snapshot form version and fields at T0 so in-flight edits do not mix payloads or resurface stale tokens
     const requestConfigVersion = formConfigVersionRef.current;
     const reqTargetHost = targetHost;
     const reqScope = scope;
@@ -1484,7 +1496,7 @@ export default function Dashboard() {
         if (isCurrentConfig) {
           setGeneratedToken(fullToken);
         }
-        // Always deliver the one-time minted JWT credential even if the draft form changed mid-flight (PD-R06b)
+        // Always deliver the one-time minted JWT credential even if the draft form changed mid-flight
         setLatestFullToken(fullToken);
         setMintedModalContext({
           stale: !isCurrentConfig,
@@ -2078,7 +2090,11 @@ export default function Dashboard() {
                         t3={telemetryData?.t3 ? Math.round(telemetryData.t3 * 2) : 0}
                         colo={aiState.data?.insight?.w2Colo || (telemetryData ? (telemetryData.w2_colo || telemetryData.colo) : 'UNKNOWN')}
                         w1Colo={aiState.data?.insight?.w1Colo || (telemetryData ? telemetryData.w1_colo : 'UNKNOWN')}
-                        fault={telemetryData?.chaosReason ? 'latency' : (fault || 'latency')}
+                        fault={
+                          telemetryData?.executedFault === 'DROP_444' || telemetryData?.executedFault === '444'
+                            ? '444'
+                            : (telemetryData?.chaosReason ? 'latency' : (fault || 'latency'))
+                        }
                         targetHost={targetHost}
                         latencyParams={{ base: latency, jitter: jitter, distribution: distribution }}
                         mutilationStrategy={mutilationStrategy}
@@ -2117,52 +2133,12 @@ export default function Dashboard() {
                         setNxDomainTriggered(data.isNxDomain || false);
                         setSimulationKey(prev => prev + 1);
 
-                        setPostMortemStats(prev => {
-                          const next = { ...prev };
-                          next.totalRequests++;
-                          next.receivedCount++;
-                          
-                          if (typeof data.status === 'number' && [502, 504, 429].includes(data.status)) {
-                            next.fastFailCount++;
-                          }
-
-                          if (data.chaosReason) {
-                            next.failOpenCount++;
-                          }
-                          
-                          if (data.status === 444) {
-                            next.packetDropCount++;
-                          }
-                          
-                          const resBody = typeof data.responseBody === 'string' ? data.responseBody : '';
-                          if (data.mutilatedStrategy || (resBody && (
-                            resBody.includes('Unexpected EOF') || 
-                            resBody.includes('Type Poisoning') || 
-                            resBody.includes('Empty Shell') || 
-                            resBody.includes('_chaos_intercept') || 
-                            resBody.includes('_Poisoned') || 
-                            resBody.includes('ERR_TCP_RESET')
-                          ))) {
-                            next.mutilationCount++;
-                          }
-
-                          if (data.t1 !== undefined) {
-                            next.t1Sum += data.t1 * 2;
-                            next.t1Count++;
-                          }
-
-                          if ((data.t3 ?? 0) > 0 && (typeof data.status !== 'number' || ![502, 504, 429, 444].includes(data.status))) {
-                            next.t3Sum += (data.t3 ?? 0) * 2;
-                            next.t3Count++;
-                          }
-
-                          if (data.totalLatency !== undefined) {
-                            next.totalRttSum += data.totalLatency;
-                            next.totalRttCount++;
-                          }
-
-                          return next;
-                        });
+                        setPostMortemStats(prev => applyWebRunOutcomeToPostMortem(prev, {
+                          executedFault: data.executedFault,
+                          t1: data.t1,
+                          t3: data.t3,
+                          totalLatency: data.totalLatency,
+                        }));
                       }}
                       fault={fault || 'latency'}
                       t1={24}
@@ -2175,7 +2151,7 @@ export default function Dashboard() {
                 </div>
               </div>
             </div>
-            {/* Token Payload Preview / Decoded Minted JWT (PD-002c) */}
+            {/* Token Payload Preview / Decoded Minted JWT */}
             {(!isTestPending && !isSimulating) && (
               <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
                 <div className={styles.cardHeader} style={{ justifyContent: 'space-between', marginBottom: '16px' }}>

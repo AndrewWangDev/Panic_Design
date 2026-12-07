@@ -1,5 +1,5 @@
 /**
- * Public Cloudflare Turnstile Site Key configuration (`PD-009b`).
+ * Public Cloudflare Turnstile Site Key configuration.
  * Read exclusively from `NEXT_PUBLIC_TURNSTILE_SITE_KEY` so self-hosted deployments
  * can configure their own site key without modifying source code.
  */

@@ -114,7 +114,7 @@ export async function checkAndUpdateQuota(userId: string): Promise<{ allowed: bo
  *
  * If `deductedAt` is supplied, checks whether the current time window matches
  * the deduction time window. If the hour or day window has rolled over, the
- * respective decrement is safely skipped to avoid cross-window quota pollution (BUG-01, BUG-02).
+ * respective decrement is safely skipped to avoid cross-window quota pollution.
  */
 export async function refundQuota(userId: string, deductedAt?: Date): Promise<void> {
   const prisma = getPrisma();

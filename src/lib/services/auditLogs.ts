@@ -52,6 +52,7 @@ export interface AuditLogsPayload {
   summary: {
     totalInjections: number;
     todayInjections: number;
+    totalAuditEvents: number;
     topTargets: Array<{ target: string; count: number }>;
     faultCounts: Record<string, number>;
     sampledRecords: number;
@@ -73,7 +74,7 @@ function normalizeExtractedHostname(rawHostname: string): string {
 
 /**
  * Normalizes targetUrl values across Web (`https://host:port`), Gateway (`https://host:port/path`),
- * and Agent/MCP (`host:port` / IPv6) into a consistent unbracketed hostname for topTargets aggregation (PD-INFO-02, PD-INFO-06).
+ * and Agent/MCP (`host:port` / IPv6) into a consistent unbracketed hostname for topTargets aggregation.
  */
 export function extractTargetHostname(rawTarget: string | null | undefined): string {
   const value = (rawTarget || '').trim();
@@ -135,7 +136,13 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
   const todayStart = new Date();
   todayStart.setUTCHours(0, 0, 0, 0);
 
-  const [logs, filteredCount, totalCount, todayCount, allUserLogs] = await Promise.all([
+  const excludedNonInjectionFaults = Array.from(NON_INJECTION_LOG_FAULTS);
+  const actualInjectionWhere = {
+    userId,
+    injectedFault: { notIn: excludedNonInjectionFaults }
+  };
+
+  const [logs, filteredCount, totalInjectionsCount, todayInjectionsCount, totalAuditEventsCount, allUserLogs] = await Promise.all([
     prisma.chaosLog.findMany({
       where,
       orderBy: { executedAt: 'desc' },
@@ -143,13 +150,14 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
       skip
     }),
     prisma.chaosLog.count({ where }),
-    prisma.chaosLog.count({ where: { userId } }),
+    prisma.chaosLog.count({ where: actualInjectionWhere }),
     prisma.chaosLog.count({
       where: {
-        userId,
+        ...actualInjectionWhere,
         executedAt: { gte: todayStart }
       }
     }),
+    prisma.chaosLog.count({ where: { userId } }),
     prisma.chaosLog.findMany({
       where: { userId },
       select: { injectedFault: true, targetUrl: true, tokenId: true, latencyMs: true },
@@ -201,8 +209,10 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
   for (const item of allUserLogs) {
     const executed = item.injectedFault;
 
-    // Count strictly actual executed fault outcomes; never inflate counts from Token.config
-    // or lifecycle/passthrough/natural upstream error events (`PD-006a`).
+    // `faultCounts` is an actual executed fault dimension breakdown within the recent
+    // 500-event sampling window, derived strictly from recorded execution facts
+    // (`injectedFault` + `latencyMs`), never inferred from `Token.config`.
+    // Compound delay+mutation outcomes increment both `<Strategy>` and `latency`.
     if (executed && !NON_INJECTION_LOG_FAULTS.has(executed)) {
       if (executed === 'DROP_444') {
         addFaultFacet('drop');
@@ -300,12 +310,13 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
         totalPages: Math.ceil(filteredCount / limit)
       },
       summary: {
-        totalInjections: totalCount,
-        todayInjections: todayCount,
+        totalInjections: totalInjectionsCount,
+        todayInjections: todayInjectionsCount,
+        totalAuditEvents: totalAuditEventsCount,
         topTargets: sortedTargets,
         faultCounts,
         sampledRecords: allUserLogs.length,
-        isSampled: totalCount > 500
+        isSampled: totalAuditEventsCount > 500
       }
     }
   };

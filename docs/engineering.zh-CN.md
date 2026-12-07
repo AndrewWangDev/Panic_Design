@@ -34,11 +34,19 @@ Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds
 
 合成状态码故障不依赖真实源站发生故障。直接配置 `fault="444"` 与在 `fault="latency"` 中随机命中丢包分支，均停止向源站转发并返回空正文 HTTP 444。此设计有意保留显式响应：仅凭客户端观察，很难区分请求尚未抵达网关与网关主动静默丢弃请求。因此，超时或无响应在缺少独立审计证据时不能证明注入成功。
 
-对于有效且符合范围的请求，`packetLoss=0` 从不选中丢包分支，`packetLoss=100` 总是选中，中间数值按概率决定，并不保证有限样本的实际比例与配置精确相等。未命中丢包时继续执行其他策略及上游处理，不保证上游一定返回 HTTP 200。审计记录区分直接故障 `injectedFault="444"` 与概率丢包 `injectedFault="latency", statusCode=444`。应通过令牌 ID、Ray ID、执行时间关联记录，而不是仅按故障类型 444 查询所有丢包事件。
+对于有效且符合范围的请求，`packetLoss=0` 从不选中丢包分支，`packetLoss=100` 总是选中，中间数值按概率决定，并不保证有限样本的实际比例与配置精确相等。未命中丢包时继续执行其他策略及上游处理，不保证上游一定返回 HTTP 200。
 
-在 latency 模式下，代理前增加采样得到的延迟。Uniform 在抖动边界内采样，Normal 使用以基础延迟为中心的 Box–Muller 采样，Spikes 以较低概率选取最大抖动分支。这些策略在 HTTP 请求链路模拟网络降级。
+网关在清除上游可能携带的 `x-panic-*` / `X-Chaos-*` 保留响应头后，统一输出权威的 `X-Chaos-Executed-Fault` 响应头，并在 `ChaosLog.injectedFault` 中按确定性 6 级优先级记录完全一致的实际执行结果：
+1. 范围不匹配（`failOpenMode`）：`PASSTHROUGH_UPSTREAM_ERROR`（上游 `fetch()` 失败）或 `PASSTHROUGH`；
+2. 网关短路合成故障：`502`、`504`、`429`、`444`（直接 444 模式）或 `DROP_444`（概率 `packetLoss` 命中，`statusCode=444`）；
+3. 生效策略下的上游 `fetch()` 通信失败：`UPSTREAM_ERROR`（`statusCode=502`；网关内部处理异常返回 HTTP 500，不记为 `UPSTREAM_ERROR`）；
+4. 实际完成正文变异：`MUTATION:Empty Shell`、`MUTATION:Unexpected EOF` 或 `MUTATION:Type Poisoning`（`latencyMs` 同步保留同请求注入延迟）；
+5. 纯延迟注入（`latencyMs > 0`）：`latency`；
+6. 策略生效但未实际触发故障：`NO_FAULT_TRIGGERED`。
 
-响应内容变异作用于应用层正文：Empty Shell 替换为 JSON，Type Poisoning 修改兼容 JSON 值，Unexpected EOF 截断文本并附带说明标记。无正文响应保持原样。Unexpected EOF 和 Type Poisoning 跳过压缩正文以及超过 2 MiB 读取上限的正文。详见[响应变异规范](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/docs/engineering.zh-CN.md#响应变异)。
+在 latency 模式下，代理前增加采样得到的延迟。Uniform 在抖动边界内采样，Normal 使用以基础延迟为中心的 Box–Muller 采样，Spikes 以 5% 概率选取最大抖动分支。这些策略在 HTTP 请求链路模拟网络降级。
+
+响应内容变异作用于应用层正文：Empty Shell 替换为 JSON；Type Poisoning 转换根节点、数组与嵌套对象中的数字与布尔 JSON 值（使用无原型对象属性定义安全保留 `__proto__` 等特殊属性名）；Unexpected EOF 截断非空文本并附带说明标记，对空正文跳过而不标记变异成功。无正文响应保持原样。Unexpected EOF 和 Type Poisoning 跳过压缩正文以及超过 2 MiB 读取上限的正文。详见[响应变异规范](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/docs/engineering.zh-CN.md#响应变异)。
 
 源码：[Gateway 请求处理实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts)。
 
@@ -46,7 +54,7 @@ Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds
 
 原生 MCP 使用无状态 Streamable HTTP，POST `/api/mcp`，通过 Bearer Developer API Key 认证，Accept 头需兼容 JSON 和事件流。提供六个工具、两个资源（`panic://specs/fault-matrix`、`panic://tokens/active`）及 `chaos_resilience_experiment` 提示模板。
 
-通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。这类令牌通常使用 `AGENT_API` 来源。用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
+通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。MCP/REST 令牌携带 `source="AGENT_API"`，Web 控制台令牌携带 `source="WEB_DASHBOARD"`（不含 `source` 的旧版令牌回退记为 `DIRECT_DATA_PLANE`）。检查 `X-Chaos-Executed-Fault` 响应头，并用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。审计汇总将实际执行故障计数 `totalInjections` / `todayInjections`（剔除 `TOKEN_MINTED`、`TOKEN_REVOKED`、`PASSTHROUGH`、`PASSTHROUGH_UPSTREAM_ERROR`、`UPSTREAM_ERROR` 和 `NO_FAULT_TRIGGERED`）与总审计事件数 `totalAuditEvents` 区分；`faultCounts` 在最近 500 条事件窗口内按实际执行故障维度统计（复合延迟+变异同时计入对应变异策略与 `latency`，绝不根据 `Token.config` 推测）。`?fault=latency` 组合筛选覆盖完整 latency 策略族（`latency`、`DROP_444`、`MUTATION:*`、`NO_FAULT_TRIGGERED`、`UPSTREAM_ERROR`）。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
 
 ## 4. 遥测与 LGPA
 

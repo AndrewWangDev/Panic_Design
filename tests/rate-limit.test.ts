@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { checkRateLimit, _getRateLimitStoreSize, _clearRateLimitStore } from '../src/lib/rateLimit';
 
-describe('Rate Limit Engine (src/lib/rateLimit.ts) - PD-AUDIT-01', () => {
+describe('Rate Limit Engine (src/lib/rateLimit.ts)', () => {
   beforeEach(() => {
     _clearRateLimitStore();
   });
@@ -17,7 +17,7 @@ describe('Rate Limit Engine (src/lib/rateLimit.ts) - PD-AUDIT-01', () => {
     expect(blocked.remaining).toBe(0);
   });
 
-  it('caps memoryStore size to 5000 and evicts oldest entries (PD-AUDIT-01)', () => {
+  it('caps memoryStore size to 5000 and evicts oldest entries', () => {
     // Generate 5010 distinct identifiers
     for (let i = 0; i < 5010; i++) {
       checkRateLimit(`ip:203.0.113.${i}`, 15, 60000);

@@ -40,7 +40,7 @@ Panic Design 是一套支持自主部署的混沌工程平台，用于验证客�
 | 流量范围控制 | Global 或受支持的请求元数据过滤 | 对比命中与未命中故障策略的请求 |
 
 > [!NOTE]
-> **为什么使用 HTTP 444？** 如果网关直接静默丢弃请求，客户端将难以区分网关主动注入的故障、请求尚未抵达网关，或回程链路失败。在 latency 模式下，`packetLoss` 指定每个符合条件的 HTTP 请求的模拟丢包概率。命中时，网关停止向源站转发并返回空正文 HTTP 444。直接配置 `fault="444"` 则是独立的确定性故障策略。单纯超时并不能证明故障注入成功，须结合响应与对应审计事件验证。这是 HTTP 链路上的丢包模拟，不是实际 TCP 数据包丢弃。
+> **为什么使用 HTTP 444？** 如果网关直接静默丢弃请求，客户端将难以区分网关主动注入的故障、请求尚未抵达网关，或回程链路失败。在 latency 模式下，`packetLoss` 指定每个符合条件的 HTTP 请求的模拟丢包概率。命中时，网关停止向源站转发、返回空正文 HTTP 444 及 `X-Chaos-Executed-Fault: DROP_444`，并在审计日志中记录 `injectedFault="DROP_444"`。直接配置 `fault="444"` 则是独立的确定性故障策略（`X-Chaos-Executed-Fault: 444` / `injectedFault="444"`）。单纯超时并不能证明故障注入成功，须结合 `X-Chaos-Executed-Fault` 响应头与对应审计事件验证。这是 HTTP 链路上的丢包模拟，不是实际 TCP 数据包丢弃。
 
 ## 快速体验
 
@@ -57,7 +57,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" \
   "https://gateway.andrewwangdev.com/health"
 ```
 
-当请求有效且命中 502 策略时，预期返回合成 HTTP `502`。以直连源站的健康响应为基线，检查 `x-panic-*` 响应头、审计记录及 RUN 可视化。对比实际实验结果，并使用 AI What-if 探索假设场景。
+当请求有效且命中 502 策略时，预期返回合成 HTTP `502` 与 `X-Chaos-Executed-Fault: 502`。以直连源站的健康响应为基线，检查 `X-Chaos-Executed-Fault`、`x-panic-*` 响应头、审计记录及 RUN 可视化。对比实际实验结果，并使用 AI What-if 探索假设场景。
 
 ### 3. 撤销实验
 

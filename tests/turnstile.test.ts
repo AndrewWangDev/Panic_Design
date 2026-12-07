@@ -111,7 +111,7 @@ describe('Turnstile API (POST /api/turnstile)', () => {
     expect(json.success).toBe(true);
   });
 
-  it('fails closed with 500 before verifyTurnstileToken when AUTH_SECRET is missing in production (PD-F08d)', async () => {
+  it('fails closed with 500 before verifyTurnstileToken when AUTH_SECRET is missing in production', async () => {
     const prevEnv = process.env.NODE_ENV;
     const origAuthSecret = mockCfEnv.AUTH_SECRET;
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
@@ -174,7 +174,7 @@ describe('Turnstile API (POST /api/turnstile)', () => {
     expect(json.error).toContain('Too many verification attempts');
   });
 
-  it('issues HttpOnly pd_turnstile_proof cookie on valid verification and rejects forged/expired proofs (PD-SEC-03)', async () => {
+  it('issues HttpOnly pd_turnstile_proof cookie on valid verification and rejects forged/expired proofs', async () => {
     const {
       TURNSTILE_PROOF_COOKIE_NAME,
       createTurnstileProofToken,
@@ -212,7 +212,7 @@ describe('Turnstile API (POST /api/turnstile)', () => {
     expect(await verifyTurnstileProofToken(expiredProof, mockCfEnv.AUTH_SECRET!)).toBe(false);
   });
 
-  it('requires valid pd_turnstile_proof cookie in production NextAuth signIn callback (PD-SEC-03)', async () => {
+  it('requires valid pd_turnstile_proof cookie in production NextAuth signIn callback', async () => {
     const prevEnv = process.env.NODE_ENV;
     (process.env as Record<string, string | undefined>).NODE_ENV = 'production';
     try {
@@ -251,7 +251,7 @@ describe('Turnstile API (POST /api/turnstile)', () => {
       expect(okResult).toBe(true);
       expect(mockCookieDelete).toHaveBeenCalledWith(TURNSTILE_PROOF_COOKIE_NAME);
 
-      // PD-INFO-04: Missing TURNSTILE_SECRET_KEY or AUTH_SECRET in production must Fail-Closed
+      // Missing TURNSTILE_SECRET_KEY or AUTH_SECRET in production must Fail-Closed
       const origTurnstileKey = mockCfEnv.TURNSTILE_SECRET_KEY;
       const origAuthSecret = mockCfEnv.AUTH_SECRET;
       try {

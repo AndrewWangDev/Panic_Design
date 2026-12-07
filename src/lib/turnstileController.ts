@@ -15,9 +15,10 @@ interface PendingTurnstileRequest {
 }
 
 /**
- * Single-settle state machine for invisible Cloudflare Turnstile challenges (`PD-007c`).
+ * Single-settle state machine for invisible Cloudflare Turnstile challenges.
  * Guarantees every requested Promise settles exactly once across success, error, expire,
- * timeout, replacement, and component unmount paths—eliminating permanently pending Promises.
+ * timeout, replacement, and component unmount paths—eliminating permanently pending Promises
+ * and preventing delayed widget resets from interfering with subsequent in-flight challenges.
  */
 export function createTurnstileController(options: TurnstileControllerOptions) {
   const timeoutMs = options.timeoutMs ?? 10_000;
@@ -31,11 +32,18 @@ export function createTurnstileController(options: TurnstileControllerOptions) {
   let resetTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
-  const scheduleReset = (delayMs: number) => {
-    if (disposed) return;
+  const cancelScheduledReset = (): boolean => {
     if (resetTimer !== null) {
       clearTimer(resetTimer);
+      resetTimer = null;
+      return true;
     }
+    return false;
+  };
+
+  const scheduleReset = (delayMs: number) => {
+    if (disposed) return;
+    cancelScheduledReset();
     resetTimer = setTimer(() => {
       resetTimer = null;
       if (!disposed) {
@@ -74,13 +82,22 @@ export function createTurnstileController(options: TurnstileControllerOptions) {
         return Promise.resolve(token);
       }
 
-      if (pending) {
+      const hadScheduledReset = cancelScheduledReset();
+      const supersededPending = pending !== null;
+      if (supersededPending) {
         rejectPending('Superseded by a newer security verification request');
+      }
+
+      // Flush any deferred reset (or clear a superseded in-flight challenge) synchronously
+      // BEFORE executing the new challenge so no delayed reset timer can fire mid-flight.
+      if (hadScheduledReset || supersededPending) {
+        options.reset();
       }
 
       return new Promise<string>((resolve, reject) => {
         const timer = setTimer(() => {
           rejectPending('Turnstile verification timeout');
+          scheduleReset(resetDelayErrorMs);
         }, timeoutMs);
 
         pending = { resolve, reject, timer };
@@ -116,10 +133,7 @@ export function createTurnstileController(options: TurnstileControllerOptions) {
     dispose(): void {
       disposed = true;
       bufferedToken = null;
-      if (resetTimer !== null) {
-        clearTimer(resetTimer);
-        resetTimer = null;
-      }
+      cancelScheduledReset();
       rejectPending('Security component unmounted');
     },
 

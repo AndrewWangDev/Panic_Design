@@ -34,7 +34,7 @@ export interface ChaosJwtClaimsInput {
 }
 
 /**
- * Shared JWT claims builder across Web Dashboard, REST M2M, and MCP token minting (`PD-003`).
+ * Shared JWT claims builder across Web Dashboard, REST M2M, and MCP token minting.
  * Guarantees `source` is always embedded so Data Plane audit logs preserve channel attribution.
  */
 export function buildChaosJwtClaims(input: ChaosJwtClaimsInput): Record<string, unknown> {
@@ -71,7 +71,7 @@ export function requireChaosJwtSecret(env: unknown): string | null {
  * Standard 500 Fail-Closed response when CHAOS_JWT_SECRET is missing.
  */
 export function missingChaosJwtSecretResponse(): NextResponse {
-  console.error('[SECURITY FATAL] Dedicated CHAOS_JWT_SECRET is missing. Request rejected (Fail-Closed SEC-03-EXT).');
+  console.error('[SECURITY FATAL] Dedicated CHAOS_JWT_SECRET is missing. Request rejected (Fail-Closed).');
   return NextResponse.json(
     { error: 'Server misconfiguration: CHAOS_JWT_SECRET is required' },
     { status: 500 }

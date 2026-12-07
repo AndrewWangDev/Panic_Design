@@ -46,7 +46,7 @@ export async function POST(req: Request) {
     }
     const authSecret = process['env']?.AUTH_SECRET || cfEnv.AUTH_SECRET;
     if (process.env.NODE_ENV === 'production' && !authSecret) {
-      console.error('[Turnstile Security] AUTH_SECRET is missing in production environment. Rejecting verification (Fail-Closed PD-F08d).');
+      console.error('[Turnstile Security] AUTH_SECRET is missing in production environment. Rejecting verification (Fail-Closed).');
       return NextResponse.json({ success: false, error: 'Security verification service misconfigured' }, { status: 500 });
     }
 

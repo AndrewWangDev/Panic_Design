@@ -35,10 +35,30 @@ const FAULT_MATRIX_SPEC = {
   mutilationStrategies: ['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'],
   scopes: ['Global', 'Cloud ASNs', 'Cellular', 'Cross-Region', 'Bots Only'],
   observabilityHeaders: {
-    'x-panic-colo': 'Cloudflare edge PoP executing the fault',
+    'x-panic-colo': 'Cloudflare edge PoP executing the request',
     'x-panic-t2': 'Actual injected latency in ms',
-    'x-panic-t3': 'Upstream origin round-trip time in ms'
+    'x-panic-t3': 'Upstream origin round-trip time in ms',
+    'X-Chaos-Executed-Fault': 'Authoritative gateway execution outcome matching ChaosLog.injectedFault (e.g. 502, 504, 429, 444, DROP_444, MUTATION:Type Poisoning, latency, NO_FAULT_TRIGGERED, UPSTREAM_ERROR, PASSTHROUGH, PASSTHROUGH_UPSTREAM_ERROR)',
+    'X-Chaos-Mutilated': 'Set only when payload mutation actually modified the response body',
+    'X-Chaos-Mutation-Skipped': 'Reason why payload mutation was skipped (e.g. empty body, non-JSON, no poisonable fields, compressed, >2 MiB)'
   },
+  executedFaultOutcomes: [
+    '502',
+    '504',
+    '429',
+    '444',
+    'DROP_444',
+    'MUTATION:Empty Shell',
+    'MUTATION:Unexpected EOF',
+    'MUTATION:Type Poisoning',
+    'latency',
+    'NO_FAULT_TRIGGERED',
+    'UPSTREAM_ERROR',
+    'PASSTHROUGH',
+    'PASSTHROUGH_UPSTREAM_ERROR',
+    'TOKEN_MINTED',
+    'TOKEN_REVOKED'
+  ],
   limits: {
     maxConcurrentActiveTokens: 5,
     agentTokenTtlHoursRange: '0.05 to 2.0 (default 0.25)',
@@ -77,7 +97,7 @@ export function createChaosMcpServer(context: ChaosMcpServerContext): McpServer 
     {
       jsonSchemaValidator: new CfWorkerJsonSchemaValidator(),
       instructions:
-        'Use Panic Design MCP tools to manage ephemeral chaos tokens and inspect gateway telemetry. Send actual test HTTP traffic directly to https://gateway.andrewwangdev.com with header X-Chaos-Token: <jwtToken>. Verify simulated loss by correlating the empty HTTP 444 response with gateway audit logs using tokenId, Ray ID, executedAt, and statusCode. Expect injectedFault="latency" for packetLoss hits and injectedFault="444" for direct 444. Treat a timeout, connection failure, HTTP 000, missing response, or unexecuted request alone as inconclusive.'
+        'Use Panic Design MCP tools to manage ephemeral chaos tokens and inspect gateway telemetry. Send actual test HTTP traffic directly to https://gateway.andrewwangdev.com with header X-Chaos-Token: <jwtToken>. Inspect the gateway-owned X-Chaos-Executed-Fault header and correlate with gateway audit logs using tokenId, Ray ID, executedAt, and statusCode. Expect injectedFault="DROP_444" (statusCode=444) for probabilistic packetLoss hits and injectedFault="444" (statusCode=444) for direct 444. Treat a timeout, connection failure, HTTP 000, missing response, or unexecuted request alone as inconclusive.'
     }
   );
 
@@ -88,7 +108,7 @@ export function createChaosMcpServer(context: ChaosMcpServerContext): McpServer 
       title: 'Mint Chaos Token',
       description: `Mint a short-lived signed JWT Chaos Token for injecting simulated faults via https://gateway.andrewwangdev.com.
 
-Use fault="latency" with packetLoss for probabilistic loss per eligible HTTP request, or fault="444" for deterministic injection on eligible requests. Both modes stop upstream forwarding on injection and intentionally return an empty HTTP 444 as an observable signal. Audit entries keep the configured fault type.
+Use fault="latency" with packetLoss for probabilistic loss per eligible HTTP request, or fault="444" for deterministic injection on eligible requests. Both modes stop upstream forwarding on injection and intentionally return an empty HTTP 444 as an observable signal. Gateway responses emit X-Chaos-Executed-Fault and audit entries record the actual executed outcome (DROP_444 for probabilistic loss hits, 444 for direct 444, MUTATION:<strategy> for applied mutations, latency for delay-only runs, NO_FAULT_TRIGGERED when no fault fired, or UPSTREAM_ERROR / PASSTHROUGH*).
 
 Examples:
   - Inject 502 error against api.example.com: targetHost="api.example.com", fault="502"
@@ -244,10 +264,10 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_query_audit_logs',
     {
       title: 'Query Audit Logs',
-      description: 'Query recorded audit events and aggregated metrics. Gateway writes are asynchronous and rate-limited per token. Useful after sending traffic through gateway.andrewwangdev.com: filter by target and/or fault (omit source or note that gateway execution logs inherit the minted token source, e.g. AGENT_API for MCP/REST tokens), then correlate matching entries by tokenId, rayId, and executedAt timestamp.',
+      description: 'Query recorded audit events and aggregated execution metrics. Gateway writes are asynchronous and rate-limited per token. Summary totalInjections and todayInjections count strictly actual executed fault injections (excluding TOKEN_MINTED, TOKEN_REVOKED, PASSTHROUGH, PASSTHROUGH_UPSTREAM_ERROR, UPSTREAM_ERROR, and NO_FAULT_TRIGGERED), while totalAuditEvents reports all records and faultCounts reports actual executed fault dimensions over the recent 500-event window (compound delay+mutation logs increment both the mutation strategy and latency). Filter by target and/or fault (omit source or note that gateway execution logs inherit the minted token source, e.g. AGENT_API for MCP/REST tokens), then correlate matching entries by tokenId, rayId, and executedAt timestamp.',
       inputSchema: z.strictObject({
         source: z.enum(['WEB_DASHBOARD', 'AGENT_API', 'DIRECT_DATA_PLANE']).optional().describe('Optional ingress source filter (MCP/REST-minted tokens inherit source="AGENT_API" in gateway execution logs; omit to inspect all sources)'),
-        fault: z.string().optional().describe('Optional injectedFault filter (e.g. "502", "504", "429", "444", "latency", "TOKEN_MINTED")'),
+        fault: z.string().optional().describe('Optional injectedFault filter. Exact values: "502", "504", "429", "444", "DROP_444", "MUTATION:Empty Shell", "MUTATION:Unexpected EOF", "MUTATION:Type Poisoning", "NO_FAULT_TRIGGERED", "UPSTREAM_ERROR", "PASSTHROUGH_UPSTREAM_ERROR", "TOKEN_MINTED", "TOKEN_REVOKED". Group aliases: "latency" matches the full latency policy family (latency, DROP_444, MUTATION:*, NO_FAULT_TRIGGERED, UPSTREAM_ERROR); "PASSTHROUGH" matches PASSTHROUGH, FAIL_OPEN, and PASSTHROUGH_UPSTREAM_ERROR.'),
         target: z.string().optional().describe('Optional targetUrl substring filter'),
         page: z.number().int().min(1).default(1).describe('1-based page number'),
         limit: z.number().int().min(1).max(50).default(20).describe('Page size (1-50, default 20)')
@@ -370,11 +390,12 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
 
 1. Call \`panic_get_quota_status\` to check remaining active slots and quota.
 2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first). Configure probabilistic loss with fault="latency" and packetLoss. Use fault="444" for deterministic injection.
-3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
+3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`X-Chaos-Executed-Fault\`, \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
 4. Call \`panic_query_audit_logs\` filtering by \`target="${targetHost}"\` (and optionally \`fault\`; omit \`source\` since gateway logs inherit the minted token's \`source\`, e.g. \`AGENT_API\`), then correlate the returned logs using this run's \`tokenId\`, \`rayId\`, and \`executedAt\` timestamp to confirm \`injectedFault\`, \`edgeColo\`, \`statusCode\`, and \`latencyMs\`.
-   - For probabilistic loss, verify the empty HTTP 444 response against a matching gateway execution record with injectedFault="latency" and statusCode=444. Direct 444 has injectedFault="444" and statusCode=444.
+   - For probabilistic loss, verify the empty HTTP 444 response (\`X-Chaos-Executed-Fault: DROP_444\`) against a matching gateway execution record with \`injectedFault="DROP_444"\` and \`statusCode=444\`. Direct 444 has \`injectedFault="444"\` and \`statusCode=444\`.
+   - Filtering with \`fault="latency"\` returns the full active latency policy family (\`latency\`, \`DROP_444\`, \`MUTATION:*\`, \`NO_FAULT_TRIGGERED\`, and \`UPSTREAM_ERROR\`).
    - With packetLoss=0, requests continue without probabilistic loss. With packetLoss=100, every eligible request hits the loss branch. Intermediate values are sampled independently per eligible request, so the observed rate in a finite run can differ from the configured rate. Requests that miss continue through normal degradation and forwarding, with the status determined by subsequent processing.
-   - A timeout, connection failure, HTTP 000, missing response, or unexecuted request alone is inconclusive. Require a matching HTTP 444 and gateway execution record to confirm simulated loss.
+   - A timeout, connection failure, HTTP 000, missing response, or unexecuted request alone is inconclusive. Require a matching HTTP 444, \`X-Chaos-Executed-Fault\`, and gateway execution record to confirm simulated loss.
 5. Call \`panic_revoke_chaos_token\` with the \`tokenId\` once verification finishes so the slot is cleanly released.`
           }
         }

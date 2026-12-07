@@ -150,7 +150,7 @@ describe('Quota Engine: Core Logic & Concurrency Control', () => {
     expect(mockUpdateMany).toHaveBeenCalledTimes(2);
   });
 
-  it('refundQuota should atomically decrement daily and hourly quota inside $transaction (BUG-01)', async () => {
+  it('refundQuota should atomically decrement daily and hourly quota inside $transaction', async () => {
     mockUpdateMany.mockResolvedValue({ count: 1 });
 
     await refundQuota('user-1');
@@ -171,7 +171,7 @@ describe('Quota Engine: Core Logic & Concurrency Control', () => {
     );
   });
 
-  it('refundQuota should skip hourly refund if request crossed hourly window (BUG-02)', async () => {
+  it('refundQuota should skip hourly refund if request crossed hourly window', async () => {
     mockUpdateMany.mockResolvedValue({ count: 1 });
 
     const twoHoursAgoSameDay = new Date();
@@ -198,7 +198,7 @@ describe('Quota Engine: Core Logic & Concurrency Control', () => {
     }
   });
 
-  it('refundQuota should skip both refunds if request crossed calendar day window (BUG-02)', async () => {
+  it('refundQuota should skip both refunds if request crossed calendar day window', async () => {
     mockUpdateMany.mockResolvedValue({ count: 1 });
 
     const yesterday = new Date(Date.now() - 25 * 3600 * 1000);

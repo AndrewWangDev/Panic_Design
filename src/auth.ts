@@ -41,7 +41,7 @@ function getAuthInstance() {
       if (account?.provider === "github") {
         if (!profile?.id) return false;
 
-        // Enforce server-verified Turnstile HMAC proof cookie in production (Fail-Closed PD-SEC-03 / PD-INFO-04)
+        // Enforce server-verified Turnstile HMAC proof cookie in production (Fail-Closed)
         const turnstileSecret = processEnv.TURNSTILE_SECRET_KEY || env.TURNSTILE_SECRET_KEY;
         const proofSecret = processEnv.AUTH_SECRET || env.AUTH_SECRET;
         if (process.env.NODE_ENV === "production") {
@@ -125,7 +125,7 @@ function getAuthInstance() {
           }
         }
 
-        // Post-enrollment cap enforcement against TOCTOU race conditions to guarantee max 100 users (PD-AUTH-01)
+        // Post-enrollment cap enforcement against TOCTOU race conditions to guarantee max 100 users
         if (!existingUser) {
           const postCount = await prisma.user.count({ where: { githubId: { not: null } } });
           if (postCount > 100) {

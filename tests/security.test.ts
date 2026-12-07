@@ -89,7 +89,7 @@ describe('Security: isValidTargetHost', () => {
     expect(isValidTargetHost('app.local')).toBe(false);
     expect(isValidTargetHost('corp.lan')).toBe(false);
     expect(isValidTargetHost('metadata.google.internal')).toBe(false);
-    // Self-referencing service domains & worker loop prevention (PD-AUDIT-01)
+    // Self-referencing service domains & worker loop prevention
     expect(isValidTargetHost('gateway.andrewwangdev.com')).toBe(false);
     expect(isValidTargetHost('panic.andrewwangdev.com')).toBe(false);
     expect(isValidTargetHost('panic.design')).toBe(false);
@@ -260,7 +260,7 @@ describe('Security: resolveHostIps (A + AAAA)', () => {
     expect(res.ips).toEqual([]);
   });
 
-  it('should detect private IPv4 embedded in NAT64 and Teredo IPv6 prefixes (PD-SEC-03)', () => {
+  it('should detect private IPv4 embedded in NAT64 and Teredo IPv6 prefixes', () => {
     expect(isPrivateIp('64:ff9b::127.0.0.1')).toBe(true);
     expect(isPrivateIp('64:ff9b::10.0.0.1')).toBe(true);
     expect(isPrivateIp('64:ff9b::192.168.1.1')).toBe(true);
@@ -272,7 +272,7 @@ describe('Security: resolveHostIps (A + AAAA)', () => {
   });
 });
 
-describe('Security: validateSameOrigin (PD-AUDIT-SEC-01)', () => {
+describe('Security: validateSameOrigin', () => {
   const originalEnv = process.env.NODE_ENV;
 
   afterEach(() => {
@@ -301,7 +301,7 @@ describe('Security: validateSameOrigin (PD-AUDIT-SEC-01)', () => {
     expect(validateSameOrigin(req)).toBe(false);
   });
 
-  it('should reject localhost origin when NODE_ENV is production (PD-AUDIT-SEC-01)', () => {
+  it('should reject localhost origin when NODE_ENV is production', () => {
     (process.env as any).NODE_ENV = 'production';
     const req = new Request('https://panic.andrewwangdev.com/api/user/delete', {
       headers: {

@@ -40,7 +40,7 @@ On the HTTP request path, the gateway emulates L4-style degradation through dela
 | Scope-aware execution | Global or supported request-metadata filters | Matched versus bypassed requests |
 
 > [!NOTE]
-> **Why an HTTP 444 signal?** If the gateway silently dropped a request, a client could not distinguish that injected loss from a request that never reached the gateway or a failed response path. In latency mode, `packetLoss` sets the probability per eligible HTTP request. A hit stops upstream forwarding and returns an empty HTTP 444. Direct `fault="444"` is a separate deterministic policy. A timeout alone is inconclusive; use the response and correlated audit event to verify execution. This emulates loss on the HTTP path, not actual TCP packet drops.
+> **Why an HTTP 444 signal?** If the gateway silently dropped a request, a client could not distinguish that injected loss from a request that never reached the gateway or a failed response path. In latency mode, `packetLoss` sets the probability per eligible HTTP request. A hit stops upstream forwarding, returns an empty HTTP 444 with `X-Chaos-Executed-Fault: DROP_444`, and records `injectedFault="DROP_444"`. Direct `fault="444"` is a separate deterministic policy (`X-Chaos-Executed-Fault: 444` / `injectedFault="444"`). A timeout alone is inconclusive; use the `X-Chaos-Executed-Fault` header and correlated audit event to verify execution. This emulates loss on the HTTP path, not actual TCP packet drops.
 
 ## Quick start
 
@@ -57,7 +57,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" \
   "https://gateway.andrewwangdev.com/health"
 ```
 
-A valid matching 502 policy returns a synthetic HTTP `502`. Use the healthy direct-origin response as a baseline and inspect the `x-panic-*` telemetry, audit entries and RUN visualization. Compare live experiment results and explore hypothetical scenarios with AI What-if.
+A valid matching 502 policy returns a synthetic HTTP `502` with `X-Chaos-Executed-Fault: 502`. Use the healthy direct-origin response as a baseline and inspect `X-Chaos-Executed-Fault`, `x-panic-*` telemetry, audit entries and RUN visualization. Compare live experiment results and explore hypothetical scenarios with AI What-if.
 
 ### 3. Revoke
 

@@ -256,7 +256,7 @@ describe('POST /api/tokens/create validation & pre-flight SSRF guards', () => {
   });
 });
 
-describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-SEC-02, PD-AUDIT-RES-01, PD-AUDIT-API-01)', () => {
+describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
   it('rejects cross-origin request to /api/tokens/revoke with 403', async () => {
     const { POST } = await import('../src/app/api/tokens/revoke/route');
     const req = new Request('https://panic.andrewwangdev.com/api/tokens/revoke', {
@@ -306,7 +306,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(data.error).toBe('Content-Type must be application/json');
   });
 
-  it('enforces burst rate limiting (max 5 requests per 10s) on /api/tokens/test (PD-AUDIT-RES-01)', async () => {
+  it('enforces burst rate limiting (max 5 requests per 10s) on /api/tokens/test', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'burst-tester' } });
     const { POST } = await import('../src/app/api/tokens/test/route');
 
@@ -334,7 +334,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(data6.error).toBe('RATE_LIMIT_EXCEEDED');
   });
 
-  it('rejects cross-origin requests to /api/tokens/test with 403 (PD-AUDIT-04)', async () => {
+  it('rejects cross-origin requests to /api/tokens/test with 403', async () => {
     const { POST } = await import('../src/app/api/tokens/test/route');
     const req = new Request('https://panic.andrewwangdev.com/api/tokens/test', {
       method: 'POST',
@@ -351,7 +351,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(data.error).toBe('Cross-origin request rejected');
   });
 
-  it('rejects deleted user session on /api/tokens/test with 401 instead of 429 (PD-AUDIT-02)', async () => {
+  it('rejects deleted user session on /api/tokens/test with 401 instead of 429', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'deleted-user' } });
     mockUserFindFirst.mockResolvedValueOnce(null);
 
@@ -371,7 +371,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(data.error).toBe('Unauthorized: Account deleted or inactive');
   });
 
-  it('does not deadlock or revoke newly created token when historical corrupted tokens exist (PD-BUG-04)', async () => {
+  it('does not deadlock or revoke newly created token when historical corrupted tokens exist', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValueOnce({ allowed: true });
 
@@ -427,7 +427,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }));
   });
 
-  it('rejects cross-origin requests to /api/tokens/create with 403 (PD-INFO-07)', async () => {
+  it('rejects cross-origin requests to /api/tokens/create with 403', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
     const { POST } = await import('../src/app/api/tokens/create/route');
     const req = new Request('https://panic.andrewwangdev.com/api/tokens/create', {
@@ -448,7 +448,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(json.error).toBe('Forbidden: Cross-Origin Request Blocked');
   });
 
-  it('strictly enforces the 5 active tokens cap under high concurrency race conditions (BUG-03)', async () => {
+  it('strictly enforces the 5 active tokens cap under high concurrency race conditions', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValue({ allowed: true });
 
@@ -544,7 +544,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       const successful = statuses.filter(s => s === 200).length;
       expect(successful).toBe(2);
 
-      // Verify that all 3 initial confirmed tokens were NEVER revoked (PD-NEW-01)
+      // Verify that all 3 initial confirmed tokens were NEVER revoked
       for (let i = 1; i <= 3; i++) {
         const initialTok = tokenDb.find(t => t.id === `tok_initial_${i}`);
         expect(initialTok?.isRevoked).toBe(false);
@@ -554,7 +554,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }
   });
 
-  it('self-revokes only the incoming token when cap is exceeded without revoking existing confirmed tokens (PD-NEW-01)', async () => {
+  it('self-revokes only the incoming token when cap is exceeded without revoking existing confirmed tokens', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValue({ allowed: true });
 
@@ -659,7 +659,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }
   });
 
-  it('prevents TOCTOU overshoot when 2 concurrent requests arrive with 4 existing active tokens (PD-CONC-01)', async () => {
+  it('prevents TOCTOU overshoot when 2 concurrent requests arrive with 4 existing active tokens', async () => {
     mockAuth.mockResolvedValue({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValue({ allowed: true });
 
@@ -954,7 +954,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }
   });
 
-  it('writes bracketed RFC-3986 IPv6 targetUrl to audit log when creating a token for a bare IPv6 target (PD-INFO-06)', async () => {
+  it('writes bracketed RFC-3986 IPv6 targetUrl to audit log when creating a token for a bare IPv6 target', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValueOnce({ allowed: true });
     mockTokenFindMany.mockResolvedValue([]);
@@ -995,7 +995,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     }
   });
 
-  it('preserves older active tokens with full UI fields in GET /api/tokens when >50 newer revoked tokens exist (PD-INFO-07)', async () => {
+  it('preserves older active tokens with full UI fields in GET /api/tokens when >50 newer revoked tokens exist', async () => {
     const { GET } = await import('../src/app/api/tokens/route');
 
     // Unauthenticated rejected
@@ -1049,7 +1049,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
     expect(json.tokens[0].lastUsedAt).toBeTruthy();
   });
 
-  it('honors canonical ttlSeconds over float customTtl in POST /api/tokens/create (PD-F04b) and keeps unknown x-panic-w1 null in POST /api/tokens/test (PD-F03b)', async () => {
+  it('honors canonical ttlSeconds over float customTtl in POST /api/tokens/create and propagates X-Chaos-Executed-Fault and safe W1 parsing in POST /api/tokens/test', async () => {
     const prevEnv = process.env.NODE_ENV;
     (process.env as Record<string, string | undefined>).NODE_ENV = 'development';
     const origFetch = globalThis.fetch;
@@ -1085,7 +1085,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       expect(exp - iat).toBe(420);
       expect(verified.payload.source).toBe('WEB_DASHBOARD');
 
-      // Verify /api/tokens/create rejects ttlSeconds: null and conflicting ttlSeconds vs customTtl (PD-R03)
+      // Verify /api/tokens/create rejects ttlSeconds: null and conflicting ttlSeconds vs customTtl
       const nullTtlRes = await createPost(new Request('https://panic.andrewwangdev.com/api/tokens/create', {
         method: 'POST',
         headers: {
@@ -1118,7 +1118,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
       }));
       expect(conflictTtlRes.status).toBe(400);
 
-      // Verify /api/tokens/test rejects unknown, 0,0, and malformed empty-part headers like ,30 and 120, (PD-F03b, PD-R05)
+      // Verify /api/tokens/test rejects unknown, 0,0, and malformed empty-part headers like ,30 and 120, and propagates X-Chaos-Executed-Fault
       for (const badCoord of ['unknown', '0,0', ',30', '120,']) {
         globalThis.fetch = vi.fn().mockResolvedValueOnce(
           new Response('ok', {
@@ -1128,7 +1128,8 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
               'x-panic-w1': badCoord,
               'x-panic-w3': badCoord,
               'x-panic-t2': '10',
-              'x-panic-t3': '20'
+              'x-panic-t3': '20',
+              'X-Chaos-Executed-Fault': 'MUTATION:Type Poisoning'
             }
           })
         ) as unknown as typeof fetch;
@@ -1145,6 +1146,8 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards (PD-AUDIT-S
         }));
         expect(testRes.status).toBe(200);
         const testJson = await testRes.json();
+        expect(testJson.executedFault).toBe('MUTATION:Type Poisoning');
+        expect(testJson.telemetry.executedFault).toBe('MUTATION:Type Poisoning');
         expect(testJson.telemetry.w1).toBeNull();
         expect(testJson.telemetry.w1Source).toBe('unknown');
         expect(testJson.telemetry.w3).not.toEqual([0, 30]);

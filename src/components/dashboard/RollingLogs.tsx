@@ -131,7 +131,7 @@ export const RollingLogs = () => {
   const fabricIndexRef = useRef(0);
   const isInitialFetchRef = useRef(true);
 
-  // Initial populate for guest or authenticated user scheduled asynchronously after commit (PD-F08b)
+  // Initial populate for guest or authenticated user scheduled asynchronously after commit
   useEffect(() => {
     let cancelled = false;
     const frameId = requestAnimationFrame(() => {

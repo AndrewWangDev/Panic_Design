@@ -1,6 +1,6 @@
 /**
  * HMAC-SHA256 Turnstile verification proof helpers used to couple `/api/turnstile`
- * server-side verification with NextAuth `signIn` (`PD-SEC-03`).
+ * server-side verification with NextAuth `signIn`.
  */
 
 export const TURNSTILE_PROOF_COOKIE_NAME = 'pd_turnstile_proof';

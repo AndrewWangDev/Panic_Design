@@ -6,7 +6,7 @@ import {
   validateAutoFillResponse
 } from '../src/lib/ai-schema';
 
-describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
+describe('AI Schema Runtime Validation Guard', () => {
   describe('AIOps Schema Validation', () => {
     it('should validate and parse a legitimate AIOps response', () => {
       const validPayload = {
@@ -137,7 +137,7 @@ describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
       expect(result.data).toBeNull();
     });
 
-    it('rejects decimal packetLoss and implicit jitter > effective default baseLatency (PD-F04a)', () => {
+    it('rejects decimal packetLoss and implicit jitter > effective default baseLatency', () => {
       const decimalLoss = validateAutoFillResponse({
         status: 'success',
         data: {
@@ -190,7 +190,7 @@ describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
       expect(validImplicitJitter.data?.jitter).toBe(50);
     });
 
-    it('supports Unexpected EOF & Type Poisoning for latency and requires normalized "None" for non-latency (PD-F02, PD-F04a)', () => {
+    it('supports Unexpected EOF & Type Poisoning for latency and requires normalized "None" for non-latency', () => {
       for (const strategy of ['Unexpected EOF', 'Type Poisoning'] as const) {
         const res = validateAutoFillResponse({
           status: 'success',
@@ -248,7 +248,7 @@ describe('AI Schema Runtime Validation Guard (SEC-05)', () => {
       expect(validNormalizedWarning.data?.mutilationStrategy).toBe('None');
     });
 
-    it('supports explicit tokenTtlMinutes and legacy tokenTtl while rejecting mismatched values (PD-R03)', () => {
+    it('supports explicit tokenTtlMinutes and legacy tokenTtl while rejecting mismatched values', () => {
       const explicitMinutes = validateAutoFillResponse({
         status: 'success',
         data: {

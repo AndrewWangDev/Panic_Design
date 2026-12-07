@@ -2,7 +2,7 @@ import { EDGE_TOPOLOGY, findBestColo, interpolateGreatCircle } from '@/lib/lgpa'
 
 /**
  * Shared Chaos Parameter boundaries, canonical integer-second TTL helpers,
- * and LGPA telemetry validation utilities (PD-F04a, PD-F04b, PD-F03b).
+ * execution outcome constants, and LGPA telemetry validation utilities.
  */
 
 export const LATENCY_MIN_MS = 0;
@@ -52,7 +52,7 @@ export function minutesToTtlSeconds(minutes: number): number {
 
 /**
  * Resolves exact canonical integer TTL seconds and derived hours for Web token creation.
- * Explicit contract (`PD-R03`):
+ * Explicit contract:
  * - When `ttlSeconds` is provided (including `null`), it must be an integer in [180, 604800].
  * - When `customTtl` is provided (including `null`), it must be a finite number in [0.05, 168].
  * - When BOTH are provided, rejects conflicting payloads differing by > 30s (allowing 2-decimal UI hour rounding).
@@ -210,7 +210,7 @@ export function isValidNonZeroCoord(coord: unknown): coord is [number, number] {
 /**
  * Strictly parses a `"lng,lat"` header string, rejecting empty components like `",30"`
  * or `"120,"` (which `Number("")` would otherwise coerce to 0), `'0,0'`, `'unknown'`,
- * and out-of-range values (`PD-R05`).
+ * and out-of-range values.
  */
 export function parseCoordHeader(rawHeader: string | null | undefined): [number, number] | null {
   const trimmed = typeof rawHeader === 'string' ? rawHeader.trim() : '';
@@ -228,7 +228,7 @@ export function parseCoordHeader(rawHeader: string | null | undefined): [number,
 
 /**
  * Parses `x-panic-w1` header safely without treating `'0,0'` / `'unknown'` / `',30'` as Null Island
- * and without fabricating LAX when coordinates are missing or unknown (`PD-F03b`, `PD-R05`).
+ * and without fabricating a fallback PoP when coordinates are missing or unknown.
  */
 export function resolveTelemetryW1(
   rawHeader: string | null | undefined,
@@ -261,7 +261,7 @@ export interface LgpaBaselineState {
 
 /**
  * Evaluates LGPA spatial arbitration with explicit W1/W3 coordinate validation
- * BEFORE Hysteresis checks, resetting stale baseline refs whenever coordinates are invalid (`PD-F03b`).
+ * BEFORE Hysteresis checks, resetting stale baseline refs whenever coordinates are invalid.
  */
 export function computeLgpaTelemetryStep(params: {
   t1OneWayMs: number;
@@ -367,7 +367,16 @@ export function computeLgpaTelemetryStep(params: {
 }
 
 /**
- * Canonical ChaosLog.injectedFault execution outcome constants (`PD-005`, `PD-006a`).
+ * Canonical ChaosLog.injectedFault & X-Chaos-Executed-Fault execution outcome constants.
+ *
+ * Semantics contract:
+ * - `NON_INJECTION_LOG_FAULTS`: token lifecycle, fail-open passthrough, natural upstream
+ *   transport failures, and active-scope zero-fault runs. Excluded from `faultCounts`,
+ *   `totalInjections`, and `todayInjections`.
+ * - `LATENCY_FAMILY_EXECUTED_FAULTS`: the complete set of active-scope outcomes produced
+ *   by the `fault="latency"` traffic-degradation policy family (including `NO_FAULT_TRIGGERED`
+ *   and `UPSTREAM_ERROR`, since synthetic 502/504/429/444 policies short-circuit before upstream
+ *   forwarding). Used for `?fault=latency` audit log queries.
  */
 export const EXECUTED_FAULT_MUTATION_PREFIX = 'MUTATION:';
 
@@ -387,6 +396,8 @@ export const LATENCY_FAMILY_EXECUTED_FAULTS = [
   'MUTATION:Empty Shell',
   'MUTATION:Unexpected EOF',
   'MUTATION:Type Poisoning',
+  'NO_FAULT_TRIGGERED',
+  'UPSTREAM_ERROR',
 ] as const;
 
 export const PASSTHROUGH_FAMILY_LOG_FAULTS = [
@@ -395,8 +406,88 @@ export const PASSTHROUGH_FAMILY_LOG_FAULTS = [
   'PASSTHROUGH_UPSTREAM_ERROR',
 ] as const;
 
+export const SHORT_CIRCUIT_EXECUTED_FAULTS = new Set<string>([
+  '502',
+  '504',
+  '429',
+  '444',
+  'DROP_444',
+]);
+
+export interface PostMortemCounters {
+  fastFailCount: number;
+  mutilationCount: number;
+  failOpenCount: number;
+  t1Sum: number;
+  t1Count: number;
+  t3Sum: number;
+  t3Count: number;
+  totalRttSum: number;
+  totalRttCount: number;
+  packetDropCount: number;
+  totalRequests: number;
+  sentCount: number;
+  receivedCount: number;
+}
+
+export interface WebRunOutcomeTelemetry {
+  executedFault?: string | null;
+  t1?: number;
+  t3?: number;
+  totalLatency?: number;
+}
+
 /**
- * Maps a fault code to its canonical UI display label (`PD-007a`).
+ * Updates Web RUN Post-Mortem counters strictly from the Gateway-owned
+ * `X-Chaos-Executed-Fault` header (`executedFault`) rather than inferring
+ * chaos faults from HTTP 502/504/429/444 status codes or response body keywords.
+ */
+export function applyWebRunOutcomeToPostMortem(
+  prev: PostMortemCounters,
+  data: WebRunOutcomeTelemetry
+): PostMortemCounters {
+  const next: PostMortemCounters = { ...prev };
+  next.totalRequests++;
+  next.receivedCount++;
+
+  const outcome = typeof data.executedFault === 'string' ? data.executedFault : null;
+
+  if (outcome === '502' || outcome === '504' || outcome === '429') {
+    next.fastFailCount++;
+  }
+
+  if (outcome === 'PASSTHROUGH' || outcome === 'PASSTHROUGH_UPSTREAM_ERROR' || outcome === 'FAIL_OPEN') {
+    next.failOpenCount++;
+  }
+
+  if (outcome === 'DROP_444' || outcome === '444') {
+    next.packetDropCount++;
+  }
+
+  if (outcome !== null && outcome.startsWith(EXECUTED_FAULT_MUTATION_PREFIX)) {
+    next.mutilationCount++;
+  }
+
+  if (data.t1 !== undefined) {
+    next.t1Sum += data.t1 * 2;
+    next.t1Count++;
+  }
+
+  if ((data.t3 ?? 0) > 0 && (!outcome || !SHORT_CIRCUIT_EXECUTED_FAULTS.has(outcome))) {
+    next.t3Sum += (data.t3 ?? 0) * 2;
+    next.t3Count++;
+  }
+
+  if (data.totalLatency !== undefined) {
+    next.totalRttSum += data.totalLatency;
+    next.totalRttCount++;
+  }
+
+  return next;
+}
+
+/**
+ * Maps a fault code to its canonical UI display label.
  */
 export function formatFaultDisplayName(fault: string | null | undefined): string {
   switch (fault) {
@@ -417,7 +508,7 @@ export function formatFaultDisplayName(fault: string | null | undefined): string
 
 /**
  * Samples a simulated latency point (or `-1` for a probabilistic 444 drop) using the
- * exact same probability distributions implemented in the Data Plane Gateway (`PD-007b`).
+ * exact same probability distributions implemented in the Data Plane Gateway.
  */
 export function sampleSimulatedLatencyMs(
   baseLat: number,
@@ -458,7 +549,7 @@ export interface TokenPreviewDocument {
 
 /**
  * Builds an honest, schema-accurate JWT preview matching `buildChaosJwtClaims()`
- * without fabricated claims or fake signatures (`PD-002c`).
+ * without fabricated claims or fake signatures.
  */
 export function buildTokenPreviewPayload(params: {
   targetHost: string;
@@ -503,7 +594,7 @@ export function buildTokenPreviewPayload(params: {
 
 /**
  * Decodes an actual minted JWT (base64url header + payload) for read-only inspection
- * in the Dashboard preview card (`PD-002c`).
+ * in the Dashboard preview card.
  */
 export function decodeJwtForPreview(jwt: string): TokenPreviewDocument | null {
   try {

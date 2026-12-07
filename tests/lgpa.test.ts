@@ -36,7 +36,7 @@ describe('LGPA Algorithm: Geodesic & Arbitration', () => {
     expect(['SFO', 'SJC']).toContain(result.name);
   });
 
-  describe('interpolateGreatCircle (ALGO-01)', () => {
+  describe('interpolateGreatCircle', () => {
     it('should return start point at fraction 0 and end point at fraction 1', () => {
       const start: [number, number] = [35.6895, 139.6917]; // Tokyo [lat, lng]
       const end: [number, number] = [37.7697, -122.3933]; // SFO [lat, lng]

@@ -444,7 +444,7 @@ describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
     expect(logsJson.result.structuredContent.summary.totalInjections).toBe(1);
   });
 
-  it('shares mint, audit-logs, and revoke-all rate limits across MCP and REST routes (PD-MCP-01)', async () => {
+  it('shares mint, audit-logs, and revoke-all rate limits across MCP and REST routes', async () => {
     const { POST: mcpPost } = await import('../src/app/api/mcp/route');
     const { POST: restMintPost } = await import('../src/app/api/v1/chaos/tokens/route');
     const { GET: restAuditGet } = await import('../src/app/api/audit/logs/route');
@@ -554,7 +554,7 @@ describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
     expect(mcpRevokeJson.result.content[0].text).toContain('RATE_LIMIT_EXCEEDED');
   });
 
-  it('preserves older active tokens when >50 newer revoked tokens exist and reports real-time post-mint counts (PD-MCP-02, PD-MCP-03)', async () => {
+  it('preserves older active tokens when >50 newer revoked tokens exist and reports real-time post-mint counts', async () => {
     const { POST: mcpPost } = await import('../src/app/api/mcp/route');
     const now = Date.now();
 
@@ -622,7 +622,7 @@ describe('Remote MCP Endpoint (/api/mcp) & Tool Suite', () => {
     expect(snapData.activeTokensCount).toBe(2);
     expect(snapData.activeTokens.map((t: any) => t.id)).toEqual(['tok_old_active_2', 'tok_old_active_1']);
 
-    // PD-MCP-03: minting when 2 active tokens exist returns activeTokensCount=3 and remainingSlots=2
+    // Minting when 2 active tokens exist returns activeTokensCount=3 and remainingSlots=2
     mockTokenFindMany
       .mockResolvedValueOnce(olderActive) // pre-check (2)
       .mockResolvedValueOnce([

@@ -242,7 +242,7 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
     });
   });
 
-  it('accurately counts active tokens without take: 50 drift in GET /api/v1/chaos/tokens (PD-AUDIT-BUG-01)', async () => {
+  it('accurately counts active tokens without take: 50 drift in GET /api/v1/chaos/tokens', async () => {
     const now = Date.now();
     // Mock 2 active tokens in the 7-day window
     const activeUnrevoked = [
@@ -287,7 +287,7 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
     expect(json.tokens.length).toBe(50);
   });
 
-  it('does not deadlock or revoke newly created token when historical corrupted tokens exist (PD-BUG-04)', async () => {
+  it('does not deadlock or revoke newly created token when historical corrupted tokens exist', async () => {
     // 5 old corrupted tokens created 2 days ago
     const corruptedOldTokens = Array.from({ length: 5 }, (_, i) => ({
       id: `tok_agent_corrupted_${i}`,
@@ -332,7 +332,7 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
     }));
   });
 
-  it('strictly enforces 5 active tokens cap under high concurrency race conditions on v1/chaos/tokens (BUG-03)', async () => {
+  it('strictly enforces 5 active tokens cap under high concurrency race conditions on v1/chaos/tokens', async () => {
     type MockToken = {
       id: string;
       userId: string;
@@ -443,7 +443,7 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
     }
   });
 
-  it('preserves M2M fractional packetLoss (e.g. 2.5%) and 0.05h TTL contract (PD-F04a, PD-F04b)', async () => {
+  it('preserves M2M fractional packetLoss (e.g. 2.5%) and 0.05h TTL contract', async () => {
     const { POST } = await import('../src/app/api/v1/chaos/tokens/route');
     const res = await POST(new Request('https://panic.andrewwangdev.com/api/v1/chaos/tokens', {
       method: 'POST',

@@ -108,7 +108,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     edgeMeta
   } = input;
 
-  // Shared user-level rate limit across REST and MCP BEFORE DoH/D1 lookups (PD-MCP-01)
+  // Shared user-level rate limit across REST and MCP BEFORE DoH/D1 lookups
   const rate = checkRateLimit(`mint:${userId}`, 15, 60000);
   if (!rate.allowed) {
     const retryAfterSeconds = Math.max(1, Math.ceil(rate.resetMs / 1000));
@@ -212,7 +212,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   const { env } = getCloudflareContext();
   const authSecret = requireChaosJwtSecret(env);
   if (!authSecret) {
-    console.error('[SECURITY FATAL] Dedicated CHAOS_JWT_SECRET is missing. Request rejected (Fail-Closed SEC-03-EXT).');
+    console.error('[SECURITY FATAL] Dedicated CHAOS_JWT_SECRET is missing. Request rejected (Fail-Closed).');
     return {
       ok: false,
       status: 500,
@@ -423,7 +423,7 @@ async function mergeActiveAndHistoricalTokens<T extends { status: string; create
 
 /**
  * Lists recent tokens and ensures ALL currently active (unrevoked & unexpired) tokens
- * within the 7-day window are always included without 50-row truncation blindness (PD-MCP-02).
+ * within the 7-day window are always included without 50-row truncation blindness.
  */
 export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
   const now = Date.now();
@@ -457,7 +457,7 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
 
 /**
  * Lists tokens for the Web Dashboard `/api/tokens` endpoint with full UI fields and
- * active-token preservation identical to MCP/M2M (`PD-INFO-07`).
+ * active-token preservation identical to MCP/M2M.
  */
 export async function listWebChaosTokensForUser(userId: string): Promise<WebChaosTokenListItem[]> {
   const now = Date.now();
@@ -557,7 +557,7 @@ export type RevokeAllChaosTokensResult =
 
 /**
  * Atomically increments User.jwtSalt and marks all unrevoked tokens as revoked in one D1 transaction.
- * Enforces a shared 10 req/min rate limit per user across REST and MCP (PD-MCP-01).
+ * Enforces a shared 10 req/min rate limit per user across REST and MCP.
  */
 export async function revokeAllChaosTokensForUser(
   userId: string,

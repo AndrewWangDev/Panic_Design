@@ -262,7 +262,7 @@ export default function Docs() {
             <tr>
               <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>HTTP 444</td>
               <td style={{ padding: '20px 24px' }}><code style={codeStyle}>Empty body</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The gateway stops upstream forwarding and intentionally returns HTTP 444 as an observable fault signal. When recorded, the corresponding audit event contains <code style={codeStyle}>statusCode=444</code> with <code style={codeStyle}>injectedFault=444</code> in direct mode or <code style={codeStyle}>injectedFault=latency</code> for a Packet Loss hit. Confirm injection by matching the response to the gateway audit record. A timeout or missing response alone is inconclusive.</td>
+              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>The gateway stops upstream forwarding and intentionally returns HTTP 444 as an observable fault signal with <code style={codeStyle}>X-Chaos-Executed-Fault</code>. When recorded, the corresponding audit event contains <code style={codeStyle}>statusCode=444</code> with <code style={codeStyle}>injectedFault=444</code> in direct mode or <code style={codeStyle}>injectedFault=DROP_444</code> for a probabilistic Packet Loss hit. Confirm injection by checking <code style={codeStyle}>X-Chaos-Executed-Fault</code> and matching the response to the gateway audit record. A timeout or missing response alone is inconclusive.</td>
             </tr>
           </tbody>
         </table>

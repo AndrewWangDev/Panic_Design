@@ -45,7 +45,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Not found or unauthorized' }, { status: 404 });
     }
 
-    // Guard against duplicate revocation logs (PD-BUG-03)
+    // Guard against duplicate revocation logs
     if (token.isRevoked) {
       return NextResponse.json({ success: true, message: 'Token is already revoked' });
     }

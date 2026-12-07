@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   aiMinutesToWebTtlState,
+  applyWebRunOutcomeToPostMortem,
   buildTokenPreviewPayload,
   buildWebTtlCreatePayload,
   computeLgpaTelemetryStep,
@@ -11,7 +12,8 @@ import {
   resolveWebTtlSeconds,
   sampleSimulatedLatencyMs,
   WEB_TTL_MINUTES_MAX,
-  WEB_TTL_MINUTES_MIN
+  WEB_TTL_MINUTES_MIN,
+  type PostMortemCounters
 } from '../src/lib/chaosParams';
 
 const mockAiRun = vi.fn();
@@ -55,7 +57,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     mockCheckQuota.mockResolvedValue({ allowed: true });
   });
 
-  it('round-trips EVERY integer minute from 3 to 10080 to exact minutes * 60 seconds (PD-F04b)', () => {
+  it('round-trips EVERY integer minute from 3 to 10080 to exact minutes * 60 seconds', () => {
     for (let minutes = WEB_TTL_MINUTES_MIN; minutes <= WEB_TTL_MINUTES_MAX; minutes++) {
       const state = aiMinutesToWebTtlState(minutes);
       const payload = buildWebTtlCreatePayload({
@@ -71,7 +73,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     }
   });
 
-  it('rejects missing, unknown, 0,0, and empty-component headers (,30 / 120,) without fabricating LAX and resets hysteresis baseline (PD-F03b, PD-R05)', () => {
+  it('rejects missing, unknown, 0,0, and empty-component headers (,30 / 120,) without fabricating fallback coordinates and resets hysteresis baseline', () => {
     expect(parseCoordHeader(',30')).toBeNull();
     expect(parseCoordHeader('120,')).toBeNull();
     expect(parseCoordHeader('NaN,30')).toBeNull();
@@ -124,7 +126,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     });
   });
 
-  it('rejects explicit null or conflicting TTL fields in resolveWebTtlSeconds (PD-R03)', () => {
+  it('rejects explicit null or conflicting TTL fields in resolveWebTtlSeconds', () => {
     expect(resolveWebTtlSeconds({ ttlSeconds: null, customTtl: 1 }).ok).toBe(false);
     expect(resolveWebTtlSeconds({ customTtl: null }).ok).toBe(false);
     expect(resolveWebTtlSeconds({ ttlSeconds: 600, customTtl: 24 }).ok).toBe(false);
@@ -135,7 +137,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     });
   });
 
-  it('autoFill route prompt clarifies supported mutations and normalizes non-latency warning outputs (PD-F02, PD-F04a, PD-R03)', async () => {
+  it('autoFill route prompt clarifies supported mutations and normalizes non-latency warning outputs', async () => {
     mockAiRun.mockResolvedValueOnce({
       response: {
         status: 'warning',
@@ -189,7 +191,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     }
   });
 
-  it('formats 444 accurately, matches DP latency distribution formulas, and builds schema-honest JWT previews (PD-002c, PD-007a, PD-007b)', () => {
+  it('formats 444 accurately, matches DP latency distribution formulas, and builds schema-honest JWT previews', () => {
     expect(formatFaultDisplayName('444')).toBe('444 No Response');
     expect(formatFaultDisplayName('502')).toBe('502 Bad Gateway');
     expect(formatFaultDisplayName('504')).toBe('504 Gateway Timeout');
@@ -232,5 +234,101 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     const decoded = decodeJwtForPreview(`${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ fault: '444', source: 'WEB_DASHBOARD' })}.abcdef1234567890`);
     expect(decoded?.mode).toBe('decoded');
     expect(decoded?.payload.fault).toBe('444');
+  });
+
+  it('drives Web RUN Post-Mortem counters strictly from X-Chaos-Executed-Fault without status-code or body-keyword inference', () => {
+    const empty: PostMortemCounters = {
+      fastFailCount: 0,
+      mutilationCount: 0,
+      failOpenCount: 0,
+      t1Sum: 0,
+      t1Count: 0,
+      t3Sum: 0,
+      t3Count: 0,
+      totalRttSum: 0,
+      totalRttCount: 0,
+      packetDropCount: 0,
+      totalRequests: 0,
+      sentCount: 0,
+      receivedCount: 0
+    };
+
+    // 1. Natural upstream error (HTTP 502) or active no-fault with adversarial body keywords must NOT inflate chaos counters
+    const s1 = applyWebRunOutcomeToPostMortem(empty, {
+      executedFault: 'UPSTREAM_ERROR',
+      t1: 12,
+      t3: 30,
+      totalLatency: 84
+    });
+    expect(s1.fastFailCount).toBe(0);
+    expect(s1.mutilationCount).toBe(0);
+    expect(s1.packetDropCount).toBe(0);
+    expect(s1.failOpenCount).toBe(0);
+    expect(s1.t3Count).toBe(1);
+
+    const s2 = applyWebRunOutcomeToPostMortem(s1, {
+      executedFault: 'NO_FAULT_TRIGGERED',
+      t1: 10,
+      t3: 20,
+      totalLatency: 60
+    });
+    expect(s2.fastFailCount).toBe(0);
+    expect(s2.mutilationCount).toBe(0);
+    expect(s2.packetDropCount).toBe(0);
+    expect(s2.t3Count).toBe(2);
+
+    // 2. Synthetic 502 increments fastFailCount and skips T3 accumulation
+    const s3 = applyWebRunOutcomeToPostMortem(s2, {
+      executedFault: '502',
+      t1: 8,
+      t3: 5,
+      totalLatency: 16
+    });
+    expect(s3.fastFailCount).toBe(1);
+    expect(s3.t3Count).toBe(2);
+
+    // 3. Probabilistic drop (DROP_444) increments packetDropCount and skips T3 accumulation
+    const s4 = applyWebRunOutcomeToPostMortem(s3, {
+      executedFault: 'DROP_444',
+      t1: 9,
+      t3: 0,
+      totalLatency: 18
+    });
+    expect(s4.packetDropCount).toBe(1);
+    expect(s4.fastFailCount).toBe(1);
+    expect(s4.t3Count).toBe(2);
+
+    // 4. Actual mutation increments mutilationCount and preserves T3
+    const s5 = applyWebRunOutcomeToPostMortem(s4, {
+      executedFault: 'MUTATION:Type Poisoning',
+      t1: 11,
+      t3: 25,
+      totalLatency: 150
+    });
+    expect(s5.mutilationCount).toBe(1);
+    expect(s5.t3Count).toBe(3);
+
+    // 5. Fail-open passthrough (including upstream error) increments failOpenCount only
+    const s6 = applyWebRunOutcomeToPostMortem(s5, {
+      executedFault: 'PASSTHROUGH_UPSTREAM_ERROR',
+      t1: 7,
+      t3: 0,
+      totalLatency: 14
+    });
+    expect(s6.failOpenCount).toBe(1);
+    expect(s6.fastFailCount).toBe(1);
+
+    // 6. Missing executedFault (e.g. gateway offline / rejected) increments none of the fault counters
+    const s7 = applyWebRunOutcomeToPostMortem(s6, {
+      executedFault: null,
+      t1: 5,
+      t3: 0,
+      totalLatency: 10
+    });
+    expect(s7.fastFailCount).toBe(1);
+    expect(s7.mutilationCount).toBe(1);
+    expect(s7.packetDropCount).toBe(1);
+    expect(s7.failOpenCount).toBe(1);
+    expect(s7.totalRequests).toBe(7);
   });
 });
