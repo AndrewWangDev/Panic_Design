@@ -4,6 +4,21 @@ import React from 'react';
 
 const releases = [
   {
+    version: "v2.2.0 - Execution Outcome Telemetry, Remote MCP & Security Hardening",
+    date: "December 8, 2026",
+    changes: [
+      { type: "Feature", text: "Launched the native Remote Streamable HTTP MCP endpoint (/api/mcp) exposing chaos token management, audit log queries, fault-matrix resources, and guided resilience experiment prompts." },
+      { type: "Feature", text: "Migrated target-IP geolocation to bundled offline DB-IP City Lite shards served via Cloudflare Workers Assets for deterministic W3 coordinate resolution." },
+      { type: "Feature", text: "Introduced the authoritative X-Chaos-Executed-Fault Gateway header and deterministic 6-tier execution outcome classification (DROP_444, MUTATION:*, latency, NO_FAULT_TRIGGERED, UPSTREAM_ERROR, PASSTHROUGH, PASSTHROUGH_UPSTREAM_ERROR)." },
+      { type: "Feature", text: "Updated Audit Logs summaries and Dashboard Web RUN Post-Mortem metrics to report actual executed faults separately from total audit events and configured token policies." },
+      { type: "Feature", text: "Replaced the Dashboard token mock view with a schema-accurate Token Payload Preview / Decoded JWT inspector, aligned latency distribution previews (Uniform, Normal, Spikes) with Gateway math, and clarified homepage metric disclosures." },
+      { type: "Security", text: "Unified Cloudflare Turnstile verification across all GitHub sign-in entry points, moved Dashboard probe JWT transport to the X-Chaos-Token header, and enabled 180-day scheduled audit log retention cleanup." },
+      { type: "Security", text: "Stripped upstream-supplied x-panic-* and X-Chaos-* diagnostic headers before emitting Gateway telemetry, enforced geographic and non-negative latency bounds on AIOps outputs, and isolated upstream fetch failures from Gateway-internal 500 errors." },
+      { type: "Bugfix", text: "Hardened Type Poisoning across root primitives, arrays, and special JSON property names (such as __proto__), skipped Unexpected EOF on empty bodies, and fixed uppercase bracketed IPv6 host parsing." },
+      { type: "Bugfix", text: "Fixed Turnstile challenge error/timeout/delayed-reset isolation, normalized TOKEN_MINTED audit latency semantics, and guaranteed one-time minted JWT delivery even when the draft form changes mid-flight." }
+    ]
+  },
+  {
     version: "v2.1.0 - Agent Skills, Gateway Safeguards & Audit Updates",
     date: "November 19, 2026",
     changes: [
