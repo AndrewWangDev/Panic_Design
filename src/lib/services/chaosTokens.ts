@@ -317,7 +317,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
         tokenHint,
         edgeColo: edgeMeta?.edgeColo || 'EDGE',
         statusCode: 200,
-        latencyMs: latency,
+        latencyMs: null,
         rayId: edgeMeta?.rayId
       }
     }).catch(err => console.error('Failed to write mint audit log:', err));

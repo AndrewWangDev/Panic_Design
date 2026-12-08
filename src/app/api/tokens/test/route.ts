@@ -106,7 +106,7 @@ export async function POST(req: Request) {
     userId = session.user.id;
 
     const baseUrl = (env as unknown as Record<string, string | undefined>)?.DATA_PLANE_URL || process.env.DATA_PLANE_URL || 'https://gateway.andrewwangdev.com';
-    const gatewayUrl = `${baseUrl.replace(/\/$/, '')}/?token=${encodeURIComponent(token)}`;
+    const gatewayUrl = `${baseUrl.replace(/\/$/, '')}/`;
     
     const startTime = Date.now();
     let status = 0;
@@ -124,7 +124,8 @@ export async function POST(req: Request) {
       const res = await fetch(gatewayUrl, {
         method: 'GET',
         headers: {
-          'Accept': '*/*'
+          'Accept': '*/*',
+          'X-Chaos-Token': token
         },
         redirect: 'manual',
         signal: AbortSignal.timeout(probeTimeoutMs)

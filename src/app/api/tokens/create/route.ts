@@ -270,7 +270,7 @@ export async function POST(req: Request) {
           tokenId: token.id,
           tokenHint,
           statusCode: 200,
-          latencyMs: effLatency
+          latencyMs: null
         }
       }).catch(err => console.warn('Failed to record web token minting audit:', err));
     }

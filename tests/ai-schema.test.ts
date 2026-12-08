@@ -66,6 +66,44 @@ describe('AI Schema Runtime Validation Guard', () => {
       expect(result.error_message).toContain('failed strict schema validation');
       expect(result.map_data).toBeNull();
     });
+
+    it('should reject negative latencies and out-of-range geographic coordinates while allowing valid large simulated delays', () => {
+      const negLatency = validateAIOpsResponse({
+        map_data: { T1: -5, T2: 100, T3: 20 }
+      });
+      expect(negLatency.error_code).toBe('OUT_OF_SCOPE');
+      expect(negLatency.map_data).toBeNull();
+
+      const badLng = validateAIOpsResponse({
+        map_data: { T1: 10, T2: 0, T3: 10, W1: [181, 35] }
+      });
+      expect(badLng.error_code).toBe('OUT_OF_SCOPE');
+
+      const badLat = validateAIOpsResponse({
+        map_data: { T1: 10, T2: 0, T3: 10, W2: [120, -91] }
+      });
+      expect(badLat.error_code).toBe('OUT_OF_SCOPE');
+
+      const nonFinite = validateAIOpsResponse({
+        map_data: { T1: Number.POSITIVE_INFINITY, T2: 0, T3: 10 }
+      });
+      expect(nonFinite.error_code).toBe('OUT_OF_SCOPE');
+
+      const validExtreme = validateAIOpsResponse({
+        map_data: {
+          T1: 0,
+          T2: 15000,
+          T3: 450,
+          W1: [-180, -90],
+          W2: [0, 0],
+          W3: [180, 90]
+        }
+      });
+      expect(validExtreme.error_code).toBeNull();
+      expect(validExtreme.map_data?.T2).toBe(15000);
+      expect(validExtreme.map_data?.W1).toEqual([-180, -90]);
+      expect(validExtreme.map_data?.W3).toEqual([180, 90]);
+    });
   });
 
   describe('AutoFill Schema Validation', () => {

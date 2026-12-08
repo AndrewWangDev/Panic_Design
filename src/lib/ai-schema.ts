@@ -17,13 +17,18 @@ import {
  * Protects frontend state against LLM hallucinations, schema drift, and boundary violations.
  */
 
+const GeoCoordinateSchema = z.tuple([
+  z.number().finite().min(-180).max(180),
+  z.number().finite().min(-90).max(90)
+]);
+
 export const AIOpsMapDataSchema = z.object({
-  T1: z.number().default(0),
-  T2: z.number().default(0),
-  T3: z.number().default(0),
-  W1: z.tuple([z.number(), z.number()]).nullable().default(null),
-  W2: z.tuple([z.number(), z.number()]).nullable().default(null),
-  W3: z.tuple([z.number(), z.number()]).nullable().default(null),
+  T1: z.number().finite().min(0).default(0),
+  T2: z.number().finite().min(0).default(0),
+  T3: z.number().finite().min(0).default(0),
+  W1: GeoCoordinateSchema.nullable().default(null),
+  W2: GeoCoordinateSchema.nullable().default(null),
+  W3: GeoCoordinateSchema.nullable().default(null),
   w2_colo: z.string().default(''),
   flag_1: z.boolean().default(false),
   flag_2: z.boolean().default(false),

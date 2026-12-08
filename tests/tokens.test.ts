@@ -987,7 +987,8 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
       expect(mockChaosLogCreate).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({
           targetUrl: 'https://[2606:4700:4700::1111]',
-          injectedFault: 'TOKEN_MINTED'
+          injectedFault: 'TOKEN_MINTED',
+          latencyMs: null
         })
       }));
     } finally {
@@ -1118,9 +1119,9 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
       }));
       expect(conflictTtlRes.status).toBe(400);
 
-      // Verify /api/tokens/test rejects unknown, 0,0, and malformed empty-part headers like ,30 and 120, and propagates X-Chaos-Executed-Fault
+      // Verify /api/tokens/test sends JWT via X-Chaos-Token header (not query string), rejects unknown/0,0/malformed coords, and propagates X-Chaos-Executed-Fault
       for (const badCoord of ['unknown', '0,0', ',30', '120,']) {
-        globalThis.fetch = vi.fn().mockResolvedValueOnce(
+        const fetchMock = vi.fn().mockResolvedValueOnce(
           new Response('ok', {
             status: 200,
             headers: {
@@ -1132,7 +1133,8 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
               'X-Chaos-Executed-Fault': 'MUTATION:Type Poisoning'
             }
           })
-        ) as unknown as typeof fetch;
+        );
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
 
         const { POST: testPost } = await import('../src/app/api/tokens/test/route');
         const testRes = await testPost(new Request('https://panic.andrewwangdev.com/api/tokens/test', {
@@ -1145,6 +1147,9 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
           body: JSON.stringify({ token: data.jwt })
         }));
         expect(testRes.status).toBe(200);
+        const [calledUrl, calledInit] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(calledUrl).not.toContain('token=');
+        expect((calledInit.headers as Record<string, string>)['X-Chaos-Token']).toBe(data.jwt);
         const testJson = await testRes.json();
         expect(testJson.executedFault).toBe('MUTATION:Type Poisoning');
         expect(testJson.telemetry.executedFault).toBe('MUTATION:Type Poisoning');

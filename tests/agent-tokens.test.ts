@@ -213,7 +213,8 @@ describe('Agent M2M Tokens Endpoint (POST & DELETE /api/v1/chaos/tokens)', () =>
     expect(mockChaosLogCreate).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({
         source: 'AGENT_API',
-        injectedFault: 'TOKEN_MINTED'
+        injectedFault: 'TOKEN_MINTED',
+        latencyMs: null
       })
     }));
   });

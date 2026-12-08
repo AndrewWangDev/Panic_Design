@@ -54,13 +54,3 @@ next-env.d.ts
 .wrangler
 wrangler.toml
 !wrangler.example.toml
-
-# Temporary dumps and scripts
-ec2.txt
-append-css*.js
-update-css.js
-
-# Local workspace and development overrides
-AGENTS.md
-CLAUDE.md
-.claude/
