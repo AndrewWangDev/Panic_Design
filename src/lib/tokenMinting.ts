@@ -331,10 +331,6 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
 
   const jwt = await signJwt(token.id);
   const tokenHint = `eyJhbGci...${jwt.slice(-4)}`;
-  await prisma.token.update({
-    where: { id: token.id },
-    data: { tokenHint }
-  });
 
   const postCheckTokens = await prisma.token.findMany({
     where: {
@@ -352,22 +348,22 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
   });
 
   const postNowMs = Date.now();
-  const activeTokens: Array<{ id: string; isConfirmed: boolean; createdAtMs: number }> = [];
+  const activeTokens: Array<{ id: string; createdAtMs: number }> = [];
   for (const t of postCheckTokens) {
     const ttlH = resolveTokenTtlHours(t.config);
     const expMs = new Date(t.createdAt).getTime() + ttlH * 3600 * 1000;
     if (expMs > postNowMs) {
       activeTokens.push({
         id: t.id,
-        isConfirmed: Boolean(t.tokenHint && t.tokenHint !== ''),
         createdAtMs: new Date(t.createdAt).getTime()
       });
     }
   }
 
   if (activeTokens.length > cap) {
+    // Sort strictly by immutable (createdAtMs, id) so concurrent callers always compute
+    // an identical deterministic total order regardless of async signJwt completion order.
     activeTokens.sort((a, b) => {
-      if (a.isConfirmed !== b.isConfirmed) return a.isConfirmed ? -1 : 1;
       if (a.createdAtMs !== b.createdAtMs) return a.createdAtMs - b.createdAtMs;
       return a.id.localeCompare(b.id);
     });
@@ -381,6 +377,11 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
       return { created: false };
     }
   }
+
+  await prisma.token.update({
+    where: { id: token.id },
+    data: { tokenHint }
+  });
 
   return {
     created: true,

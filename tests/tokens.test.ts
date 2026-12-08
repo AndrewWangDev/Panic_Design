@@ -758,6 +758,80 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
       for (let i = 1; i <= 4; i++) {
         expect(tokenDb.find(t => t.id === `tok_exist_${i}`)?.isRevoked).toBe(false);
       }
+
+      // Deterministic reversed-signJwt completion order: even when request 2 signs before request 1,
+      // both must compute the exact same immutable (createdAt, id) total order (never [created, created]).
+      const { mintTokenWithCap } = await import('../src/lib/tokenMinting');
+      const reversedDb: MockToken[] = [];
+      for (let i = 1; i <= 4; i++) {
+        reversedDb.push({
+          id: `tok_rev_exist_${i}`,
+          userId: 'user_1',
+          targetHost: 'example.com',
+          config: JSON.stringify({ fault: '502', ttlHours: 1 }),
+          tokenHint: `hint_${i}`,
+          issuedWithSalt: 0,
+          isRevoked: false,
+          createdAt: new Date(Date.now() - (50 - i) * 1000)
+        });
+      }
+      let revSeq = 1;
+      const revPrisma = {
+        token: {
+          create: async ({ data }: any) => {
+            const row: MockToken = {
+              id: `tok_rev_new_${revSeq++}`,
+              userId: data.userId,
+              targetHost: data.targetHost,
+              config: data.config,
+              tokenHint: data.tokenHint,
+              issuedWithSalt: data.issuedWithSalt,
+              isRevoked: false,
+              createdAt: new Date()
+            };
+            reversedDb.push(row);
+            return { ...row };
+          },
+          update: async ({ where, data }: any) => {
+            const t = reversedDb.find(x => x.id === where.id);
+            if (t) {
+              if (data.isRevoked !== undefined) t.isRevoked = data.isRevoked;
+              if (data.tokenHint !== undefined) t.tokenHint = data.tokenHint;
+            }
+            return t ? { ...t } : null;
+          },
+          findMany: async () => reversedDb.filter(t => !t.isRevoked).map(t => ({ ...t }))
+        }
+      } as any;
+
+      const [r1, r2] = await Promise.all([
+        mintTokenWithCap({
+          d1: null,
+          prisma: revPrisma,
+          userId: 'user_1',
+          targetHost: '1.1.1.1',
+          config: JSON.stringify({ fault: '502', ttlHours: 1 }),
+          issuedWithSalt: 0,
+          maxActiveWindowStart: new Date(Date.now() - 8 * 86400 * 1000),
+          signJwt: async (id) => {
+            await new Promise((r) => setTimeout(r, 30));
+            return `eyJhbGci.r1.${id}`;
+          }
+        }),
+        mintTokenWithCap({
+          d1: null,
+          prisma: revPrisma,
+          userId: 'user_1',
+          targetHost: '1.1.1.1',
+          config: JSON.stringify({ fault: '502', ttlHours: 1 }),
+          issuedWithSalt: 0,
+          maxActiveWindowStart: new Date(Date.now() - 8 * 86400 * 1000),
+          signJwt: async (id) => `eyJhbGci.r2.${id}`
+        })
+      ]);
+
+      expect([r1.created, r2.created].sort()).toEqual([false, true]);
+      expect(reversedDb.filter(t => !t.isRevoked)).toHaveLength(5);
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
