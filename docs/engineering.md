@@ -92,6 +92,10 @@ Review the generated files, update the dataset source/version in [`public/geoip/
 
 The map uses `world-atlas@2.0.2` `countries-110m.json`, bundled unchanged as `public/world-110m.json`. The topology is derived from Natural Earth public-domain data. The [bundled notice](../public/world-110m.LICENSE.txt) includes the World Atlas ISC license and source details.
 
+### AI model attribution
+
+Built with Llama. AI-assisted capabilities use Meta Llama 4 Scout via Cloudflare Workers AI.
+
 ## 5. Security and residual risk
 
 | Area | Implementation and boundary |

@@ -98,6 +98,10 @@ python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
 
 底图使用 `world-atlas@2.0.2` 的 `countries-110m.json`，以 `public/world-110m.json` 文件名原样发布。拓扑数据源自 Natural Earth 的公有领域数据。[随附声明](../public/world-110m.LICENSE.txt)保留 World Atlas 的 ISC 授权及来源信息。
 
+### AI 模型署名
+
+Built with Llama. AI-assisted capabilities use Meta Llama 4 Scout via Cloudflare Workers AI.（AI 辅助功能通过 Cloudflare Workers AI 调用 Meta Llama 4 Scout。）
+
 ## 5. 安全与剩余风险
 
 | 领域 | 实现及边界 |

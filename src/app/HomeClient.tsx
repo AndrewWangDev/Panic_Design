@@ -368,6 +368,11 @@ function HomeContent() {
           </div>
         </div>
 
+        <div className={styles.metricsNote}>
+          <div>&ldquo;Edge Locations&rdquo; refers to the global network where Cloudflare Workers run.</div>
+          <div>&ldquo;Auth Latency&rdquo; is derived from observability metrics; Actual latency may be influenced by environmental factors.</div>
+        </div>
+
         <footer className={styles.footer}>
           <div className={styles.footerLinks}>
             <a href="#" className={styles.footerLink}>© 2026 Panic.Design</a>

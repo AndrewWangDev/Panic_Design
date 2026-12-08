@@ -123,19 +123,28 @@ function renderFaultBadges(log: LogItem) {
     return <span className={styles.badgeRed}>HTTP 444 Loss Signal</span>;
   }
   if (fault === 'latency') {
-    const lat = policy?.latency ?? log.latencyMs ?? 0;
+    const executedLat = log.latencyMs ?? policy?.latency ?? 0;
     const jit = policy?.jitter ?? 0;
     const drop = policy?.packetLoss ?? 0;
     const dist = policy?.distribution;
     const mut = policy?.mutilationStrategy;
+    const policyParts: string[] = [];
+    if (jit > 0) policyParts.push(`Jit ±${jit}ms`);
+    if (dist) policyParts.push(dist);
+    if (drop > 0) policyParts.push(`Drop ${drop}%`);
+    if (mut && mut !== 'None') policyParts.push(mut);
 
     return (
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <span className={styles.badgeAmber}>Lat: {lat}ms</span>
-        {jit > 0 && <span className={styles.badgeAmber}>Jit: ±{jit}ms</span>}
-        {drop > 0 && <span className={styles.badgeRed}>Drop: {drop}%</span>}
-        {dist && <span className={styles.badgeNeutral}>{dist}</span>}
-        {mut && mut !== 'None' && <span className={styles.badgeRed}>{mut}</span>}
+        <span className={styles.badgeAmber}>Lat: {executedLat}ms</span>
+        {policyParts.length > 0 && (
+          <span
+            className={styles.badgeNeutral}
+            title="Configured token policy (does not imply drop or mutation executed on this request)"
+          >
+            Configured Policy: {policyParts.join(' · ')}
+          </span>
+        )}
       </div>
     );
   }
