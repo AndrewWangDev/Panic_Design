@@ -1,7 +1,7 @@
 "use client";
 
 import { LocalizedText, useLanguage } from '@/components/LanguageProvider';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import {
   X,
@@ -29,25 +29,32 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabType>('mcp');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    if (isOpen) {
-      window.addEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'hidden';
-    }
+    const prevOverflow = document.body.style.overflow;
+    window.addEventListener('keydown', handleKeyDown);
+    document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = 'unset';
+      document.body.style.overflow = prevOverflow;
     };
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [activeTab, isOpen]);
 
   if (!isOpen) return null;
 
   const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
+    navigator.clipboard?.writeText(text).catch(() => {});
     setCopiedKey(key);
     setTimeout(() => {
       setCopiedKey(null);
@@ -76,7 +83,13 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
   const mcpClaudeCmd = `claude mcp add --transport http panic-design https://panic.andrewwangdev.com/api/mcp --header "Authorization: Bearer $PANIC_DESIGN_API_KEY"`;
 
   return (
-    <div className={styles.overlay} onClick={onClose} role="dialog" aria-modal="true">
+    <div
+      className={styles.overlay}
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="agent-skill-modal-title"
+    >
       <div className={styles.modal} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className={styles.header}>
@@ -86,7 +99,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               <Sparkles size={12} />
               <span>{t("M2M Agent Skills")}</span>
             </div>
-            <h2 className={styles.title}>{t("Connect Panic Design to AI Agents")}</h2>
+            <h2 id="agent-skill-modal-title" className={styles.title}>{t("Connect Panic Design to AI Agents")}</h2>
             <p className={styles.subtitle}>
               {t("Equip Cursor, Claude Code, Codex, or Antigravity with edge chaos injection superpowers.")}
             </p>
@@ -143,7 +156,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
         </div>
 
         {/* Tab Body */}
-        <div className={styles.body}>
+        <div ref={bodyRef} className={styles.body}>
           {activeTab === 'mcp' && (
             <>
               <p className={styles.tabDesc}>
@@ -183,8 +196,8 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 <div className={styles.codeLabel}>
                   <span>{t("2. MCP JSON example for Cursor (.cursor/mcp.json)")}</span>
                 </div>
-                <div className={styles.codeBox}>
-                  <pre className={styles.codeText} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mcpJsonConfig}</pre>
+                <div className={`${styles.codeBox} ${styles.codeBoxMultiline}`}>
+                  <pre className={`${styles.codeText} ${styles.codePre}`}>{mcpJsonConfig}</pre>
                   <button
                     className={`${styles.copyBtn} ${copiedKey === 'mcp-json' ? styles.copiedBtn : ''}`}
                     onClick={() => copyToClipboard(mcpJsonConfig, 'mcp-json')}

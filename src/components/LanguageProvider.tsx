@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { translate, type Language, type MessageKey, type Translate } from '@/lib/i18n';
 
 export const LANGUAGE_STORAGE_KEY = 'panic-design-language';
@@ -133,7 +133,13 @@ export function useLanguage() {
 
 export function LocalizedText({ message, slots }: { message: MessageKey; slots: Readonly<Record<string, ReactNode>> }) {
   const { t } = useLanguage();
-  return Children.toArray(t(message).split(/(\{\w+\})/).map((part, index) =>
-    index % 2 === 0 ? part : slots[part.slice(1, -1)]
-  ));
+  return (
+    <>
+      {t(message)
+        .split(/(\{\w+\})/)
+        .map((part, index) => (
+          <Fragment key={index}>{index % 2 === 0 ? part : slots[part.slice(1, -1)]}</Fragment>
+        ))}
+    </>
+  );
 }
