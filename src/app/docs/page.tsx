@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity } from 'lucide-react';
+import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity, ArrowRight, Globe, Route, Server } from 'lucide-react';
+import styles from './docs.module.css';
+
+const topologyNodes = [
+  { id: 'W1', icon: Globe, title: 'Edge ingress', detail: 'Client requests enter the Panic Design Gateway.' },
+  { id: 'W2', icon: Route, title: 'Proxy stage', detail: 'LGPA models the location of this hop.' },
+  { id: 'W3', icon: Server, title: 'Target host', detail: 'Your backend receives forwarded requests.' },
+];
 
 export default function Docs() {
   const [activeSection, setActiveSection] = useState('auth');
@@ -33,26 +40,30 @@ export default function Docs() {
     <div style={{ backgroundColor: 'var(--bg)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif', minHeight: '100vh', paddingBottom: '120px' }}>
       
       {/* 1. Global Hero Section (Aligned with Dashboard) */}
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '40px 40px 40px 40px' }}>
+      <div className={styles.hero}>
         <h1 style={{ fontSize: '3rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-1px', margin: '0 0 12px 0' }}>API Documentation</h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', margin: '0 0 40px 0', maxWidth: '600px' }}>
           Integrating panic.design requires zero code changes.
         </p>
         
-        <pre style={{ 
-          background: 'rgba(255,255,255,0.02)', 
-          border: '1px solid rgba(255,255,255,0.05)', 
-          padding: '24px', 
-          borderRadius: '12px', 
-          fontFamily: 'var(--font-mono), monospace', 
-          fontSize: '0.8rem', 
-          color: '#71717a',
-          overflowX: 'auto',
-          lineHeight: 1.6
-        }}>
-{`[ Your Backend ]  ◄─────►  [ panic.design Edge Gateway ]  ◄─────►  [ External Client ]
- (Target Host)                (Global W2 Proxy Nodes)                (W1 Ingress)`}
-        </pre>
+        <figure className={styles.topology} aria-labelledby="experiment-topology">
+          <figcaption id="experiment-topology" className={styles.topologyCaption}>Experiment topology</figcaption>
+          <ol className={styles.topologyTrack}>
+            {topologyNodes.map(({ id, icon: Icon, title, detail }, index) => (
+              <li key={id} className={styles.topologyNode} data-node={id}>
+                <div className={styles.nodeHeader}>
+                  <span className={styles.nodeIcon} aria-hidden="true"><Icon size={20} strokeWidth={1.65} /></span>
+                  <span className={styles.nodeId}>{id}</span>
+                </div>
+                <div className={styles.nodeTitle}>{title}</div>
+                <p className={styles.nodeDetail}>{detail}</p>
+                {index < topologyNodes.length - 1 && (
+                  <span className={styles.connector} aria-hidden="true"><ArrowRight size={14} /></span>
+                )}
+              </li>
+            ))}
+          </ol>
+        </figure>
       </div>
 
       {/* 2. Split-Pane Layout */}

@@ -91,7 +91,7 @@
 /* KPI Summary Cards */
 .kpiGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 16px;
   margin-bottom: 32px;
 }
@@ -119,6 +119,11 @@
   font-weight: 700;
   font-family: var(--font-mono);
   color: var(--text-primary);
+}
+
+.kpiHost {
+  font-size: 20px;
+  overflow-wrap: anywhere;
 }
 
 .kpiSub {

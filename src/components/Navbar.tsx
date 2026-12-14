@@ -47,7 +47,7 @@ export default function Navbar() {
             <Menu size={20} />
           </button>
           <Link href="/" className={styles.logo}>
-            <span className="glow-text">panic.</span>design
+            <span className="glow-text">Panic</span> Design
           </Link>
           <div className={`${styles.links} ${isMobileMenuOpen ? styles.mobileOpen : ''}`}>
             <Link href="/dashboard" className={`${styles.link} ${pathname === '/dashboard' ? styles.active : ''}`}>Dashboard</Link>

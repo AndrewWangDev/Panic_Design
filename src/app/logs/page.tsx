@@ -406,8 +406,13 @@ export default function AuditLogsPage() {
 
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>Top Target Host</div>
-          <div className={styles.kpiValue} style={{ fontSize: '20px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {topHost}
+          <div className={`${styles.kpiValue} ${styles.kpiHost}`}>
+            {topHost.split(/(?<=\.)/).map((label, index) => (
+              <React.Fragment key={index}>
+                {index > 0 && <wbr />}
+                {label}
+              </React.Fragment>
+            ))}
           </div>
           <div className={styles.kpiSub}>
             {topHostCount > 0 ? `${topHostCount} requests directed here` : 'No traffic recorded'}
