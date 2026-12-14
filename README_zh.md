@@ -164,7 +164,7 @@ LGPA 结合入口 PoP 的地理位置、目标 IP 坐标和由 15 个节点组�
 
 ## 自主部署
 
-需要 Node.js 22.12+、Cloudflare Workers、D1、Workers AI、GitHub OAuth 和 Turnstile。控制面、数据面独立部署，共享 D1 数据库及专用 `CHAOS_JWT_SECRET`。
+需要 Node.js 22.19+、Cloudflare Workers、D1、Workers AI、GitHub OAuth 和 Turnstile。控制面、数据面独立部署，共享 D1 数据库及专用 `CHAOS_JWT_SECRET`。
 
 ```bash
 git clone https://github.com/AndrewWangDev/Panic_Design.git

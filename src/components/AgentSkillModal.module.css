@@ -274,6 +274,12 @@
   border-color: rgba(16, 185, 129, 0.4) !important;
 }
 
+.copyFailedBtn {
+  background: rgba(245, 158, 11, 0.14) !important;
+  color: #fbbf24 !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+}
+
 .tipBox {
   background: rgba(255, 255, 255, 0.02);
   border: 1px dashed rgba(255, 255, 255, 0.12);

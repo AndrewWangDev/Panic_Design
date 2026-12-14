@@ -7,6 +7,7 @@ import {
   X,
   Copy,
   Check,
+  AlertCircle,
   Bot,
   Terminal,
   Cpu,
@@ -24,12 +25,37 @@ interface AgentSkillModalProps {
 }
 
 type TabType = 'mcp' | 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
+type CopyFeedbackState = { key: string; status: 'copied' | 'failed' } | null;
+
+export async function writeTextToClipboard(
+  text: string,
+  clipboard?: Pick<Clipboard, 'writeText'> | null
+): Promise<boolean> {
+  const target = clipboard !== undefined
+    ? clipboard
+    : typeof navigator !== 'undefined'
+      ? navigator.clipboard
+      : null;
+
+  if (!target || typeof target.writeText !== 'function') {
+    return false;
+  }
+
+  try {
+    await target.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProps) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabType>('mcp');
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<CopyFeedbackState>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyRequestSeqRef = useRef(0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -42,6 +68,12 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
+      copyRequestSeqRef.current += 1;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      setCopyFeedback(null);
     };
   }, [isOpen, onClose]);
 
@@ -53,12 +85,51 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
   if (!isOpen) return null;
 
-  const copyToClipboard = (text: string, key: string) => {
-    navigator.clipboard?.writeText(text).catch(() => {});
-    setCopiedKey(key);
-    setTimeout(() => {
-      setCopiedKey(null);
-    }, 2000);
+  const copyToClipboard = async (text: string, key: string) => {
+    const requestSeq = ++copyRequestSeqRef.current;
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+
+    const succeeded = await writeTextToClipboard(text);
+    if (copyRequestSeqRef.current !== requestSeq) return;
+
+    setCopyFeedback({ key, status: succeeded ? 'copied' : 'failed' });
+    copyTimerRef.current = setTimeout(() => {
+      if (copyRequestSeqRef.current === requestSeq) {
+        setCopyFeedback(null);
+        copyTimerRef.current = null;
+      }
+    }, succeeded ? 2000 : 3500);
+  };
+
+  const renderCopyButton = (text: string, key: string) => {
+    const status = copyFeedback?.key === key ? copyFeedback.status : null;
+    return (
+      <button
+        type="button"
+        aria-live="polite"
+        className={`${styles.copyBtn} ${status === 'copied' ? styles.copiedBtn : status === 'failed' ? styles.copyFailedBtn : ''}`}
+        onClick={() => {
+          void copyToClipboard(text, key);
+        }}
+      >
+        {status === 'copied' ? (
+          <>
+            <Check size={13} /> {t("Copied!")}
+          </>
+        ) : status === 'failed' ? (
+          <>
+            <AlertCircle size={13} /> {t("Copy failed — copy manually")}
+          </>
+        ) : (
+          <>
+            <Copy size={13} /> {t("Copy")}
+          </>
+        )}
+      </button>
+    );
   };
 
   const cursorSkillCmd = `mkdir -p .cursor/skills/panic-design-chaos && curl -sSL https://panic.andrewwangdev.com/SKILL.md -o .cursor/skills/panic-design-chaos/SKILL.md`;
@@ -175,20 +246,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{mcpEndpoint}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'mcp-url' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(mcpEndpoint, 'mcp-url')}
-                  >
-                    {copiedKey === 'mcp-url' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(mcpEndpoint, 'mcp-url')}
                 </div>
               </div>
 
@@ -198,20 +256,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={`${styles.codeBox} ${styles.codeBoxMultiline}`}>
                   <pre className={`${styles.codeText} ${styles.codePre}`}>{mcpJsonConfig}</pre>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'mcp-json' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(mcpJsonConfig, 'mcp-json')}
-                  >
-                    {copiedKey === 'mcp-json' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(mcpJsonConfig, 'mcp-json')}
                 </div>
               </div>
 
@@ -221,20 +266,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{mcpClaudeCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'mcp-claude' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(mcpClaudeCmd, 'mcp-claude')}
-                  >
-                    {copiedKey === 'mcp-claude' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(mcpClaudeCmd, 'mcp-claude')}
                 </div>
               </div>
 
@@ -260,20 +292,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{cursorSkillCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'cursor-skill-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(cursorSkillCmd, 'cursor-skill-cmd')}
-                  >
-                    {copiedKey === 'cursor-skill-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(cursorSkillCmd, 'cursor-skill-cmd')}
                 </div>
               </div>
 
@@ -283,20 +302,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{cursorSharedCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'cursor-shared-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(cursorSharedCmd, 'cursor-shared-cmd')}
-                  >
-                    {copiedKey === 'cursor-shared-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(cursorSharedCmd, 'cursor-shared-cmd')}
                 </div>
               </div>
 
@@ -324,20 +330,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{claudeCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'claude-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(claudeCmd, 'claude-cmd')}
-                  >
-                    {copiedKey === 'claude-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(claudeCmd, 'claude-cmd')}
                 </div>
               </div>
 
@@ -347,20 +340,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{envCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'claude-env' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(envCmd, 'claude-env')}
-                  >
-                    {copiedKey === 'claude-env' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(envCmd, 'claude-env')}
                 </div>
               </div>
             </>
@@ -381,20 +361,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{codexCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'codex-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(codexCmd, 'codex-cmd')}
-                  >
-                    {copiedKey === 'codex-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(codexCmd, 'codex-cmd')}
                 </div>
               </div>
 
@@ -404,20 +371,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{envCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'codex-env' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(envCmd, 'codex-env')}
-                  >
-                    {copiedKey === 'codex-env' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(envCmd, 'codex-env')}
                 </div>
               </div>
             </>
@@ -435,20 +389,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{antigravityGlobalCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'antigravity-global-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(antigravityGlobalCmd, 'antigravity-global-cmd')}
-                  >
-                    {copiedKey === 'antigravity-global-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(antigravityGlobalCmd, 'antigravity-global-cmd')}
                 </div>
               </div>
 
@@ -458,20 +399,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{antigravityWorkspaceCmd}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'antigravity-ws-cmd' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(antigravityWorkspaceCmd, 'antigravity-ws-cmd')}
-                  >
-                    {copiedKey === 'antigravity-ws-cmd' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(antigravityWorkspaceCmd, 'antigravity-ws-cmd')}
                 </div>
               </div>
 
@@ -496,20 +424,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{rawUrl}</div>
-                  <button
-                    className={`${styles.copyBtn} ${copiedKey === 'raw-url' ? styles.copiedBtn : ''}`}
-                    onClick={() => copyToClipboard(rawUrl, 'raw-url')}
-                  >
-                    {copiedKey === 'raw-url' ? (
-                      <>
-                        <Check size={13} /> {t("Copied!")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy size={13} /> {t("Copy")}
-                      </>
-                    )}
-                  </button>
+                  {renderCopyButton(rawUrl, 'raw-url')}
                 </div>
               </div>
 

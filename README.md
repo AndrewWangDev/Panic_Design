@@ -164,7 +164,7 @@ Purpose-built for controlled, HTTP-level resilience experiments. Use only system
 
 ## Self-hosting
 
-Requires Node.js 22.12+, Cloudflare Workers, D1, Workers AI, GitHub OAuth and Turnstile. The two independently deployed planes share D1 and the dedicated `CHAOS_JWT_SECRET`.
+Requires Node.js 22.19+, Cloudflare Workers, D1, Workers AI, GitHub OAuth and Turnstile. The two independently deployed planes share D1 and the dedicated `CHAOS_JWT_SECRET`.
 
 ```bash
 git clone https://github.com/AndrewWangDev/Panic_Design.git

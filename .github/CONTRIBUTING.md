@@ -29,7 +29,7 @@ Before making changes, it is helpful to understand our dual-plane decoupled arch
 
 ### Prerequisites
 
-* **Node.js**: `22.12+` (LTS recommended)
+* **Node.js**: `22.19+` (LTS recommended)
 * **npm**: `v10.x` or later
 * **Cloudflare Wrangler CLI**: use the version installed by `npm ci`
 * **Git**: Installed and configured

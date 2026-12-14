@@ -18,6 +18,7 @@ export const zh = {
   "Copy": "复制",
   "Copied": "已复制",
   "Copied!": "已复制！",
+  "Copy failed — copy manually": "复制失败，请手动复制",
   "Loading...": "正在加载…",
   "Verifying Security...": "正在进行安全验证…",
   "Verifying Security Clearance...": "正在进行安全验证…",

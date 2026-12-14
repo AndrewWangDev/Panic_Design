@@ -1,0 +1,52 @@
+import { describe, expect, it, vi } from 'vitest';
+import { translate } from '@/lib/i18n';
+
+vi.mock('@/components/AgentSkillModal.module.css', () => ({
+  default: {},
+}));
+
+import { writeTextToClipboard } from '@/components/AgentSkillModal';
+
+describe('AgentSkillModal clipboard helper', () => {
+  it('waits for clipboard.writeText to resolve before reporting success', async () => {
+    let resolveWrite: (() => void) | null = null;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveWrite = resolve;
+        })
+    );
+
+    let settled = false;
+    const pending = writeTextToClipboard('https://panic.andrewwangdev.com/api/mcp', { writeText }).then((result) => {
+      settled = true;
+      return result;
+    });
+
+    await Promise.resolve();
+    expect(writeText).toHaveBeenCalledWith('https://panic.andrewwangdev.com/api/mcp');
+    expect(settled).toBe(false);
+
+    resolveWrite!();
+    await expect(pending).resolves.toBe(true);
+  });
+
+  it('returns false when clipboard permission is denied', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('NotAllowedError'));
+
+    await expect(writeTextToClipboard('export PANIC_DESIGN_API_KEY="pd_live_..."', { writeText })).resolves.toBe(false);
+    expect(writeText).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns false when Clipboard API is unavailable', async () => {
+    await expect(writeTextToClipboard('https://panic.andrewwangdev.com/SKILL.md', null)).resolves.toBe(false);
+    await expect(
+      writeTextToClipboard('https://panic.andrewwangdev.com/SKILL.md', {} as Pick<Clipboard, 'writeText'>)
+    ).resolves.toBe(false);
+  });
+
+  it('localizes the manual copy failure notice in English and Simplified Chinese', () => {
+    expect(translate('en', 'Copy failed — copy manually')).toBe('Copy failed — copy manually');
+    expect(translate('zh-CN', 'Copy failed — copy manually')).toBe('复制失败，请手动复制');
+  });
+});
