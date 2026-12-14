@@ -2169,7 +2169,7 @@ export default function Dashboard() {
                   <span>{generatedToken ? t("Decoded JWT Payload") : t("Token Payload Preview")}</span>
                   <div style={{ fontSize: '0.9rem', color: generatedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
                     <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: generatedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${generatedToken ? '#10b981' : '#eab308'}` }} />
-                    {generatedToken ? 'MINTED (SERVER-SIGNED)' : t("DRAFT PREVIEW")}
+                    {generatedToken ? t("MINTED (SERVER-SIGNED)") : t("DRAFT PREVIEW")}
                   </div>
                 </div>
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>

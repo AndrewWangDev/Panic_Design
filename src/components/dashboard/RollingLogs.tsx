@@ -56,7 +56,7 @@ function formatAuditTime(isoStr?: string): string {
   return `${formatTwoDigits(d.getHours())}:${formatTwoDigits(d.getMinutes())}:${formatTwoDigits(d.getSeconds())}`;
 }
 
-function formatAuditItemToText(item: AuditLogItem): Omit<StreamLine, 'key'> {
+export function formatAuditItemToText(item: AuditLogItem): Omit<StreamLine, 'key'> {
   const timeStr = formatAuditTime(item.executedAt);
   const colo = item.edgeColo && item.edgeColo !== 'UNKNOWN' && item.edgeColo !== 'ANYCAST' && item.edgeColo !== 'GLOBAL-EDGE'
     ? item.edgeColo
@@ -75,48 +75,59 @@ function formatAuditItemToText(item: AuditLogItem): Omit<StreamLine, 'key'> {
     } catch {}
   }
 
-  let describeFault: StreamLine['renderText'] = (t) => localizeText(t, item.injectedFault);
+  const policy = item.faultPolicy;
+  const outcome = policy?.fault || item.injectedFault;
+  let describeFault: StreamLine['renderText'] = (t) => localizeText(t, outcome);
   let prefixColor = '#38bdf8';
 
-  const policy = item.faultPolicy;
-  if (item.injectedFault === 'TOKEN_MINTED') {
+  if (outcome === 'TOKEN_MINTED') {
     describeFault = (t) => t('Token Minted');
     prefixColor = '#10b981';
-  } else if (item.injectedFault === 'TOKEN_REVOKED') {
+  } else if (outcome === 'TOKEN_REVOKED') {
     describeFault = (t) => t('Token Revoked');
     prefixColor = '#94a3b8';
-  } else if (item.injectedFault === 'PASSTHROUGH' || item.injectedFault === 'FAIL_OPEN') {
+  } else if (outcome === 'PASSTHROUGH' || outcome === 'FAIL_OPEN') {
     describeFault = (t) => t('Policy Passthrough (Fail-Open)');
     prefixColor = '#10b981';
-  } else if (item.injectedFault === '502' || policy?.fault === '502') {
-    describeFault = (t) => t('502 Bad Gateway');
+  } else if (outcome === 'PASSTHROUGH_UPSTREAM_ERROR') {
+    describeFault = (t) => t('Passthrough (Upstream Error)');
+    prefixColor = '#94a3b8';
+  } else if (outcome === 'UPSTREAM_ERROR') {
+    describeFault = (t) => t('Upstream Error (502)');
+    prefixColor = '#94a3b8';
+  } else if (outcome === 'NO_FAULT_TRIGGERED') {
+    describeFault = (t) => t('No Fault Triggered');
+    prefixColor = '#10b981';
+  } else if (outcome === 'DROP_444') {
+    describeFault = (t) => t('Dropped (444)');
     prefixColor = '#f87171';
-  } else if (item.injectedFault === '504' || policy?.fault === '504') {
-    describeFault = (t) => t('504 Gateway Timeout');
-    prefixColor = '#f87171';
-  } else if (item.injectedFault === '429' || policy?.fault === '429') {
-    describeFault = (t) => t('429 Rate Limit');
-    prefixColor = '#fbbf24';
-  } else if (item.injectedFault === '444' || policy?.fault === '444') {
-    describeFault = (t) => t('HTTP 444 Loss Signal');
-    prefixColor = '#f87171';
-  } else if (item.injectedFault === 'latency' || policy?.fault === 'latency') {
-    const lat = policy?.latency ?? item.latencyMs;
-    const jit = policy?.jitter ?? 0;
-    const drop = policy?.packetLoss ?? 0;
-    const mutation = policy?.mutilationStrategy;
+  } else if (outcome.startsWith('MUTATION:')) {
+    const strategy = outcome.slice('MUTATION:'.length);
+    const delayMs = item.latencyMs ?? 0;
     describeFault = (t) => {
       const parts: string[] = [];
-      if (typeof lat === 'number' && lat > 0) {
-        parts.push(t('+{latency}ms Latency', { latency: lat }));
-        if (jit > 0) parts.push(`(±${jit}ms)`);
-        if (drop > 0) parts.push(t('[Drop: {rate}%]', { rate: drop }));
-      } else {
-        parts.push(drop > 0 ? t('Packet Drop [{rate}%]', { rate: drop }) : t('Normal Ingress'));
-      }
-      if (mutation && mutation !== 'None') parts.push(`[${localizeText(t, mutation)}]`);
+      if (delayMs > 0) parts.push(t('+{latency}ms Latency', { latency: delayMs }));
+      parts.push(`[${localizeText(t, strategy)}]`);
       return parts.join(' ');
     };
+    prefixColor = '#f87171';
+  } else if (outcome === '502') {
+    describeFault = (t) => t('502 Bad Gateway');
+    prefixColor = '#f87171';
+  } else if (outcome === '504') {
+    describeFault = (t) => t('504 Gateway Timeout');
+    prefixColor = '#f87171';
+  } else if (outcome === '429') {
+    describeFault = (t) => t('429 Rate Limit');
+    prefixColor = '#fbbf24';
+  } else if (outcome === '444') {
+    describeFault = (t) => t('HTTP 444 Loss Signal');
+    prefixColor = '#f87171';
+  } else if (outcome === 'latency') {
+    const lat = item.latencyMs ?? policy?.latency ?? 0;
+    describeFault = (t) => (typeof lat === 'number' && lat > 0
+      ? t('+{latency}ms Latency', { latency: lat })
+      : t('Normal Ingress'));
     prefixColor = '#06b6d4';
   }
 

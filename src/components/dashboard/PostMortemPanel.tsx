@@ -220,7 +220,7 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: dropColor, fontWeight: 500 }}>
             {dropRate}%{' '}
             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)', marginLeft: '6px' }}>
-              ({stats.packetDropCount} {t("dropped)")}
+              {t("({count} dropped)", { count: stats.packetDropCount })}
             </span>
           </span>
         </div>
