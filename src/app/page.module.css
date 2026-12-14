@@ -366,7 +366,7 @@
   padding: 2px;
   margin: 0;
   color: var(--text-secondary);
-  opacity: 0.5;
+  opacity: 0.8;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -389,29 +389,35 @@
 
 .metricTooltip {
   position: absolute;
-  bottom: calc(100% + 10px);
+  top: calc(100% + 10px);
   left: 50%;
-  transform: translateX(-50%) translateY(4px);
+  transform: translateX(-50%) translateY(-4px);
   width: max-content;
   max-width: min(260px, 78vw);
-  padding: 8px 12px;
+  padding: 9px 12px;
   border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--surface-border);
-  color: var(--text-secondary);
-  font-size: 0.74rem;
+  background: #16161a;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e4e4e7;
+  font-size: 0.75rem;
   line-height: 1.5;
   font-weight: 400;
   text-transform: none;
   letter-spacing: 0;
   text-align: left;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
-  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
   transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
-  z-index: 20;
+  z-index: 30;
+}
+
+:global([data-theme='light']) .metricTooltip {
+  background: #ffffff;
+  border-color: rgba(0, 0, 0, 0.12);
+  color: #27272a;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.12);
 }
 
 .metricTipWrap:hover .metricTooltip,

@@ -5,12 +5,12 @@ import React from 'react';
 const releases = [
   {
     version: "v2.3.0 - Bilingual Console (EN / 简体中文) & UI Polish",
-    date: "December 14, 2026",
+    date: "December 15, 2026",
     changes: [
       { type: "Feature", text: "Added English and Simplified Chinese (EN / 简体中文) language switching in the navigation bar with automatic browser locale detection and localStorage persistence across core console workflows (Home, Dashboard, Audit Logs, Account Menu, World Map, Post-Mortem, Rolling Audit Feed, and Agent Skills modal)." },
       { type: "Feature", text: "Replaced the ASCII diagram on the API Documentation page with a responsive, accessible W1 → W2 → W3 experiment topology view." },
       { type: "Bugfix", text: "Aligned the Dashboard Rolling Audit Feed with 6-tier execution outcome telemetry (DROP_444, MUTATION:*, NO_FAULT_TRIGGERED, UPSTREAM_ERROR, PASSTHROUGH_UPSTREAM_ERROR) without attributing unexecuted drop/mutation policies to pure latency events, and completed missing Chinese translations for minted JWT badges, 444 modal notices, Post-Mortem drop counters, and Turnstile client errors." },
-      { type: "Bugfix", text: "Improved navbar branding consistency and mobile layout spacing, and fixed long hostname wrapping in the Audit Logs Top Target Host KPI card." },
+      { type: "Bugfix", text: "Refined the homepage metrics strip with symmetrical grid spacing, concise labels, and theme-aware info tooltips, improved navbar branding consistency and mobile layout spacing, and fixed long hostname wrapping in the Audit Logs Top Target Host KPI card." },
       { type: "Tooling", text: "Updated same-major dependencies across both repositories, including Next.js 16.5.1, @opennextjs/cloudflare 1.21.0, @modelcontextprotocol/server 2.5.0, Hono 4.13.27, jose 6.3.1, Vite 8.4.3, and Vitest 5.1.2." }
     ]
   },
@@ -130,7 +130,7 @@ export default function Changelog() {
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif' }}>
       <div style={{ maxWidth: '800px', margin: '0 auto', padding: '64px 24px' }}>
         <div style={{ marginBottom: '64px' }}>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 700, margin: '0 0 16px 0', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>About panic.design</h1>
+          <h1 style={{ fontSize: '2.5rem', fontWeight: 700, margin: '0 0 16px 0', letterSpacing: '-0.02em', color: 'var(--text-primary)' }}>About Panic Design</h1>
           <p style={{ color: 'var(--text-secondary)', fontSize: '1.05rem', lineHeight: 1.6, margin: 0 }}>
             Changes to experiment execution, observability, and the Dashboard.
           </p>

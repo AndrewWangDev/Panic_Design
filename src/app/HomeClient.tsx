@@ -391,7 +391,7 @@ function HomeContent() {
                   aria-expanded={activeMetricTip === 'edge'}
                   onClick={() => setActiveMetricTip((prev) => (prev === 'edge' ? null : 'edge'))}
                 >
-                  <Info size={13} aria-hidden="true" />
+                  <Info size={14} aria-hidden="true" />
                 </button>
                 <span id="metric-tip-edge" role="tooltip" className={styles.metricTooltip}>
                   {t("Global edge network where Cloudflare Workers run.")}
@@ -425,7 +425,7 @@ function HomeContent() {
                   aria-expanded={activeMetricTip === 'auth'}
                   onClick={() => setActiveMetricTip((prev) => (prev === 'auth' ? null : 'auth'))}
                 >
-                  <Info size={13} aria-hidden="true" />
+                  <Info size={14} aria-hidden="true" />
                 </button>
                 <span id="metric-tip-auth" role="tooltip" className={styles.metricTooltip}>
                   {t("Derived from observability metrics; actual latency may vary by environment.")}
