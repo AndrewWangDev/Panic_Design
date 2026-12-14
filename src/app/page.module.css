@@ -322,23 +322,13 @@
 
 /* Metrics & Footer */
 .metrics {
-  display: flex;
-  justify-content: space-around;
-  padding: 60px 24px 20px;
-  max-width: 1200px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 32px;
+  padding: 64px 24px 72px;
+  max-width: 1120px;
   margin: 0 auto;
   width: 100%;
-}
-
-.metricsNote {
-  max-width: 1200px;
-  margin: 0 auto 44px;
-  padding: 0 24px;
-  text-align: center;
-  font-size: 0.72rem;
-  line-height: 1.65;
-  color: var(--text-secondary);
-  opacity: 0.7;
 }
 
 .metricItem {
@@ -354,10 +344,82 @@
 }
 
 .metricLabel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   color: var(--text-secondary);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
   text-transform: uppercase;
   letter-spacing: 1px;
+}
+
+.metricTipWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.metricInfoBtn {
+  background: transparent;
+  border: none;
+  padding: 2px;
+  margin: 0;
+  color: var(--text-secondary);
+  opacity: 0.5;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  transition: opacity 0.2s ease, color 0.2s ease;
+}
+
+.metricInfoBtn:hover,
+.metricInfoBtn:focus-visible,
+.metricTipWrap[data-open="true"] .metricInfoBtn {
+  opacity: 1;
+  color: var(--text-primary);
+}
+
+.metricInfoBtn:focus-visible {
+  outline: 1px solid var(--surface-border);
+  outline-offset: 2px;
+}
+
+.metricTooltip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: min(260px, 78vw);
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--surface-border);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  line-height: 1.5;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+  text-align: left;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s ease;
+  z-index: 20;
+}
+
+.metricTipWrap:hover .metricTooltip,
+.metricTipWrap:focus-within .metricTooltip,
+.metricTipWrap[data-open="true"] .metricTooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
 }
 
 .footer {
@@ -402,7 +464,7 @@
     flex-direction: column;
   }
   .metrics {
-    flex-direction: column;
+    grid-template-columns: 1fr;
     gap: 40px;
   }
 }

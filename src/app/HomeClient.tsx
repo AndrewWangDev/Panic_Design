@@ -2,8 +2,8 @@
 
 import { useLanguage } from '@/components/LanguageProvider';
 import { localizeText } from '@/lib/i18n';
-import React, { useState, useEffect } from 'react';
-import { Zap, ShieldAlert, Globe2, ArrowRight, Cpu, Bot } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Zap, ShieldAlert, Globe2, ArrowRight, Cpu, Bot, Info } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
@@ -57,6 +57,28 @@ function HomeContent() {
   const showLimitModal = (searchParams?.get('error') === 'EnrollmentFull') && !dismissedLimitModal;
   const [dismissedTurnstileModal, setDismissedTurnstileModal] = useState(false);
   const showTurnstileModal = (searchParams?.get('error') === 'TurnstileRequired') && !dismissedTurnstileModal;
+  const [activeMetricTip, setActiveMetricTip] = useState<'edge' | 'auth' | null>(null);
+  const metricsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeMetricTip) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (metricsRef.current && !metricsRef.current.contains(event.target as Node)) {
+        setActiveMetricTip(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setActiveMetricTip(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeMetricTip]);
 
   const handleLogin = async () => {
     const res = await signInWithTurnstile('/dashboard');
@@ -350,30 +372,67 @@ function HomeContent() {
 
       {/* Screen 4: Metrics & Footer */}
       <div>
-        <div className={styles.metrics}>
+        <div ref={metricsRef} className={styles.metrics}>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
               <AnimatedCounter end={300} suffix="+" />
             </div>
-            <div className={styles.metricLabel}>{t("Edge Locations")}</div>
+            <div className={styles.metricLabel}>
+              <span>{t("Cloudflare Edge")}</span>
+              <span
+                className={styles.metricTipWrap}
+                data-open={activeMetricTip === 'edge' ? 'true' : 'false'}
+              >
+                <button
+                  type="button"
+                  className={styles.metricInfoBtn}
+                  aria-label={t("About Cloudflare Edge")}
+                  aria-describedby="metric-tip-edge"
+                  aria-expanded={activeMetricTip === 'edge'}
+                  onClick={() => setActiveMetricTip((prev) => (prev === 'edge' ? null : 'edge'))}
+                >
+                  <Info size={13} aria-hidden="true" />
+                </button>
+                <span id="metric-tip-edge" role="tooltip" className={styles.metricTooltip}>
+                  {t("Global edge network where Cloudflare Workers run.")}
+                </span>
+              </span>
+            </div>
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
               <AnimatedCounter end={5} />
             </div>
-            <div className={styles.metricLabel}>{t("Fault Modes + Native MCP")}</div>
+            <div className={styles.metricLabel}>
+              <span>{t("Fault Modes & MCP")}</span>
+            </div>
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
               <AnimatedCounter initial={10} end={5} prefix="< " suffix="ms" duration={1500} />
             </div>
-            <div className={styles.metricLabel}>{t("Auth Latency")}</div>
+            <div className={styles.metricLabel}>
+              <span>{t("Typical Auth")}</span>
+              <span
+                className={styles.metricTipWrap}
+                data-open={activeMetricTip === 'auth' ? 'true' : 'false'}
+              >
+                <button
+                  type="button"
+                  className={styles.metricInfoBtn}
+                  aria-label={t("About Typical Auth")}
+                  aria-describedby="metric-tip-auth"
+                  aria-expanded={activeMetricTip === 'auth'}
+                  onClick={() => setActiveMetricTip((prev) => (prev === 'auth' ? null : 'auth'))}
+                >
+                  <Info size={13} aria-hidden="true" />
+                </button>
+                <span id="metric-tip-auth" role="tooltip" className={styles.metricTooltip}>
+                  {t("Derived from observability metrics; actual latency may vary by environment.")}
+                </span>
+              </span>
+            </div>
           </div>
-        </div>
-
-        <div className={styles.metricsNote}>
-          <div>{t("“Edge Locations” refers to the global network where Cloudflare Workers run.")}</div>
-          <div>{t("“Auth Latency” is derived from observability metrics; Actual latency may be influenced by environmental factors.")}</div>
         </div>
 
         <footer className={styles.footer}>
