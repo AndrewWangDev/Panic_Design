@@ -3,18 +3,17 @@
 import { Children, createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import { translate, type Language, type MessageKey, type Translate } from '@/lib/i18n';
 
-const storageKey = 'panic-design-language';
+export const LANGUAGE_STORAGE_KEY = 'panic-design-language';
+
 const subscribers = new Set<() => void>();
 let browserLanguage: Language | undefined;
+let storageListenerAttached = false;
 
-function getLanguage(): Language {
-  if (browserLanguage) return browserLanguage;
-  try {
-    const saved = window.localStorage.getItem(storageKey);
-    if (saved === 'en' || saved === 'zh-CN') return saved;
-  } catch {
-    // The language control remains usable when browser storage is unavailable.
-  }
+export function parseStoredLanguage(raw: string | null | undefined): Language | null {
+  return raw === 'en' || raw === 'zh-CN' ? raw : null;
+}
+
+function detectBrowserLanguage(): Language {
   try {
     const preferred = window.navigator.languages?.[0] || window.navigator.language;
     return /^zh(?:-|$)/i.test(preferred) ? 'zh-CN' : 'en';
@@ -23,18 +22,88 @@ function getLanguage(): Language {
   }
 }
 
+function notifySubscribers() {
+  subscribers.forEach((callback) => callback());
+}
+
+function handleStorageEvent(event: StorageEvent) {
+  try {
+    if (event.storageArea && event.storageArea !== window.localStorage) return;
+  } catch {
+    // Ignore storageArea access errors in restricted browser contexts.
+  }
+
+  if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
+
+  if (event.key === null || event.newValue === null) {
+    browserLanguage = undefined;
+    notifySubscribers();
+    return;
+  }
+
+  const parsed = parseStoredLanguage(event.newValue);
+  if (!parsed) return;
+
+  browserLanguage = parsed;
+  notifySubscribers();
+}
+
+function attachStorageListener() {
+  if (storageListenerAttached || typeof window === 'undefined') return;
+  window.addEventListener('storage', handleStorageEvent);
+  storageListenerAttached = true;
+}
+
+function detachStorageListener() {
+  if (!storageListenerAttached || typeof window === 'undefined') return;
+  window.removeEventListener('storage', handleStorageEvent);
+  storageListenerAttached = false;
+}
+
+export function getLanguage(): Language {
+  if (browserLanguage) return browserLanguage;
+  try {
+    const saved = parseStoredLanguage(window.localStorage.getItem(LANGUAGE_STORAGE_KEY));
+    if (saved) return saved;
+  } catch {
+    // The language control remains usable when browser storage is unavailable.
+  }
+  return detectBrowserLanguage();
+}
+
 function getServerLanguage(): Language {
   return 'en';
 }
 
-function subscribe(callback: () => void) {
+export function subscribeLanguage(callback: () => void) {
   subscribers.add(callback);
-  return () => { subscribers.delete(callback); };
+  if (subscribers.size === 1) {
+    attachStorageListener();
+  }
+  return () => {
+    subscribers.delete(callback);
+    if (subscribers.size === 0) {
+      detachStorageListener();
+    }
+  };
 }
 
-function setLanguage(language: Language) {
+export function setLanguage(language: Language) {
   browserLanguage = language;
-  subscribers.forEach((callback) => callback());
+  try {
+    if (window.localStorage.getItem(LANGUAGE_STORAGE_KEY) !== language) {
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    }
+  } catch {
+    // The current page can still retain an in-memory preference.
+  }
+  notifySubscribers();
+}
+
+export function _resetLanguageStoreForTests() {
+  browserLanguage = undefined;
+  subscribers.clear();
+  detachStorageListener();
 }
 
 const LanguageContext = createContext<{
@@ -44,17 +113,10 @@ const LanguageContext = createContext<{
 } | null>(null);
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
-  const language = useSyncExternalStore(subscribe, getLanguage, getServerLanguage);
+  const language = useSyncExternalStore(subscribeLanguage, getLanguage, getServerLanguage);
 
   useEffect(() => {
-    // Wait for the browser snapshot before saving a preference after hydration.
-    if (language !== getLanguage()) return;
     document.documentElement.lang = language;
-    try {
-      window.localStorage.setItem(storageKey, language);
-    } catch {
-      // The current page can still retain an in-memory preference.
-    }
   }, [language]);
 
   const t = useCallback<Translate>((message, values) => translate(language, message, values), [language]);

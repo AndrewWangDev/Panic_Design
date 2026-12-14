@@ -2357,7 +2357,7 @@ export default function Dashboard() {
                                     <div style={{ color: '#ef4444', fontWeight: 600, fontSize: '0.95rem' }}>{t("🛑 SECURITY OVERRIDE ENGAGED")}</div>
                                     <div style={{ color: '#f87171' }}>{t("FATAL: Outbound attack or unauthorized escalation detected.")}</div>
                                     <div style={{ color: '#94a3b8' }}>{aiState.data.error_message}</div>
-                                    <div style={{ color: '#94a3b8' }}>{t("The panic.design engine is strictly constrained to internal resilience testing within the authorized topology.")}</div>
+                                    <div style={{ color: '#94a3b8' }}>{t("The Panic Design engine is strictly constrained to internal resilience testing within the authorized topology.")}</div>
                                   </>
                                 )}
                                 {aiState.data.error_code === 'OUT_OF_SCOPE' && (

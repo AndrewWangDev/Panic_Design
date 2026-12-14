@@ -117,16 +117,16 @@ function HomeContent() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,59,48,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ff3b30', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <ShieldAlert size={24} /> {t("🛑 BETA ENROLLMENT LIMIT REACHED")}
+              <ShieldAlert size={24} /> {t("🛑 ACCOUNT CAPACITY REACHED")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              {t("The hosted beta is currently at its 100-account capacity.")}
+              {t("The hosted service is currently at its 100-account capacity.")}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => setDismissedLimitModal(true)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}>
                 {t("DISMISS")}
               </button>
-              <a href="mailto:support@andrewwangdev.com?subject=panic.design Beta Access Request" style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,59,48,0.1)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.3)', textDecoration: 'none', fontWeight: 600, display: 'inline-block' }}>
+              <a href="mailto:support@andrewwangdev.com?subject=Panic Design Access Request" style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,59,48,0.1)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.3)', textDecoration: 'none', fontWeight: 600, display: 'inline-block' }}>
                 {t("CONTACT ADMINISTRATOR")}
               </a>
             </div>
@@ -178,7 +178,7 @@ function HomeContent() {
         
         <div className={styles.heroContainer}>
           <div className={styles.heroLeft}>
-            <div className={styles.betaTag}>{t("[ Beta ] Edge-Native Chaos Gateway")}</div>
+            <div className={styles.heroTag}>{t("Edge-Native Chaos Gateway")}</div>
             <h1 className={styles.heroTitle}>{t("Design the")} <span className="glow-text">{t("Panic.")}</span></h1>
             <p className={styles.heroSubtitle}>
               {t("Test how your HTTP clients handle faults.")}<br/>
@@ -437,7 +437,7 @@ function HomeContent() {
 
         <footer className={styles.footer}>
           <div className={styles.footerLinks}>
-            <a href="#" className={styles.footerLink}>© 2026 Panic.Design</a>
+            <span className={styles.footerLink}>© 2026 Panic Design</span>
             <a href="https://github.com/AndrewWangDev/panic_design" className={styles.footerLink}>GitHub</a>
             <Link href="/changelog" className={styles.footerLink}>{t("Changelog")}</Link>
             <Link href="/privacy" className={styles.footerLink}>{t("Privacy Policy")}</Link>
