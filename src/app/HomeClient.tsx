@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from '@/components/LanguageProvider';
+import { localizeText } from '@/lib/i18n';
 import React, { useState, useEffect } from 'react';
 import { Zap, ShieldAlert, Globe2, ArrowRight, Cpu, Bot } from 'lucide-react';
 import { useSession } from 'next-auth/react';
@@ -42,6 +44,7 @@ const AnimatedCounter = ({ end, duration = 2000, prefix = "", suffix = "", isFlo
 };
 
 function HomeContent() {
+  const { t } = useLanguage();
   const { data: session, status } = useSession();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -58,7 +61,7 @@ function HomeContent() {
   const handleLogin = async () => {
     const res = await signInWithTurnstile('/dashboard');
     if (!res.ok && res.error) {
-      alert(res.error);
+      alert(localizeText(t, res.error));
     }
   };
 
@@ -92,17 +95,17 @@ function HomeContent() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,59,48,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ff3b30', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <ShieldAlert size={24} /> 🛑 BETA ENROLLMENT LIMIT REACHED
+              <ShieldAlert size={24} /> {t("🛑 BETA ENROLLMENT LIMIT REACHED")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              The hosted beta is currently at its 100-account capacity.
+              {t("The hosted beta is currently at its 100-account capacity.")}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => setDismissedLimitModal(true)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}>
-                DISMISS
+                {t("DISMISS")}
               </button>
               <a href="mailto:support@andrewwangdev.com?subject=panic.design Beta Access Request" style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,59,48,0.1)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.3)', textDecoration: 'none', fontWeight: 600, display: 'inline-block' }}>
-                CONTACT ADMINISTRATOR
+                {t("CONTACT ADMINISTRATOR")}
               </a>
             </div>
           </div>
@@ -113,10 +116,10 @@ function HomeContent() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(245,158,11,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#f59e0b', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <ShieldAlert size={24} /> SECURITY VERIFICATION REQUIRED
+              <ShieldAlert size={24} /> {t("SECURITY VERIFICATION REQUIRED")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              Your anti-bot verification session expired (5-minute window exceeded during GitHub authorization) or the verification cookie was blocked by browser privacy settings. Please retry sign-in to complete Turnstile verification.
+              {t("Your anti-bot verification session expired (5-minute window exceeded during GitHub authorization) or the verification cookie was blocked by browser privacy settings. Please retry sign-in to complete Turnstile verification.")}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button
@@ -126,7 +129,7 @@ function HomeContent() {
                 }}
                 style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}
               >
-                DISMISS
+                {t("DISMISS")}
               </button>
               <button
                 onClick={() => {
@@ -136,7 +139,7 @@ function HomeContent() {
                 }}
                 style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.35)', cursor: 'pointer', fontWeight: 600 }}
               >
-                RETRY SIGN IN
+                {t("RETRY SIGN IN")}
               </button>
             </div>
           </div>
@@ -153,45 +156,45 @@ function HomeContent() {
         
         <div className={styles.heroContainer}>
           <div className={styles.heroLeft}>
-            <div className={styles.betaTag}>[ Beta ] Edge-Native Chaos Gateway</div>
-            <h1 className={styles.heroTitle}>Design the <span className="glow-text">Panic.</span></h1>
+            <div className={styles.betaTag}>{t("[ Beta ] Edge-Native Chaos Gateway")}</div>
+            <h1 className={styles.heroTitle}>{t("Design the")} <span className="glow-text">{t("Panic.")}</span></h1>
             <p className={styles.heroSubtitle}>
-              Test how your HTTP clients handle faults.<br/>
-              Send selected requests through the Gateway, measure the response, and inspect the audit record.
+              {t("Test how your HTTP clients handle faults.")}<br/>
+              {t("Send selected requests through the Gateway, measure the response, and inspect the audit record.")}
             </p>
             <div className={styles.heroActions}>
               {status === 'loading' ? (
                 <button className={styles.btnGithub} disabled style={{ opacity: 0 }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
-                  Loading...
+                  {t("Loading...")}
                 </button>
               ) : isLoggedIn ? (
                 <>
                   <button className="btn-primary" onClick={() => router.push('/dashboard')}>
-                    Start New Chaos Test <ArrowRight size={16} />
+                    {t("Start New Chaos Test")} <ArrowRight size={16} />
                   </button>
                   <button
                     className={styles.btnAgentSkill}
                     onClick={() => setIsSkillModalOpen(true)}
-                    title="Import Chaos Engineering Skill into Cursor, Codex, Claude Code, etc."
+                    title={t("Import Chaos Engineering Skill into Cursor, Codex, Claude Code, etc.")}
                   >
                     <Bot size={16} className={styles.btnAgentIcon} />
-                    <span>Add to Cursor / Codex</span>
+                    <span>{t("Add to Cursor / Codex")}</span>
                   </button>
                 </>
               ) : (
                 <>
                   <button className={styles.btnGithub} onClick={handleLogin} disabled={isSigningIn}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.2c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
-                    {isSigningIn ? 'Verifying...' : 'Authenticate with GitHub'}
+                    {isSigningIn ? t("Verifying...") : t("Authenticate with GitHub")}
                   </button>
                   <button
                     className={styles.btnAgentSkill}
                     onClick={() => setIsSkillModalOpen(true)}
-                    title="Import Chaos Engineering Skill into Cursor, Codex, Claude Code, etc."
+                    title={t("Import Chaos Engineering Skill into Cursor, Codex, Claude Code, etc.")}
                   >
                     <Bot size={16} className={styles.btnAgentIcon} />
-                    <span>Add to Cursor / Codex</span>
+                    <span>{t("Add to Cursor / Codex")}</span>
                   </button>
                 </>
               )}
@@ -258,7 +261,7 @@ function HomeContent() {
       {/* Screen 2: The Bento Box */}
       <section className={styles.bento}>
         <div className={styles.sectionHeader}>
-          <h2 className={styles.sectionTitle}>The Edge Advantage</h2>
+          <h2 className={styles.sectionTitle}>{t("The Edge Advantage")}</h2>
         </div>
         
         <div className={styles.bentoGrid}>
@@ -266,9 +269,9 @@ function HomeContent() {
           <div className={styles.bentoCard}>
             <div>
               <Zap size={32} className={styles.bentoIcon} />
-              <h3 className={styles.bentoTitle}>Gateway-based experiments</h3>
+              <h3 className={styles.bentoTitle}>{t("Gateway-based experiments")}</h3>
               <p className={styles.bentoDesc}>
-                Route selected HTTP requests through the Gateway. The target application needs no fault-injection SDK or code changes.
+                {t("Route selected HTTP requests through the Gateway. The target application needs no fault-injection SDK or code changes.")}
               </p>
             </div>
             {/* Minimal CSS Network Topology Vector */}
@@ -290,9 +293,9 @@ function HomeContent() {
           <div className={styles.bentoCard}>
             <div>
               <Cpu size={32} className={styles.bentoIcon} />
-              <h3 className={styles.bentoTitle}>AI-assisted configuration</h3>
+              <h3 className={styles.bentoTitle}>{t("AI-assisted configuration")}</h3>
               <p className={styles.bentoDesc}>
-                Describe an experiment in plain language. AI AutoFill proposes fault parameters for you to review. Use AI What-if to explore hypothetical changes.
+                {t("Describe an experiment in plain language. AI AutoFill proposes fault parameters for you to review. Use AI What-if to explore hypothetical changes.")}
               </p>
             </div>
             {/* Minimal CSS AI Vector */}
@@ -313,18 +316,18 @@ function HomeContent() {
           {/* Card 2: Stateless Tokens */}
           <div className={styles.bentoCard}>
             <ShieldAlert size={32} className={styles.bentoIcon} />
-            <h3 className={styles.bentoTitle}>Signed, revocable tokens</h3>
+            <h3 className={styles.bentoTitle}>{t("Signed, revocable tokens")}</h3>
             <p className={styles.bentoDesc}>
-              The Gateway verifies short-lived HS256 experiment tokens and checks revocation state with bounded caching.
+              {t("The Gateway verifies short-lived HS256 experiment tokens and checks revocation state with bounded caching.")}
             </p>
           </div>
 
           {/* Card 3: Global Network */}
           <div className={styles.bentoCard}>
             <Globe2 size={32} className={styles.bentoIcon} />
-            <h3 className={styles.bentoTitle}>Modeled network paths</h3>
+            <h3 className={styles.bentoTitle}>{t("Modeled network paths")}</h3>
             <p className={styles.bentoDesc}>
-              Explore latency-aware paths with LGPA, a 15-node simulation that uses ingress and target-IP coordinates when available.
+              {t("Explore latency-aware paths with LGPA, a 15-node simulation that uses ingress and target-IP coordinates when available.")}
             </p>
           </div>
         </div>
@@ -332,7 +335,7 @@ function HomeContent() {
 
       {/* Screen 3: The Code Integration */}
       <section className={styles.codeSection}>
-        <h2 className={styles.sectionTitle}>One line of code. Infinite chaos.</h2>
+        <h2 className={styles.sectionTitle}>{t("One line of code. Infinite chaos.")}</h2>
         <div className={styles.codeBlock}>
           <span className={styles.highlight}>const</span> apiClient = new ApiClient(&#123;<br/>
           {'  '}baseUrl: process.env.NODE_ENV === <span className={styles.string}>&apos;test&apos;</span> <br/>
@@ -352,37 +355,37 @@ function HomeContent() {
             <div className={styles.metricValue}>
               <AnimatedCounter end={300} suffix="+" />
             </div>
-            <div className={styles.metricLabel}>Edge Locations</div>
+            <div className={styles.metricLabel}>{t("Edge Locations")}</div>
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
               <AnimatedCounter end={5} />
             </div>
-            <div className={styles.metricLabel}>Fault Modes + Native MCP</div>
+            <div className={styles.metricLabel}>{t("Fault Modes + Native MCP")}</div>
           </div>
           <div className={styles.metricItem}>
             <div className={styles.metricValue}>
               <AnimatedCounter initial={10} end={5} prefix="< " suffix="ms" duration={1500} />
             </div>
-            <div className={styles.metricLabel}>Auth Latency</div>
+            <div className={styles.metricLabel}>{t("Auth Latency")}</div>
           </div>
         </div>
 
         <div className={styles.metricsNote}>
-          <div>&ldquo;Edge Locations&rdquo; refers to the global network where Cloudflare Workers run.</div>
-          <div>&ldquo;Auth Latency&rdquo; is derived from observability metrics; Actual latency may be influenced by environmental factors.</div>
+          <div>{t("“Edge Locations” refers to the global network where Cloudflare Workers run.")}</div>
+          <div>{t("“Auth Latency” is derived from observability metrics; Actual latency may be influenced by environmental factors.")}</div>
         </div>
 
         <footer className={styles.footer}>
           <div className={styles.footerLinks}>
             <a href="#" className={styles.footerLink}>© 2026 Panic.Design</a>
             <a href="https://github.com/AndrewWangDev/panic_design" className={styles.footerLink}>GitHub</a>
-            <Link href="/changelog" className={styles.footerLink}>Changelog</Link>
-            <Link href="/privacy" className={styles.footerLink}>Privacy Policy</Link>
-            <Link href="/terms" className={styles.footerLink}>Terms of Service</Link>
+            <Link href="/changelog" className={styles.footerLink}>{t("Changelog")}</Link>
+            <Link href="/privacy" className={styles.footerLink}>{t("Privacy Policy")}</Link>
+            <Link href="/terms" className={styles.footerLink}>{t("Terms of Service")}</Link>
           </div>
           <div>
-            <span className={styles.footerLink} style={{ cursor: 'pointer' }}>English (US)</span>
+            <span className={styles.footerLink}>{t("English (US)")}</span>
           </div>
         </footer>
       </div>

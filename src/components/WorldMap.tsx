@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from '@/components/LanguageProvider';
+import { localizeText } from '@/lib/i18n';
 import React, { useEffect, useState, useRef, useMemo } from 'react';
 import * as d3Geo from 'd3-geo';
 import * as topojson from 'topojson-client';
@@ -49,6 +51,7 @@ function getLatencyColor(ms: number) {
 }
 
 export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'latency', targetHost, latencyParams, mutilationStrategy, isPending = false, animKey = 0, colo = 'UNKNOWN', w1Colo = 'UNKNOWN', aiMapData, isNxDomain = false }: WorldMapProps) {
+  const { t } = useLanguage();
   const [geographies, setGeographies] = useState<d3Geo.GeoPermissibleObjects[]>([]);
   const containerRef = useRef<HTMLDivElement>(null);
   
@@ -220,7 +223,8 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   };
 
   const renderPinText = (dx: number, dy: number, text: string, color: string, isSubLabel: boolean = false) => {
-    const width = text.length * (isSubLabel ? 7.5 : 6.5) + 16;
+    const wideCharacters = text.match(/\p{Script=Han}/gu)?.length ?? 0;
+    const width = text.length * (isSubLabel ? 7.5 : 6.5) + wideCharacters * 4.5 + 16;
     const height = isSubLabel ? 20 : 18;
     return (
       <g>
@@ -330,14 +334,17 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   const w1LabelOverride = aiMapData?.W1_label;
   
   let defaultW2Label: string | undefined = undefined;
-  if (fault === '502') defaultW2Label = "502 Bad Gateway";
-  else if (fault === '504') defaultW2Label = "504 Gateway Timeout";
-  else if (fault === '429') defaultW2Label = "429 Too Many Requests";
-  else if (isPacketLoss) defaultW2Label = "Packet Loss";
-  else if (effT2 > 0) defaultW2Label = `Latency +${effT2}ms`;
+  if (fault === '502') defaultW2Label = t("502 Bad Gateway");
+  else if (fault === '504') defaultW2Label = t("504 Gateway Timeout");
+  else if (fault === '429') defaultW2Label = t("429 Too Many Requests");
+  else if (isPacketLoss) defaultW2Label = t("Packet Loss");
+  else if (effT2 > 0) defaultW2Label = t("Latency +{time}ms", { time: effT2 });
   
   const w2LabelOverride = aiMapData?.W2_label || defaultW2Label;
   const w3LabelOverride = aiMapData?.W3_label;
+  const ingressSuffix = w1Colo === 'UNKNOWN' ? '' : ` (${w1Colo})`;
+  const runnerLabel = t(aiMapData ? "Simulated Ingress" : "Cloud Runner") + ingressSuffix;
+  const gatewayLabel = t(aiMapData ? "Simulated Gateway" : "Edge Gateway") + ` (${colo})`;
 
   const getAbortPath = (start: [number, number], end: [number, number], isDetour: boolean = false) => {
     const params = getBezierParams(start, end, isDetour);
@@ -362,15 +369,16 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         {/* Left Column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto' }}>
-            <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>TARGET HOSTNAME</div>
+            <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("TARGET HOSTNAME")}</div>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{targetHost || 'N/A'}</div>
           </div>
           
           {fault === 'latency' && latencyParams && (
             <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto' }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>PARAMS</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("PARAMS")}</div>
               <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)' }}>
-                Base: {latencyParams.base}ms | Jitter: {latencyParams.jitter}ms {latencyParams.distribution ? `| Dist: ${latencyParams.distribution}` : ''}
+                {t("Base: {base}ms | Jitter: {jitter}ms", { base: latencyParams.base, jitter: latencyParams.jitter })}
+                {latencyParams.distribution && <> {t("| Dist: {distribution}", { distribution: localizeText(t, latencyParams.distribution) })}</>}
               </div>
             </div>
           )}
@@ -379,17 +387,17 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         {/* Right Column */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start' }}>
-            <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>CHAOS POLICY</div>
+            <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("CHAOS POLICY")}</div>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>
-              {fault === 'latency' ? 'Traffic Degradation' : fault === '502' ? 'Bad Gateway (502)' : fault === '429' ? 'Rate Limit (429)' : fault === '444' ? 'Loss Signal (444)' : 'Gateway Timeout (504)'}
+              {fault === 'latency' ? t("Traffic Degradation") : fault === '502' ? t("Bad Gateway (502)") : fault === '429' ? t("Rate Limit (429)") : fault === '444' ? t("Loss Signal (444)") : t("Gateway Timeout (504)")}
             </div>
           </div>
 
           {fault === 'latency' && mutilationStrategy && mutilationStrategy !== 'None' && (
             <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start', width: '100%' }}>
-              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>MUTILATION STRATEGY</div>
+              <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("MUTILATION STRATEGY")}</div>
               <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#ef4444', fontFamily: 'var(--font-mono)' }}>
-                {mutilationStrategy}
+                {localizeText(t, mutilationStrategy)}
               </div>
             </div>
           )}
@@ -401,14 +409,14 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         {isW1Unknown && (
           <div style={{ position: 'absolute', top: '16px', left: '16px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(245, 158, 11, 0.14)', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '6px 12px', borderRadius: '20px', zIndex: 10, backdropFilter: 'blur(4px)' }}>
             <span style={{ color: '#f59e0b', fontSize: '0.75rem', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>
-              Ingress PoP Unknown ({w1Colo}{w1Source === 'missing' ? ' / Header Missing' : ''})
+              {t("Ingress PoP Unknown ({detail})", { detail: w1Source === 'missing' ? `${w1Colo} ${t("/ Header Missing")}` : w1Colo })}
             </span>
           </div>
         )}
         {aiMapData && (
           <div style={{ position: 'absolute', top: '16px', right: '16px', display: 'flex', alignItems: 'center', gap: '6px', background: 'rgba(56, 189, 248, 0.15)', border: '1px solid rgba(56, 189, 248, 0.3)', padding: '6px 12px', borderRadius: '20px', zIndex: 10, backdropFilter: 'blur(4px)' }}>
             <Sparkles size={14} color="#38bdf8" />
-            <span style={{ color: '#38bdf8', fontSize: '0.75rem', fontWeight: 600, letterSpacing: '1px', textTransform: 'uppercase' }}>AI SIMULATION PATH</span>
+            <span style={{ color: '#38bdf8', fontSize: '0.75rem', fontWeight: 600, letterSpacing: '1px', textTransform: 'uppercase' }}>{t("AI SIMULATION PATH")}</span>
           </div>
         )}
         <svg width="100%" height="100%" viewBox="0 0 800 450" style={{ display: 'block', pointerEvents: 'none', position: 'absolute', inset: 0 }}>
@@ -605,7 +613,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
 
             return (
               <>
-                {effW1 && !isNxDomain && renderPin(effW1, w1Colo !== 'UNKNOWN' ? `Client Ingress (${w1Colo})` : "Client Ingress", pinColor, false, undefined, anchorW1)}
+                {effW1 && !isNxDomain && renderPin(effW1, t("Client Ingress") + ingressSuffix, pinColor, false, undefined, anchorW1)}
                 
                 {(isPending || isNxDomain) && effW1 && projection(effW1) && (
                   <g style={{ transform: `translate(${projection(effW1)?.[0]}px, ${projection(effW1)?.[1]}px) scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
@@ -617,11 +625,11 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
                 )}
 
                 {/* Removed visual jitter offsets to prevent map lines and pins from detaching */}
-                {!isPending && !isNxDomain && effW1 && renderPin(effW1, aiMapData ? (w1Colo !== 'UNKNOWN' ? `Simulated Ingress (${w1Colo})` : "Simulated Ingress") : (w1Colo !== 'UNKNOWN' ? `Cloud Runner (${w1Colo})` : "Cloud Runner"), t1Color, false, w1LabelOverride, anchorW1)}
-                {!isPending && !isNxDomain && effW2 && renderPin(effW2, aiMapData ? `Simulated Gateway (${colo})` : `Edge Gateway (${colo})`, pinColor, false, w2LabelOverride, anchorW2)}
-                {!isPending && !isNxDomain && effW3 && renderPin(effW3, "Upstream Target", (flag_2 || isAbort) ? "#444" : pinColor, (flag_2 || isAbort), w3LabelOverride, anchorW3)}
+                {!isPending && !isNxDomain && effW1 && renderPin(effW1, runnerLabel, t1Color, false, w1LabelOverride, anchorW1)}
+                {!isPending && !isNxDomain && effW2 && renderPin(effW2, gatewayLabel, pinColor, false, w2LabelOverride, anchorW2)}
+                {!isPending && !isNxDomain && effW3 && renderPin(effW3, t("Upstream Target"), (flag_2 || isAbort) ? "#444" : pinColor, (flag_2 || isAbort), w3LabelOverride, anchorW3)}
 
-                {isNxDomain && effW1 && renderPin(effW1, w1Colo !== 'UNKNOWN' ? `Cloud Runner (${w1Colo})` : "Cloud Runner", "#ef4444", false, "[ NULL DESTINATION ]", anchorW1, true)}
+                {isNxDomain && effW1 && renderPin(effW1, t("Cloud Runner") + ingressSuffix, "#ef4444", false, t("[ NULL DESTINATION ]"), anchorW1, true)}
               </>
             );
           })()}
@@ -629,7 +637,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         </g>
       </svg>
       <small style={{ position: 'absolute', bottom: 6, right: 10, color: 'var(--text-secondary)' }}>
-        <a href="https://db-ip.com">IP Geolocation by DB-IP</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+        <a href="https://db-ip.com">{t("IP Geolocation by DB-IP")}</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
       </small>
       </div>
     </div>

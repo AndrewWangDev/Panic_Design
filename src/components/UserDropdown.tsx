@@ -1,5 +1,6 @@
 "use client";
 
+import { LocalizedText, useLanguage } from '@/components/LanguageProvider';
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { Key, Activity, BookOpen, Bug, LogOut, ShieldAlert, UserX, Terminal, Copy, Check } from 'lucide-react';
@@ -27,6 +28,7 @@ interface UserStatsData {
 }
 
 export default function UserDropdown({ user }: UserDropdownProps) {
+  const { language, t } = useLanguage();
   const [isOpen, setIsOpen] = useState(false);
   const [stats, setStats] = useState({ 
     tokens: user.tokens, 
@@ -89,17 +91,17 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           createdAt: data.createdAt
         });
       } else {
-        alert('Failed to generate API Key.');
+        alert(t("Failed to generate API Key."));
       }
     } catch (e) {
       console.error(e);
-      alert('Error generating API key.');
+      alert(t("Error generating API key."));
     }
     setIsKeyLoading(false);
   };
 
   const handleRevokeApiKey = async () => {
-    if (!confirm('Revoke this Developer API Key? Agents and scripts will need a valid key for future control-plane requests. Existing experiment tokens have their own revocation controls.')) {
+    if (!confirm(t("Revoke this Developer API Key? Agents and scripts will need a valid key for future control-plane requests. Existing experiment tokens have their own revocation controls."))) {
       return;
     }
     setIsKeyLoading(true);
@@ -109,11 +111,11 @@ export default function UserDropdown({ user }: UserDropdownProps) {
         setApiKeyInfo({ hasKey: false, prefix: null, createdAt: null });
         setNewlyCreatedKey(null);
       } else {
-        alert('Failed to revoke API Key.');
+        alert(t("Failed to revoke API Key."));
       }
     } catch (e) {
       console.error(e);
-      alert('Error revoking API key.');
+      alert(t("Error revoking API key."));
     }
     setIsKeyLoading(false);
   };
@@ -186,11 +188,11 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           window.location.reload();
         }
       } else {
-        alert('Failed to revoke tokens.');
+        alert(t("Failed to revoke tokens."));
       }
     } catch (e) {
       console.error(e);
-      alert('Error revoking tokens.');
+      alert(t("Error revoking tokens."));
     }
     setIsRevoking(false);
     setShowRevokeModal(false);
@@ -209,11 +211,11 @@ export default function UserDropdown({ user }: UserDropdownProps) {
         // Force a hard replacement navigation to purge Next.js App Router cache and session state without backward history.
         window.location.replace('/');
       } else {
-        alert('Failed to delete account.');
+        alert(t("Failed to delete account."));
       }
     } catch (e) {
       console.error(e);
-      alert('Error deleting account.');
+      alert(t("Error deleting account."));
     }
     setIsDeleting(false);
     setShowDeleteModal(false);
@@ -227,10 +229,10 @@ export default function UserDropdown({ user }: UserDropdownProps) {
       <button 
         className={styles.avatarBtn} 
         onClick={() => setIsOpen(!isOpen)}
-        aria-label="User Menu"
+        aria-label={t("User Menu")}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={user.avatarUrl} alt="Avatar" className={styles.avatarImg} />
+        <img src={user.avatarUrl} alt={t("Avatar")} className={styles.avatarImg} />
       </button>
 
       {isOpen && (
@@ -238,7 +240,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           {/* Area 1: The Identity Block */}
           <div className={styles.identityBlock}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={user.avatarUrl} alt="Avatar" className={styles.identityAvatar} />
+            <img src={user.avatarUrl} alt={t("Avatar")} className={styles.identityAvatar} />
             <div className={styles.identityInfo}>
               <div className={styles.username}>{user.name}</div>
               <div className={styles.email}>{user.email}</div>
@@ -251,16 +253,16 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionTitle}>
-                <Key size={14} /> Edge Tokens
+                <Key size={14} /> {t("Edge Tokens")}
               </div>
-              <span className={styles.badge}>{stats.tokens} active</span>
+              <span className={styles.badge}>{stats.tokens} {t("active")}</span>
             </div>
             <button 
               className={styles.revokeBtn} 
               onClick={handleRevokeAllClick}
               disabled={isRevoking}
             >
-              <ShieldAlert size={14} /> {isRevoking ? 'Revoking...' : 'Revoke All'}
+              <ShieldAlert size={14} /> {isRevoking ? t("Revoking...") : t("Revoke All")}
             </button>
           </div>
 
@@ -268,10 +270,10 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionTitle}>
-                <Terminal size={14} /> Developer API Key
+                <Terminal size={14} /> {t("Developer API Key")}
               </div>
               <span className={styles.badge} style={{ background: apiKeyInfo.hasKey ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)', color: apiKeyInfo.hasKey ? '#10b981' : '#94a3b8' }}>
-                {apiKeyInfo.hasKey ? 'Active' : 'None'}
+                {apiKeyInfo.hasKey ? t("Active") : t("None")}
               </span>
             </div>
             <button 
@@ -279,18 +281,18 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               style={{ borderColor: 'rgba(255, 255, 255, 0.1)', color: '#94a3b8' }}
               onClick={handleOpenApiKeyModal}
             >
-              <Key size={14} /> Manage API Key
+              <Key size={14} /> {t("Manage API Key")}
             </button>
           </div>
 
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionTitle}>
-                <Activity size={14} /> Hourly Quota
+                <Activity size={14} /> {t("Hourly Quota")}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <span className={styles.usageText}>{stats.hourlyUsage} / {stats.hourlyLimit}</span>
-                {stats.nextHourReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>Resets at {new Date(stats.nextHourReset).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>}
+                {stats.nextHourReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>{t("Resets at")} {new Date(stats.nextHourReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
               </div>
             </div>
             <div className={styles.progressBarBg}>
@@ -304,11 +306,11 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.section}>
             <div className={styles.sectionHeader}>
               <div className={styles.sectionTitle}>
-                <Activity size={14} /> Daily Quota
+                <Activity size={14} /> {t("Daily Quota")}
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <span className={styles.usageText}>{stats.dailyUsage} / {stats.dailyLimit}</span>
-                {stats.nextDayReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>Resets at {new Date(stats.nextDayReset).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>}
+                {stats.nextDayReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>{t("Resets at")} {new Date(stats.nextDayReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
               </div>
             </div>
             <div className={styles.progressBarBg}>
@@ -324,13 +326,13 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           {/* Area 3: Docs & Support */}
           <div className={styles.menuList}>
             <Link href="/logs" className={styles.menuItem} onClick={() => setIsOpen(false)}>
-              <Activity size={16} /> Audit Logs
+              <Activity size={16} /> {t("Audit Logs")}
             </Link>
             <Link href="/docs" className={styles.menuItem} onClick={() => setIsOpen(false)}>
-              <BookOpen size={16} /> API Documentation
+              <BookOpen size={16} /> {t("API Documentation")}
             </Link>
             <a href="https://github.com/AndrewWangDev/panic_design/issues" target="_blank" rel="noreferrer" className={styles.menuItem}>
-              <Bug size={16} /> Report an Issue
+              <Bug size={16} /> {t("Report an Issue")}
             </a>
           </div>
 
@@ -339,10 +341,10 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           {/* Area 4: Logout */}
           <div className={styles.menuList}>
             <button className={styles.menuItemLogOut} onClick={() => { setIsLoggingOut(true); signOut(); }} disabled={isLoggingOut}>
-              <LogOut size={16} /> {isLoggingOut ? 'Logging out...' : 'Log out'}
+              <LogOut size={16} /> {isLoggingOut ? t("Logging out...") : t("Log out")}
             </button>
             <button className={styles.menuItemDelete} onClick={handleDeleteClick}>
-              <UserX size={16} /> Delete Account
+              <UserX size={16} /> {t("Delete Account")}
             </button>
           </div>
         </div>
@@ -354,17 +356,17 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.modalContent}>
             <div className={styles.modalHeader}>
               <ShieldAlert size={24} className={styles.modalIcon} />
-              <div className={styles.modalTitle}>Revoke All Tokens</div>
+              <div className={styles.modalTitle}>{t("Revoke All Tokens")}</div>
             </div>
             <div className={styles.modalBody}>
-              Revoke <strong>all</strong> active experiment tokens? The Gateway checks revocation on subsequent requests and can briefly reuse cached results.
+              {t("Revoke all active experiment tokens? The Gateway checks revocation on subsequent requests and can briefly reuse cached results.")}
             </div>
             <div className={styles.modalActions}>
               <button className={styles.cancelBtn} onClick={() => setShowRevokeModal(false)} disabled={isRevoking}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button className={styles.confirmRevokeBtn} onClick={executeRevokeAll} disabled={isRevoking}>
-                {isRevoking ? 'Revoking...' : 'Yes, Revoke All'}
+                {isRevoking ? t("Revoking...") : t("Yes, Revoke All")}
               </button>
             </div>
           </div>
@@ -377,18 +379,18 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.modalContent}>
             <div className={styles.modalHeader}>
               <UserX size={24} className={styles.modalIconDelete} />
-              <div className={styles.modalTitleDelete}>Delete Account</div>
+              <div className={styles.modalTitleDelete}>{t("Delete Account")}</div>
             </div>
             <div className={styles.modalBody}>
-              Delete your account? This removes or replaces the GitHub profile fields in your account record, revokes your Developer API Key, and marks your active experiment tokens as revoked.<br /><br />
-              Existing audit records remain subject to the retention policy. You will lose access to your remaining quota.
+              {t("Delete your account? This removes or replaces the GitHub profile fields in your account record, revokes your Developer API Key, and marks your active experiment tokens as revoked.")}<br /><br />
+              {t("Existing audit records remain subject to the retention policy. You will lose access to your remaining quota.")}
             </div>
             <div className={styles.modalActions}>
               <button className={styles.cancelBtn} onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button className={styles.confirmDeleteBtn} onClick={executeDeleteAccount} disabled={isDeleting}>
-                {isDeleting ? 'Deleting...' : 'Delete My Account'}
+                {isDeleting ? t("Deleting...") : t("Delete My Account")}
               </button>
             </div>
           </div>
@@ -401,15 +403,18 @@ export default function UserDropdown({ user }: UserDropdownProps) {
           <div className={styles.modalContent} style={{ maxWidth: '460px' }}>
             <div className={styles.modalHeader}>
               <Terminal size={24} className={styles.modalIcon} style={{ color: '#10b981' }} />
-              <div className={styles.modalTitle}>Developer API Key</div>
+              <div className={styles.modalTitle}>{t("Developer API Key")}</div>
             </div>
             <div className={styles.modalBody} style={{ fontSize: '13px', lineHeight: '1.6' }}>
-              Used by <strong>AI Agents (Codex / Muse / Cursor)</strong> to mint and revoke chaos tokens via <code>SKILL.md</code> without using the Web UI.
+              <LocalizedText
+                message="Use this key with {agents} and {skill} to mint and revoke chaos experiment tokens without the Web UI."
+                slots={{ agents: <strong>{t("AI Agent")} (Codex / Muse / Cursor)</strong>, skill: <code>SKILL.md</code> }}
+              />
               
               {newlyCreatedKey ? (
                 <div style={{ marginTop: '16px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '12px' }}>
                   <div style={{ color: '#10b981', fontWeight: 600, fontSize: '12px', marginBottom: '8px' }}>
-                    ⚠️ Copy this key now! It will never be shown again:
+                    {t("⚠️ Copy this key now! It will never be shown again:")}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.5)', padding: '8px 10px', borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#fff', wordBreak: 'break-all' }}>
                     <span style={{ flex: 1 }}>{newlyCreatedKey}</span>
@@ -417,25 +422,25 @@ export default function UserDropdown({ user }: UserDropdownProps) {
                       onClick={handleCopyKey}
                       style={{ background: '#10b981', border: 'none', borderRadius: '4px', padding: '5px 10px', color: '#000', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
                     >
-                      {hasCopiedKey ? <><Check size={12} /> Copied</> : <><Copy size={12} /> Copy</>}
+                      {hasCopiedKey ? <><Check size={12} /> {t("Copied")}</> : <><Copy size={12} /> {t("Copy")}</>}
                     </button>
                   </div>
                 </div>
               ) : apiKeyInfo.hasKey ? (
                 <div style={{ marginTop: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '12px' }}>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '12px' }}>Current Active Key Prefix:</div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '12px' }}>{t("Current Active Key Prefix:")}</div>
                   <div style={{ fontFamily: 'monospace', fontSize: '13px', color: '#10b981', marginTop: '4px' }}>
                     {apiKeyInfo.prefix}
                   </div>
                   {apiKeyInfo.createdAt && (
                     <div style={{ fontSize: '11px', color: '#666', marginTop: '4px' }}>
-                      Created: {new Date(apiKeyInfo.createdAt).toLocaleString()}
+                      {t("Created:")} {new Date(apiKeyInfo.createdAt).toLocaleString(language)}
                     </div>
                   )}
                 </div>
               ) : (
                 <div style={{ marginTop: '14px', color: '#94a3b8' }}>
-                  You do not have an active API Key yet. Generating one allows Codex or CLI scripts to automate chaos engineering tests.
+                  {t("You do not have an active API Key yet. Generating one allows Codex or CLI scripts to automate chaos engineering tests.")}
                 </div>
               )}
             </div>
@@ -448,13 +453,13 @@ export default function UserDropdown({ user }: UserDropdownProps) {
                     onClick={handleRevokeApiKey}
                     disabled={isKeyLoading}
                   >
-                    Revoke Key
+                    {t("Revoke Key")}
                   </button>
                 )}
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button className={styles.cancelBtn} onClick={() => setShowApiKeyModal(false)}>
-                  Close
+                  {t("Close")}
                 </button>
                 <button
                   className={styles.confirmRevokeBtn}
@@ -462,7 +467,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
                   onClick={handleGenerateApiKey}
                   disabled={isKeyLoading}
                 >
-                  {isKeyLoading ? 'Generating...' : apiKeyInfo.hasKey ? 'Rotate Key' : 'Generate Key'}
+                  {isKeyLoading ? t("Generating...") : apiKeyInfo.hasKey ? t("Rotate Key") : t("Generate Key")}
                 </button>
               </div>
             </div>

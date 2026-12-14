@@ -34,6 +34,7 @@
   color: var(--text-primary);
   text-decoration: none;
   letter-spacing: -0.5px;
+  white-space: nowrap;
 }
 
 .links {
@@ -110,8 +111,39 @@
   color: var(--text-primary);
 }
 
+.languageBtn {
+  gap: 4px;
+  white-space: nowrap;
+  font: 500 0.8125rem/20px var(--font-sans);
+}
+
+.currentLanguage {
+  color: var(--text-primary);
+  font-weight: 700;
+}
+
 .authBtn {
   font-size: 0.9rem;
+}
+
+@media (max-width: 460px) {
+  .container {
+    padding-inline: 8px;
+  }
+
+  .left, .right {
+    gap: 4px;
+  }
+
+  .logo {
+    font-size: 1rem;
+  }
+
+  .authBtn {
+    gap: 5px;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
 }
 
 .avatarSkeleton {

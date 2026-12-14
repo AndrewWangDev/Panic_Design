@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
+import { useLanguage } from '@/components/LanguageProvider';
+import { localizeText, type Translate } from '@/lib/i18n';
 import styles from '@/app/dashboard/dashboard.module.css';
 
 const FABRIC_TELEMETRY_MSGS = [
@@ -13,7 +15,7 @@ const FABRIC_TELEMETRY_MSGS = [
   "[EXAMPLE] The Gateway checks experiment tokens before forwarding.",
   "[EXAMPLE] The topology view shows a modeled path.",
   "[EXAMPLE] AI What-if explores hypothetical experiment outcomes."
-];
+] as const;
 
 interface FaultPolicy {
   fault: string;
@@ -40,7 +42,7 @@ interface AuditLogItem {
 
 interface StreamLine {
   key: string;
-  text: string;
+  renderText: (t: Translate) => string;
   prefixColor?: string;
 }
 
@@ -54,7 +56,7 @@ function formatAuditTime(isoStr?: string): string {
   return `${formatTwoDigits(d.getHours())}:${formatTwoDigits(d.getMinutes())}:${formatTwoDigits(d.getSeconds())}`;
 }
 
-function formatAuditItemToText(item: AuditLogItem): { text: string; prefixColor: string } {
+function formatAuditItemToText(item: AuditLogItem): Omit<StreamLine, 'key'> {
   const timeStr = formatAuditTime(item.executedAt);
   const colo = item.edgeColo && item.edgeColo !== 'UNKNOWN' && item.edgeColo !== 'ANYCAST' && item.edgeColo !== 'GLOBAL-EDGE'
     ? item.edgeColo
@@ -73,54 +75,59 @@ function formatAuditItemToText(item: AuditLogItem): { text: string; prefixColor:
     } catch {}
   }
 
-  let faultDesc = item.injectedFault;
+  let describeFault: StreamLine['renderText'] = (t) => localizeText(t, item.injectedFault);
   let prefixColor = '#38bdf8';
 
   const policy = item.faultPolicy;
   if (item.injectedFault === 'TOKEN_MINTED') {
-    faultDesc = 'Token Minted';
+    describeFault = (t) => t('Token Minted');
     prefixColor = '#10b981';
   } else if (item.injectedFault === 'TOKEN_REVOKED') {
-    faultDesc = 'Token Revoked';
+    describeFault = (t) => t('Token Revoked');
     prefixColor = '#94a3b8';
   } else if (item.injectedFault === 'PASSTHROUGH' || item.injectedFault === 'FAIL_OPEN') {
-    faultDesc = 'Policy Passthrough (Fail-Open)';
+    describeFault = (t) => t('Policy Passthrough (Fail-Open)');
     prefixColor = '#10b981';
   } else if (item.injectedFault === '502' || policy?.fault === '502') {
-    faultDesc = '502 Bad Gateway';
+    describeFault = (t) => t('502 Bad Gateway');
     prefixColor = '#f87171';
   } else if (item.injectedFault === '504' || policy?.fault === '504') {
-    faultDesc = '504 Gateway Timeout';
+    describeFault = (t) => t('504 Gateway Timeout');
     prefixColor = '#f87171';
   } else if (item.injectedFault === '429' || policy?.fault === '429') {
-    faultDesc = '429 Rate Limit';
+    describeFault = (t) => t('429 Rate Limit');
     prefixColor = '#fbbf24';
   } else if (item.injectedFault === '444' || policy?.fault === '444') {
-    faultDesc = 'HTTP 444 Loss Signal';
+    describeFault = (t) => t('HTTP 444 Loss Signal');
     prefixColor = '#f87171';
   } else if (item.injectedFault === 'latency' || policy?.fault === 'latency') {
     const lat = policy?.latency ?? item.latencyMs;
     const jit = policy?.jitter ?? 0;
     const drop = policy?.packetLoss ?? 0;
-    const mut = policy?.mutilationStrategy && policy.mutilationStrategy !== 'None' ? `[${policy.mutilationStrategy}]` : '';
-
-    if (typeof lat === 'number' && lat > 0) {
-      faultDesc = `+${lat}ms Latency${jit > 0 ? ` (±${jit}ms)` : ''}${drop > 0 ? ` [Drop: ${drop}%]` : ''}${mut ? ` ${mut}` : ''}`;
-    } else if (drop > 0) {
-      faultDesc = `Packet Drop [${drop}%]${mut ? ` ${mut}` : ''}`;
-    } else {
-      faultDesc = `Normal Ingress${mut ? ` ${mut}` : ''}`;
-    }
+    const mutation = policy?.mutilationStrategy;
+    describeFault = (t) => {
+      const parts: string[] = [];
+      if (typeof lat === 'number' && lat > 0) {
+        parts.push(t('+{latency}ms Latency', { latency: lat }));
+        if (jit > 0) parts.push(`(±${jit}ms)`);
+        if (drop > 0) parts.push(t('[Drop: {rate}%]', { rate: drop }));
+      } else {
+        parts.push(drop > 0 ? t('Packet Drop [{rate}%]', { rate: drop }) : t('Normal Ingress'));
+      }
+      if (mutation && mutation !== 'None') parts.push(`[${localizeText(t, mutation)}]`);
+      return parts.join(' ');
+    };
     prefixColor = '#06b6d4';
   }
 
   return {
-    text: `[${timeStr}] ${srcTag} ${colo} ➔ ${faultDesc} | ${target}`,
+    renderText: (t) => `[${timeStr}] ${srcTag} ${colo} ➔ ${describeFault(t)} | ${target}`,
     prefixColor
   };
 }
 
 export const RollingLogs = () => {
+  const { t } = useLanguage();
   const { data: session, status } = useSession();
   const isLoggedIn = status === 'authenticated' && !!session?.user;
 
@@ -139,7 +146,7 @@ export const RollingLogs = () => {
       if (!isLoggedIn) {
         const initial = FABRIC_TELEMETRY_MSGS.slice(0, 5).map((text, i) => ({
           key: `guest-init-${i}`,
-          text,
+          renderText: (t: Translate) => t(text),
           prefixColor: '#10b981'
         }));
         setStream(initial);
@@ -148,9 +155,10 @@ export const RollingLogs = () => {
 
       const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
       const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
+      const timestamp = formatAuditTime();
       setStream([
-        { key: 'init-1', text: `[${formatAuditTime()}] [SYSTEM] Signed in as @${userName}. Audit events refresh periodically.`, prefixColor: '#10b981' },
-        { key: 'init-2', text: `[${formatAuditTime()}] [SYSTEM] Waiting for recorded audit events.`, prefixColor: '#06b6d4' }
+        { key: 'init-1', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: userName })}`, prefixColor: '#10b981' },
+        { key: 'init-2', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Waiting for recorded audit events.')}`, prefixColor: '#06b6d4' }
       ]);
     });
 
@@ -184,17 +192,14 @@ export const RollingLogs = () => {
           if (data.logs.length > 0) {
             // Render latest logs immediately on the screen
             const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
-    const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
-            const recentLines = data.logs.slice(0, 6).reverse().map(item => {
-              const formatted = formatAuditItemToText(item);
-              return {
-                key: `init-real-${item.id}`,
-                text: formatted.text,
-                prefixColor: formatted.prefixColor
-              };
-            });
+            const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
+            const timestamp = formatAuditTime();
+            const recentLines = data.logs.slice(0, 6).reverse().map(item => ({
+              key: `init-real-${item.id}`,
+              ...formatAuditItemToText(item),
+            }));
             setStream([
-              { key: 'init-0', text: `[${formatAuditTime()}] [SYSTEM] Signed in as @${userName}. Audit events refresh periodically.`, prefixColor: '#10b981' },
+              { key: 'init-0', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: userName })}`, prefixColor: '#10b981' },
               ...recentLines
             ]);
           }
@@ -248,19 +253,18 @@ export const RollingLogs = () => {
           // Check if there are real logs waiting in queue
           if (pendingLogsRef.current.length > 0) {
             const nextItem = pendingLogsRef.current.shift()!;
-            const formatted = formatAuditItemToText(nextItem);
             nextLine = {
               key: `real-${nextItem.id}-${Date.now()}`,
-              text: formatted.text,
-              prefixColor: formatted.prefixColor
+              ...formatAuditItemToText(nextItem),
             };
           } else {
             // Heartbeat/fabric telemetry pulse to keep terminal alive
             const fabricMsg = FABRIC_TELEMETRY_MSGS[fabricIndexRef.current % FABRIC_TELEMETRY_MSGS.length];
+            const timestamp = formatAuditTime();
             fabricIndexRef.current++;
             nextLine = {
               key: `fabric-${Date.now()}`,
-              text: `[${formatAuditTime()}] ${fabricMsg}`,
+              renderText: (t) => `[${timestamp}] ${t(fabricMsg)}`,
               prefixColor: '#64748b'
             };
           }
@@ -270,7 +274,7 @@ export const RollingLogs = () => {
           fabricIndexRef.current++;
           nextLine = {
             key: `guest-${Date.now()}`,
-            text: msg,
+            renderText: (t) => t(msg),
             prefixColor: '#10b981'
           };
         }
@@ -286,11 +290,12 @@ export const RollingLogs = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column' }}>
       {stream.map((log) => {
-        const match = log.text.match(/^(\[.*?\])(.*)$/);
+        const text = log.renderText(t);
+        const match = text.match(/^(\[.*?\])(.*)$/);
         if (!match) {
           return (
             <div key={log.key} className={styles.logLine}>
-              {log.text}
+              {text}
             </div>
           );
         }

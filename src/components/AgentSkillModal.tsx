@@ -1,5 +1,6 @@
 "use client";
 
+import { LocalizedText, useLanguage } from '@/components/LanguageProvider';
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
@@ -25,6 +26,7 @@ interface AgentSkillModalProps {
 type TabType = 'mcp' | 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
 
 export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProps) {
+  const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabType>('mcp');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -82,14 +84,14 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           <div className={styles.titleArea}>
             <div className={styles.badge}>
               <Sparkles size={12} />
-              <span>M2M Agent Skills</span>
+              <span>{t("M2M Agent Skills")}</span>
             </div>
-            <h2 className={styles.title}>Connect Panic Design to AI Agents</h2>
+            <h2 className={styles.title}>{t("Connect Panic Design to AI Agents")}</h2>
             <p className={styles.subtitle}>
-              Equip Cursor, Claude Code, Codex, or Antigravity with edge chaos injection superpowers.
+              {t("Equip Cursor, Claude Code, Codex, or Antigravity with edge chaos injection superpowers.")}
             </p>
           </div>
-          <button className={styles.closeBtn} onClick={onClose} aria-label="Close modal">
+          <button className={styles.closeBtn} onClick={onClose} aria-label={t("Close modal")}>
             <X size={18} />
           </button>
         </div>
@@ -101,7 +103,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
             onClick={() => setActiveTab('mcp')}
           >
             <Plug size={15} />
-            <span>Remote MCP</span>
+            <span>{t("Remote MCP")}</span>
           </button>
           <button
             className={`${styles.tab} ${activeTab === 'cursor' ? styles.activeTab : ''}`}
@@ -122,7 +124,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
             onClick={() => setActiveTab('codex')}
           >
             <Cpu size={15} />
-            <span>Codex / Open Agents</span>
+            <span>{t("Codex / Open Agents")}</span>
           </button>
           <button
             className={`${styles.tab} ${activeTab === 'antigravity' ? styles.activeTab : ''}`}
@@ -136,7 +138,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
             onClick={() => setActiveTab('raw')}
           >
             <FileCode size={15} />
-            <span>Raw SKILL.md</span>
+            <span>{t("Raw SKILL.md")}</span>
           </button>
         </div>
 
@@ -145,12 +147,18 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'mcp' && (
             <>
               <p className={styles.tabDesc}>
-                Connect from a client with authenticated <strong>Remote Streamable HTTP MCP</strong> support. The server exposes tools (<code>panic_mint_chaos_token</code>, <code>panic_list_chaos_tokens</code>, <code>panic_revoke_chaos_token</code>, <code>panic_revoke_all_chaos_tokens</code>, <code>panic_get_quota_status</code>, <code>panic_query_audit_logs</code>).
+                <LocalizedText
+                  message="Connect from a client with authenticated {protocol} support. The server exposes tools ({tools})."
+                  slots={{
+                    protocol: <strong>Remote Streamable HTTP MCP</strong>,
+                    tools: <><code>panic_mint_chaos_token</code>, <code>panic_list_chaos_tokens</code>, <code>panic_revoke_chaos_token</code>, <code>panic_revoke_all_chaos_tokens</code>, <code>panic_get_quota_status</code>, <code>panic_query_audit_logs</code></>,
+                  }}
+                />
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>1. Remote MCP Endpoint URL</span>
+                  <span>{t("1. Remote MCP Endpoint URL")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{mcpEndpoint}</div>
@@ -160,11 +168,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'mcp-url' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -173,7 +181,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>2. MCP JSON example for Cursor (.cursor/mcp.json)</span>
+                  <span>{t("2. MCP JSON example for Cursor (.cursor/mcp.json)")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <pre className={styles.codeText} style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{mcpJsonConfig}</pre>
@@ -183,11 +191,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'mcp-json' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -196,7 +204,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>3. Claude Code CLI One-Liner</span>
+                  <span>{t("3. Claude Code CLI One-Liner")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{mcpClaudeCmd}</div>
@@ -206,11 +214,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'mcp-claude' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -218,7 +226,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               </div>
 
               <div className={styles.tipBox}>
-                <strong>⚡ Best Practice:</strong> Pair Remote MCP (for typed token &amp; telemetry tools) with <code>SKILL.md</code> (for chaos experiment workflows), then route test traffic through <code>https://gateway.andrewwangdev.com</code> with <code>X-Chaos-Token</code>.
+                <strong>{t("⚡ Best Practice:")}</strong>{' '}
+                <LocalizedText
+                  message="Pair Remote MCP (for typed token & telemetry tools) with {skill} (for chaos experiment workflows), then route test traffic through {gateway} with {header}."
+                  slots={{ skill: <code>SKILL.md</code>, gateway: <code>https://gateway.andrewwangdev.com</code>, header: <code>X-Chaos-Token</code> }}
+                />
               </div>
             </>
           )}
@@ -226,12 +238,12 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'cursor' && (
             <>
               <p className={styles.tabDesc}>
-                Install the Skill in a Cursor workspace with Skills enabled. Ask your agent to run an authorized experiment and verify how the client handles retries, timeouts, or fallbacks.
+                {t("Install the Skill in a Cursor workspace with Skills enabled. Ask your agent to run an authorized experiment and verify how the client handles retries, timeouts, or fallbacks.")}
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>1. Install Workspace Skill (Recommended)</span>
+                  <span>{t("1. Install Workspace Skill (Recommended)")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{cursorSkillCmd}</div>
@@ -241,11 +253,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'cursor-skill-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -254,7 +266,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>Alternative: Cross-Agent Standard (.agents/skills)</span>
+                  <span>{t("Alternative: Cross-Agent Standard (.agents/skills)")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{cursorSharedCmd}</div>
@@ -264,11 +276,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'cursor-shared-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -276,9 +288,9 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               </div>
 
               <div className={styles.tipBox}>
-                <strong>💡 Quick Prompt Example:</strong>
+                <strong>{t("💡 Quick Prompt Example:")}</strong>
                 <div style={{ marginTop: '4px', fontStyle: 'italic', color: '#e4e4e7' }}>
-                  &ldquo;@panic-design-chaos Inject a 502 Bad Gateway to our mock payment endpoint and verify the circuit breaker opens as expected.&rdquo;
+                  {t("“@panic-design-chaos Inject a 502 Bad Gateway to our mock payment endpoint and verify the circuit breaker opens as expected.”")}
                 </div>
               </div>
             </>
@@ -287,12 +299,15 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'claude' && (
             <>
               <p className={styles.tabDesc}>
-                Install the Skill in your project’s <code>.claude/skills/</code> directory. Use it to guide an authorized HTTP experiment with Claude Code.
+                <LocalizedText
+                  message="Install the Skill in your project’s {directory} directory. Use it to guide an authorized HTTP experiment with Claude Code."
+                  slots={{ directory: <code>.claude/skills/</code> }}
+                />
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>1. Install Project Skill</span>
+                  <span>{t("1. Install Project Skill")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{claudeCmd}</div>
@@ -302,11 +317,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'claude-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -315,7 +330,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>2. Provide Developer API Key</span>
+                  <span>{t("2. Provide Developer API Key")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{envCmd}</div>
@@ -325,11 +340,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'claude-env' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -341,12 +356,15 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'codex' && (
             <>
               <p className={styles.tabDesc}>
-                Install the project Skill in <code>.agents/skills/</code> for Codex. For other clients, use the skill location and format supported by that client.
+                <LocalizedText
+                  message="Install the project Skill in {directory} for Codex. For other clients, use the skill location and format supported by that client."
+                  slots={{ directory: <code>.agents/skills/</code> }}
+                />
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>1. Install Standard Project Skill</span>
+                  <span>{t("1. Install Standard Project Skill")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{codexCmd}</div>
@@ -356,11 +374,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'codex-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -369,7 +387,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>2. Provide Developer API Key</span>
+                  <span>{t("2. Provide Developer API Key")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{envCmd}</div>
@@ -379,11 +397,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'codex-env' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -395,12 +413,12 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'antigravity' && (
             <>
               <p className={styles.tabDesc}>
-                Use the Skill in an Antigravity workspace that supports Agent Skills. Follow the workspace configuration for shared test runs.
+                {t("Use the Skill in an Antigravity workspace that supports Agent Skills. Follow the workspace configuration for shared test runs.")}
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>Option A: Install to Antigravity Global Skills</span>
+                  <span>{t("Option A: Install to Antigravity Global Skills")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{antigravityGlobalCmd}</div>
@@ -410,11 +428,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'antigravity-global-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -423,7 +441,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>Option B: Install to Project Workspace (.gemini/skills)</span>
+                  <span>{t("Option B: Install to Project Workspace (.gemini/skills)")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{antigravityWorkspaceCmd}</div>
@@ -433,11 +451,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'antigravity-ws-cmd' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -445,7 +463,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
               </div>
 
               <div className={styles.tipBox}>
-                <strong>Experiment verification:</strong> Compare the observed HTTP response with the corresponding audit event for observable HTTP 444 loss signals, response mutation, and latency scenarios.
+                <strong>{t("Experiment verification:")}</strong> {t("Compare the observed HTTP response with the corresponding audit event for observable HTTP 444 loss signals, response mutation, and latency scenarios.")}
               </div>
             </>
           )}
@@ -453,12 +471,15 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
           {activeTab === 'raw' && (
             <>
               <p className={styles.tabDesc}>
-                Download <code>SKILL.md</code> for the Agent workflow, REST examples, and MCP connection details.
+                <LocalizedText
+                  message="Download {skill} for the Agent workflow, REST examples, and MCP connection details."
+                  slots={{ skill: <code>SKILL.md</code> }}
+                />
               </p>
 
               <div className={styles.codeSection}>
                 <div className={styles.codeLabel}>
-                  <span>Public Skill URL</span>
+                  <span>{t("Public Skill URL")}</span>
                 </div>
                 <div className={styles.codeBox}>
                   <div className={styles.codeText}>{rawUrl}</div>
@@ -468,11 +489,11 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   >
                     {copiedKey === 'raw-url' ? (
                       <>
-                        <Check size={13} /> Copied!
+                        <Check size={13} /> {t("Copied!")}
                       </>
                     ) : (
                       <>
-                        <Copy size={13} /> Copy
+                        <Copy size={13} /> {t("Copy")}
                       </>
                     )}
                   </button>
@@ -487,7 +508,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   className={styles.copyBtn}
                   style={{ padding: '8px 16px', textDecoration: 'none' }}
                 >
-                  <FileCode size={14} /> Open in Browser
+                  <FileCode size={14} /> {t("Open in Browser")}
                 </a>
                 <a
                   href="/SKILL.md"
@@ -495,7 +516,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
                   className={styles.copyBtn}
                   style={{ padding: '8px 16px', textDecoration: 'none' }}
                 >
-                  <Download size={14} /> Download File
+                  <Download size={14} /> {t("Download File")}
                 </a>
               </div>
             </>
@@ -505,10 +526,15 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
         {/* Footer */}
         <div className={styles.footer}>
           <div className={styles.footerNote}>
-            <span>🔑 Requires Developer API Key (<code>pd_live_...</code>) from the user menu. Keep credentials out of shared MCP settings and logs.</span>
+            <span>
+              <LocalizedText
+                message="🔑 Requires Developer API Key ({prefix}) from the user menu. Keep credentials out of shared MCP settings and logs."
+                slots={{ prefix: <code>pd_live_...</code> }}
+              />
+            </span>
           </div>
           <Link href="/docs#agent-integration" className={styles.docsLink} onClick={onClose}>
-            <span>View Full M2M Spec</span>
+            <span>{t("View Full M2M Spec")}</span>
             <ArrowRight size={13} />
           </Link>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useLanguage } from '@/components/LanguageProvider';
 import React from 'react';
 import { Activity, RotateCcw } from 'lucide-react';
 
@@ -25,6 +26,7 @@ interface PostMortemPanelProps {
 }
 
 export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear }) => {
+  const { t } = useLanguage();
   const getLatencyColor = (val: number, threshold1: number = 200, threshold2: number = 500) => {
     if (val < threshold1) return '#10b981'; // Green
     if (val < threshold2) return '#f59e0b'; // Amber
@@ -63,7 +65,7 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Activity size={16} /> INJECTION POST-MORTEM
+          <Activity size={16} /> {t("INJECTION POST-MORTEM")}
         </div>
         <button
           onClick={onClear}
@@ -90,7 +92,7 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             e.currentTarget.style.borderColor = 'var(--dash-input-border)';
           }}
         >
-          <RotateCcw size={12} /> CLEAR
+          <RotateCcw size={12} /> {t("CLEAR")}
         </button>
       </div>
 
@@ -107,18 +109,18 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             paddingBottom: '6px'
           }}
         >
-          General
+          {t("General")}
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>HTTP Requests Sent</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("HTTP Requests Sent")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: 'var(--color-cyan, #0ea5e9)', fontWeight: 500 }}>
-            {stats.sentCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
+            {stats.sentCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>{t("times")}</span>
           </span>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>HTTP Responses Received</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("HTTP Responses Received")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#10b981', fontWeight: 500 }}>
-            {stats.receivedCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
+            {stats.receivedCount || 0} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>{t("times")}</span>
           </span>
         </div>
       </div>
@@ -136,27 +138,27 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             paddingBottom: '6px'
           }}
         >
-          L7 Application Faults
+          {t("L7 Application Faults")}
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Gateway Fast-Fail</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Gateway Fast-Fail")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: stats.fastFailCount > 0 ? '#f59e0b' : '#10b981', fontWeight: 500 }}>
-            {stats.fastFailCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
+            {stats.fastFailCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>{t("times")}</span>
           </span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Fail-Open Triggered</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Fail-Open Triggered")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: stats.failOpenCount > 0 ? '#f59e0b' : '#10b981', fontWeight: 500 }}>
-            {stats.failOpenCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
+            {stats.failOpenCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>{t("times")}</span>
           </span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Payload Mutilation</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Payload Mutilation")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: stats.mutilationCount > 0 ? '#ef4444' : '#10b981', fontWeight: 500 }}>
-            {stats.mutilationCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>times</span>
+            {stats.mutilationCount} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>{t("times")}</span>
           </span>
         </div>
       </div>
@@ -177,19 +179,19 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             alignItems: 'baseline'
           }}
         >
-          HTTP Latency &amp; Drop Simulation
-          <span style={{ fontSize: '0.6rem', color: '#475569', letterSpacing: '0' }}>*Excl. edge-terminated</span>
+          {t("HTTP Latency & Drop Simulation")}
+          <span style={{ fontSize: '0.6rem', color: '#475569', letterSpacing: '0' }}>{t("*Excl. edge-terminated")}</span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Avg Edge Network RTT</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Avg Edge Network RTT")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: getLatencyColor(avgT1, 50, 100), fontWeight: 500 }}>
             {avgT1} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>ms</span>
           </span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Avg Upstream Backhaul</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Avg Upstream Backhaul")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: getLatencyColor(avgT3, 100, 300), fontWeight: 500 }}>
             {avgT3} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)' }}>ms</span>
           </span>
@@ -207,18 +209,18 @@ export const PostMortemPanel: React.FC<PostMortemPanelProps> = ({ stats, onClear
             borderRadius: '6px'
           }}
         >
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-primary)', fontWeight: 500 }}>Avg Total RTT</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-primary)', fontWeight: 500 }}>{t("Avg Total RTT")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.95rem', color: getLatencyColor(avgTotal, 200, 500), fontWeight: 600 }}>
             {avgTotal} <span style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)', fontWeight: 400 }}>ms</span>
           </span>
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 4px' }}>
-          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>Simulated Drop Rate (444)</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{t("Simulated Drop Rate (444)")}</span>
           <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: dropColor, fontWeight: 500 }}>
             {dropRate}%{' '}
             <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'var(--font-sans)', marginLeft: '6px' }}>
-              ({stats.packetDropCount} dropped)
+              ({stats.packetDropCount} {t("dropped)")}
             </span>
           </span>
         </div>

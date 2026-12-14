@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from '@/components/LanguageProvider';
+import { localizeText, type Translate } from '@/lib/i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
@@ -144,34 +146,35 @@ const syntaxHighlight = (json: string) => {
   });
 };
 
-const renderFaultBadges = (config: TokenFaultConfig | null | undefined, isRevoked?: boolean) => {
-  if (!config || config.fault === 'unknown') return <span className={styles.badgeNeutral}>Unknown</span>;
+const renderFaultBadges = (config: TokenFaultConfig | null | undefined, isRevoked: boolean, t: Translate) => {
+  if (!config || config.fault === 'unknown') return <span className={styles.badgeNeutral}>{t("Unknown")}</span>;
   
   const getBadgeClass = (defaultClass: string) => isRevoked ? styles.badgeNeutral : defaultClass;
 
   if (config.fault === 'latency') {
     return (
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-        <span className={getBadgeClass(styles.badgeAmber)}>Lat: {config.latency}ms</span>
-        {(config.jitter ?? 0) > 0 && <span className={getBadgeClass(styles.badgeAmber)}>Jit: ±{config.jitter}ms</span>}
-        {(config.packetLoss ?? 0) > 0 && <span className={getBadgeClass(styles.badgeRed)}>Drop: {config.packetLoss}%</span>}
-        {config.distribution && <span className={styles.badgeNeutral}>{config.distribution}</span>}
+        <span className={getBadgeClass(styles.badgeAmber)}>{t("Lat:")} {config.latency}ms</span>
+        {(config.jitter ?? 0) > 0 && <span className={getBadgeClass(styles.badgeAmber)}>{t("Jit: ±")}{config.jitter}ms</span>}
+        {(config.packetLoss ?? 0) > 0 && <span className={getBadgeClass(styles.badgeRed)}>{t("Drop:")} {config.packetLoss}%</span>}
+        {config.distribution && <span className={styles.badgeNeutral}>{localizeText(t, config.distribution)}</span>}
         {config.mutilationStrategy && config.mutilationStrategy !== 'None' && (
-          <span className={getBadgeClass(styles.badgeRed)}>{config.mutilationStrategy}</span>
+          <span className={getBadgeClass(styles.badgeRed)}>{localizeText(t, config.mutilationStrategy)}</span>
         )}
       </div>
     );
   }
   
-  const faultName = formatFaultDisplayName(config.fault);
+  const faultName = config.fault === '444' ? "HTTP 444 Loss Signal" : formatFaultDisplayName(config.fault);
                 
-  return <span className={getBadgeClass(styles.badgeRed)}>{faultName}</span>;
+  return <span className={getBadgeClass(styles.badgeRed)}>{localizeText(t, faultName)}</span>;
 };
 
 import { RollingLogs } from '@/components/dashboard/RollingLogs';
 import { PostMortemPanel } from '@/components/dashboard/PostMortemPanel';
 
 const ExpandablePayload = ({ payload }: { payload: string }) => {
+  const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const lines = payload.split('\n');
   const showLines = expanded ? lines : lines.slice(0, 5);
@@ -202,7 +205,7 @@ const ExpandablePayload = ({ payload }: { payload: string }) => {
           onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
           onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.8')}
         >
-          {expanded ? '> [ - Hide payload ]' : '> [ + Click to expand full payload ]'}
+          {expanded ? t("> [ - Hide payload ]") : t("> [ + Click to expand full payload ]")}
         </div>
       )}
     </div>
@@ -210,13 +213,14 @@ const ExpandablePayload = ({ payload }: { payload: string }) => {
 };
 
 const LoadingCycleText = () => {
+  const { t } = useLanguage();
   const steps = [
     "Parsing intent...",
     "Scanning candidates...",
     "Pruning routing vectors...",
     "Generating payload...",
     "Awaiting telemetry..."
-  ];
+  ] as const;
   const [stepIdx, setStepIdx] = useState(0);
 
   useEffect(() => {
@@ -226,10 +230,11 @@ const LoadingCycleText = () => {
     return () => clearInterval(timer);
   }, [steps.length]);
 
-  return <span>{steps[stepIdx]}</span>;
+  return <span>{t(steps[stepIdx])}</span>;
 };
 
 const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+  const { t } = useLanguage();
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
   const [testState, setTestState] = useState<'idle' | 'testing' | 'done'>('idle');
@@ -570,7 +575,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
             disabled={testState === 'testing' || isInvalid}
             style={{ opacity: isInvalid ? 0.5 : 1, cursor: isInvalid ? 'not-allowed' : 'pointer' }}
           >
-            <Activity size={14} /> {testState === 'testing' ? 'TEST IN PROGRESS...' : (isInvalid ? 'INVALID CONFIGURATION' : 'RUN CLOUD INJECTION')}
+            <Activity size={14} /> {testState === 'testing' ? t("TEST IN PROGRESS...") : (isInvalid ? t("INVALID CONFIGURATION") : t("RUN CLOUD INJECTION"))}
           </button>
         </div>
       )}
@@ -602,7 +607,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
             className={styles.runTestBtn} 
             onClick={handleTest} 
           >
-            <Activity size={14} /> RUN INJECTION AGAIN
+            <Activity size={14} /> {t("RUN INJECTION AGAIN")}
           </button>
         </div>
       )}
@@ -619,6 +624,7 @@ const getSliderColor = (value: number) => {
 };
 
 const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: { latency: number, jitter: number, distribution: string, packetLoss: number }) => {
+  const { t } = useLanguage();
   const dataPoints = 80;
   const [points, setPoints] = useState<number[]>([]);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
@@ -707,14 +713,14 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
     <div style={{ position: 'relative', width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
         <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px' }}>
-          Real-time Simulation
+          {t("Real-time Simulation")}
         </div>
         <button 
           onClick={togglePlay}
           className={styles.pauseBtn}
-          title={isPlaying ? "Pause Simulation" : "Play Simulation"}
+          title={isPlaying ? t("Pause Simulation") : t("Play Simulation")}
         >
-          {isPlaying ? <><Pause size={12} /> Pause</> : <><Play size={12} /> Play</>}
+          {isPlaying ? <><Pause size={12} /> {t("Pause")}</> : <><Play size={12} /> {t("Play")}</>}
         </button>
       </div>
       <div style={{ flex: 1, position: 'relative' }}>
@@ -732,7 +738,7 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
           <text x={paddingLeft - 8} y={scaleY(0) + 3} fill="var(--text-secondary)" fontSize="9" textAnchor="end">0ms</text>
 
           <line x1={paddingLeft} y1={scaleY(latency)} x2={w - paddingRight} y2={scaleY(latency)} stroke="var(--text-secondary)" strokeDasharray="4,2" style={{ opacity: 0.5 }} />
-          <text x={w - paddingRight - 2} y={scaleY(latency) - 4} fill="var(--text-primary)" fontSize="8" textAnchor="end" fontWeight="bold">Base</text>
+          <text x={w - paddingRight - 2} y={scaleY(latency) - 4} fill="var(--text-primary)" fontSize="8" textAnchor="end" fontWeight="bold">{t("Base")}</text>
 
           {pathData && <path d={pathData} stroke={color} fill="none" strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round" />}
           
@@ -767,6 +773,7 @@ const AiAutofillModal = ({
   onApply: (data: NonNullable<AutoFillPayload['data']>) => void,
   requestTurnstileToken: () => Promise<string>
 }) => {
+  const { t } = useLanguage();
   const [instruction, setInstruction] = useState('');
   const [status, setStatus] = useState<'idle' | 'turnstile' | 'loading' | 'success' | 'warning' | 'error'>('idle');
   const [aiData, setAiData] = useState<AutoFillPayload | null>(null);
@@ -854,13 +861,13 @@ const AiAutofillModal = ({
       <div style={{ width: '500px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)' }}>
         
         <div style={{ padding: '20px', borderBottom: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}><Sparkles size={16} color="#38bdf8" /> AI Control Plane Autofill</h3>
+          <h3 style={{ margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}><Sparkles size={16} color="#38bdf8" /> {t("AI Control Plane Autofill")}</h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <button 
               onClick={() => simulateTyping("We are simulating a major trans-Pacific submarine cable fault. Please inject an 'unexpected EOF' payload mutation. Forcefully drop the connection for 30% of the traffic. For the remaining traffic, inject a base latency of 1200ms with a Normal distribution (and Network Jitter 300ms).")} 
               style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.3)', color: '#22c55e', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', transition: 'all 0.2s ease' }}
             >
-              <Zap size={14} color="#22c55e" fill="#22c55e" /> Quick Demo
+              <Zap size={14} color="#22c55e" fill="#22c55e" /> {t("Quick Demo")}
             </button>
             <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center' }}><X size={20} /></button>
           </div>
@@ -869,7 +876,7 @@ const AiAutofillModal = ({
         <div style={{ padding: '20px' }}>
           <textarea
             className={styles.aiModalTextarea}
-            placeholder="E.g., Inject 200ms latency and 5% packet loss for Asia region..."
+            placeholder={t("E.g., Inject 200ms latency and 5% packet loss for Asia region...")}
             value={instruction}
             onChange={(e) => setInstruction(e.target.value)}
             disabled={status === 'loading' || status === 'turnstile'}
@@ -878,7 +885,7 @@ const AiAutofillModal = ({
           {status === 'turnstile' && (
             <div style={{ padding: '16px', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '8px', color: '#38bdf8', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
               <Lock size={16} />
-              <div style={{ fontWeight: 'bold' }}>Verifying Security Clearance...</div>
+              <div style={{ fontWeight: 'bold' }}>{t("Verifying Security Clearance...")}</div>
             </div>
           )}
 
@@ -891,22 +898,22 @@ const AiAutofillModal = ({
 
           {status === 'success' && aiData && (
             <div style={{ padding: '16px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '8px', color: '#10b981', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>[ ✓ CONFIGURATION COMPILED ]</div>
-              <div>Intent matched perfectly. Extracted {aiData.data?.faultType === 'latency' ? 'Traffic Degradation' : aiData.data?.faultType} metrics. Ready to patch Control Plane.</div>
+              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ ✓ CONFIGURATION COMPILED ]")}</div>
+              <div>{t("Intent matched perfectly. Extracted {fault} metrics. Ready to patch Control Plane.", { fault: aiData.data?.faultType === 'latency' ? t("Traffic Degradation") : aiData.data?.faultType ?? '' })}</div>
             </div>
           )}
 
           {status === 'warning' && aiData && (
             <div style={{ padding: '16px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.2)', borderRadius: '8px', color: '#f59e0b', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>[ ⚠️ LOGIC RECALIBRATED ]</div>
-              <div style={{ marginBottom: '8px' }}><strong>Conflict detected:</strong> {aiData.conflict_reason}</div>
-              <div><strong>Resolution:</strong> {aiData.resolution}</div>
+              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ ⚠️ LOGIC RECALIBRATED ]")}</div>
+              <div style={{ marginBottom: '8px' }}><strong>{t("Conflict detected:")}</strong> {aiData.conflict_reason}</div>
+              <div><strong>{t("Resolution:")}</strong> {aiData.resolution}</div>
             </div>
           )}
 
           {status === 'error' && aiData && (
             <div style={{ padding: '16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '8px', color: '#ef4444', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>[ 🛑 PARSING FAILED ]</div>
+              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ 🛑 PARSING FAILED ]")}</div>
               <div>{aiData.error_message}</div>
             </div>
           )}
@@ -919,19 +926,19 @@ const AiAutofillModal = ({
               disabled={status === 'loading'}
               style={{ background: '#38bdf8', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: status === 'loading' ? 'not-allowed' : 'pointer', opacity: status === 'loading' ? 0.7 : 1 }}
             >
-              GENERATE
+              {t("GENERATE")}
             </button>
           ) : status === 'success' ? (
             <button onClick={handleApply} style={{ background: '#10b981', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              APPLY & CLOSE
+              {t("APPLY & CLOSE")}
             </button>
           ) : status === 'warning' ? (
             <button onClick={handleApply} style={{ background: '#f59e0b', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              ACKNOWLEDGE & APPLY
+              {t("ACKNOWLEDGE & APPLY")}
             </button>
           ) : status === 'error' ? (
             <button onClick={onClose} style={{ background: '#ef4444', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              ABORT & MANUAL ENTRY
+              {t("ABORT & MANUAL ENTRY")}
             </button>
           ) : null}
         </div>
@@ -942,6 +949,7 @@ const AiAutofillModal = ({
 };
 
 export default function Dashboard() {
+  const { t } = useLanguage();
   const [targetHost, setTargetHost] = useState('');
   const [fault, setFault] = useState<'502' | '504' | '429' | '444' | 'latency' | null>(null);
   const [latency, setLatency] = useState(2500);
@@ -966,7 +974,7 @@ export default function Dashboard() {
   const activeTokensRef = useRef<HTMLDivElement>(null);
 
   const [quotaError, setQuotaError] = useState<string | null>(null);
-  const [globalError, setGlobalError] = useState<{title: string, message: string} | null>(null);
+  const [globalError, setGlobalError] = useState<{ title: string; message: string; tokenError?: string } | null>(null);
   const [showConcurrentModal, setShowConcurrentModal] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [isLoggedIn, setIsLoggedIn] = useState(true);
@@ -981,25 +989,25 @@ export default function Dashboard() {
   };
 
   const ttlOptions = [
-    { value: '15m', label: '15 Minutes' },
-    { value: '1h', label: '1 Hour' },
-    { value: '12h', label: '12 Hours' },
-    { value: '24h', label: '24 Hours' },
-    { value: 'custom', label: 'Custom...' }
+    { value: '15m', label: t("15 Minutes") },
+    { value: '1h', label: t("1 Hour") },
+    { value: '12h', label: t("12 Hours") },
+    { value: '24h', label: t("24 Hours") },
+    { value: 'custom', label: t("Custom...") }
   ];
 
   const scopeOptions = [
-    { value: 'Global', label: 'Global', icon: '🌍' },
-    { value: 'Cloud ASNs', label: 'Cloud ASNs', icon: '☁️' },
-    { value: 'Cellular', label: 'Cellular', icon: '📱' },
-    { value: 'Cross-Region', label: 'Cross-Region', icon: '🌉' },
-    { value: 'Bots Only', label: 'Bots Only', icon: '🤖' }
+    { value: 'Global', label: t("Global"), icon: '🌍' },
+    { value: 'Cloud ASNs', label: t("Cloud ASNs"), icon: '☁️' },
+    { value: 'Cellular', label: t("Cellular"), icon: '📱' },
+    { value: 'Cross-Region', label: t("Cross-Region"), icon: '🌉' },
+    { value: 'Bots Only', label: t("Bots Only"), icon: '🤖' }
   ];
 
   const distOptions = [
-    { value: 'Uniform', label: 'Uniform' },
-    { value: 'Normal', label: 'Normal' },
-    { value: 'Spikes', label: 'Spikes' }
+    { value: 'Uniform', label: t("Uniform") },
+    { value: 'Normal', label: t("Normal") },
+    { value: 'Spikes', label: t("Spikes") }
   ];
 
   const [generatedToken, setGeneratedToken] = useState('');
@@ -1196,7 +1204,7 @@ export default function Dashboard() {
             try {
               currentToken = await requestTurnstileToken();
             } catch {
-              alert('Security verification failed. Please try again.');
+              alert(t("Security verification failed. Please try again."));
               setAiState({ isLoading: false, isTurnstile: false, data: null, baseline });
               return;
             }
@@ -1514,7 +1522,8 @@ export default function Dashboard() {
         } else {
           setGlobalError({
             title: 'GENERATION FAILED',
-            message: 'Failed to generate token: ' + (errData.error || 'Unknown error')
+            message: 'Failed to generate token: {error}',
+            tokenError: errData.error || 'Unknown error'
           });
         }
       }
@@ -1587,15 +1596,15 @@ export default function Dashboard() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              ⚠️ QUOTA EXCEEDED
+              {t("⚠️ QUOTA EXCEEDED")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              Your Edge Compute Quota has been exhausted. To prevent abuse, the free tier has been restricted.<br/><br/>
-              Reason: {quotaError}
+              {t("Your Edge Compute Quota has been exhausted. To prevent abuse, the free tier has been restricted.")}<br/><br/>
+              {t("Reason:")} {localizeText(t, quotaError)}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => setQuotaError(null)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
-                DISMISS
+                {t("DISMISS")}
               </button>
             </div>
           </div>
@@ -1606,14 +1615,16 @@ export default function Dashboard() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              ⚠️ {globalError.title}
+              ⚠️ {localizeText(t, globalError.title)}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              {globalError.message}
+              {globalError.tokenError
+                ? t("Failed to generate token: {error}", { error: localizeText(t, globalError.tokenError) })
+                : localizeText(t, globalError.message)}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => setGlobalError(null)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
-                DISMISS
+                {t("DISMISS")}
               </button>
             </div>
           </div>
@@ -1624,17 +1635,17 @@ export default function Dashboard() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              ⚠️ CONCURRENT TOKEN CAP EXCEEDED
+              {t("⚠️ CONCURRENT TOKEN CAP EXCEEDED")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
-              Maximum active threshold reached. To maintain edge network stability and prevent proxy abuse, a single developer account cannot sustain more than 5 concurrently active chaos tokens. Please revoke dormant configurations below before provisioning a new payload.
+              {t("Each developer account can hold up to 5 active experiment tokens. Revoke an unused token before creating another.")}
             </p>
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => {
                 setShowConcurrentModal(false);
                 activeTokensRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
               }} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
-                MANAGE ACTIVE TOKENS
+                {t("MANAGE ACTIVE TOKENS")}
               </button>
             </div>
           </div>
@@ -1644,22 +1655,22 @@ export default function Dashboard() {
         <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
           <div style={{ background: '#111', border: '1px solid rgba(56,189,248,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
             <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#38bdf8', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <Lock size={20} /> Authentication Required
+              <Lock size={20} /> {t("Authentication Required")}
             </h2>
             <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: authLoginError ? '12px' : '24px' }}>
-              You are viewing the read-only sandbox. Sign in via GitHub to mint experiment tokens and run authorized HTTP tests.
+              {t("You are viewing the read-only sandbox. Sign in via GitHub to mint experiment tokens and run authorized HTTP tests.")}
             </p>
             {authLoginError && (
               <p style={{ color: '#f87171', fontSize: '0.85rem', marginBottom: '16px' }}>
-                {authLoginError}
+                {localizeText(t, authLoginError)}
               </p>
             )}
             <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
               <button onClick={() => { setShowAuthModal(false); setAuthLoginError(null); }} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#94a3b8', border: '1px solid #333', cursor: 'pointer', fontWeight: 600 }}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button onClick={handleDashboardLogin} disabled={isSigningIn} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: isSigningIn ? 'wait' : 'pointer', fontWeight: 600, opacity: isSigningIn ? 0.7 : 1 }}>
-                {isSigningIn ? 'Verifying Security...' : 'Continue with GitHub'}
+                {isSigningIn ? t("Verifying Security...") : t("Continue with GitHub")}
               </button>
             </div>
           </div>
@@ -1680,9 +1691,9 @@ export default function Dashboard() {
             boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
           }}>
             <MonitorSmartphone size={48} color="#94a3b8" style={{ margin: '0 auto 16px auto' }} />
-            <h2 style={{ margin: '0 0 12px 0', fontSize: '20px', letterSpacing: '1px', textTransform: 'uppercase' }}>Desktop Recommended</h2>
+            <h2 style={{ margin: '0 0 12px 0', fontSize: '20px', letterSpacing: '1px', textTransform: 'uppercase' }}>{t("Desktop Recommended")}</h2>
             <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.6, marginBottom: '24px' }}>
-              This core console is highly optimized for desktop wide-screen interfaces. While you can continue on a mobile device, the layout and advanced configuration panels will be heavily compressed.
+              {t("The console is optimized for desktop displays. Advanced configuration panels have less space on mobile devices.")}
             </p>
             <button 
               onClick={() => {
@@ -1695,7 +1706,7 @@ export default function Dashboard() {
                 cursor: 'pointer', transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '1px'
               }}
             >
-              Continue Anyway
+              {t("Continue Anyway")}
             </button>
           </div>
         </div>
@@ -1704,9 +1715,9 @@ export default function Dashboard() {
         
         {/* Header */}
         <div className={styles.header}>
-          <h1 className={styles.title}>Dashboard</h1>
+          <h1 className={styles.title}>{t("Dashboard")}</h1>
           <p className={styles.subtitle}>
-            Welcome to the core console. Here you can generate new edge tokens, monitor chaos injection logs, and configure global routing rules.
+            {t("Welcome to the core console. Here you can generate new edge tokens, monitor chaos injection logs, and configure global routing rules.")}
           </p>
         </div>
 
@@ -1720,14 +1731,14 @@ export default function Dashboard() {
           >
             <div className={styles.cardHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                Control Plane <div className={styles.blinkDot} />
+                {t("Control Plane")} <div className={styles.blinkDot} />
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button className={styles.quickDemoBtn} onClick={() => setIsAiAutofillOpen(true)}>
-                  <Sparkles size={14} fill="currentColor" /> AI AutoFill
+                  <Sparkles size={14} fill="currentColor" /> {t("AI AutoFill")}
                 </button>
                 <button className={styles.quickDemoBtn} onClick={handleQuickDemo}>
-                  <Zap size={14} fill="currentColor" /> Quick Demo
+                  <Zap size={14} fill="currentColor" /> {t("Quick Demo")}
                 </button>
               </div>
             </div>
@@ -1754,8 +1765,8 @@ export default function Dashboard() {
               <div className={styles.targetRow}>
                 <div className={styles.targetHostWrap}>
                   <div className={styles.labelRow}>
-                    <span className={styles.label}>Target Hostname & Scope</span>
-                    <span className={styles.labelHint}>HTTPS or HTTP2 Only</span>
+                    <span className={styles.label}>{t("Target Hostname & Scope")}</span>
+                    <span className={styles.labelHint}>{t("HTTPS or HTTP2 Only")}</span>
                   </div>
                   <div className={styles.prefixInputWrap}>
                     <CustomSelect 
@@ -1778,14 +1789,14 @@ export default function Dashboard() {
                   </div>
                   {targetHostError && (
                     <div style={{ color: '#ef4444', fontSize: '12px', marginTop: '4px' }}>
-                      {targetHostError}
+                      {localizeText(t, targetHostError)}
                     </div>
                   )}
                 </div>
 
                 <div className={styles.ttlWrap}>
                   <div className={styles.labelRow}>
-                    <span className={styles.label}>Token TTL</span>
+                    <span className={styles.label}>{t("Token TTL")}</span>
                   </div>
                   <div className={styles.ttlControl}>
                     <div style={{ flex: 1 }}>
@@ -1803,7 +1814,7 @@ export default function Dashboard() {
                         {ttl === 'custom' && (
                           <div style={{ padding: '12px 16px', borderTop: '1px solid var(--dash-input-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.04)' }}>
                             <span style={{ fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 500 }}>
-                              {customTtlSeconds !== null ? `Hours (~${Math.round(customTtlSeconds / 60)}m):` : 'Hours:'}
+                              {customTtlSeconds !== null ? t("Hours (~{minutes}m):", { minutes: Math.round(customTtlSeconds / 60) }) : t("Hours:")}
                             </span>
                             <input 
                               type="number" 
@@ -1831,38 +1842,38 @@ export default function Dashboard() {
 
             <div className={styles.inputGroup}>
               <div className={styles.labelRow}>
-                <span className={styles.label}>Blast Radius and Faults</span>
+                <span className={styles.label}>{t("Blast Radius and Faults")}</span>
               </div>
               <div className={styles.capsuleGroup}>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '502' ? styles.active : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('502'); }}
                 >
-                  502 Bad Gateway
+                  {t("502 Bad Gateway")}
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '504' ? styles.active : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('504'); }}
                 >
-                  504 Gateway Timeout
+                  {t("504 Gateway Timeout")}
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '429' ? styles.active : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('429'); }}
                 >
-                  429 Rate Limit
+                  {t("429 Rate Limit")}
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === '444' ? styles.active : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('444'); }}
                 >
-                  HTTP 444 Loss Signal
+                  {t("HTTP 444 Loss Signal")}
                 </button>
                 <button 
                   className={`${styles.capsuleBtn} ${fault === 'latency' ? styles.active : ''} ${isFlashing ? styles.inputFlash : ''}`}
                   onClick={() => { clearGeneratedToken(); setFault('latency'); }}
                 >
-                  Traffic Degradation
+                  {t("Traffic Degradation")}
                 </button>
               </div>
 
@@ -1873,7 +1884,7 @@ export default function Dashboard() {
                 >
                     <div style={{ marginBottom: '24px' }}>
                       <div className={styles.labelRow}>
-                        <span className={styles.label}>Payload Mutilation Strategy</span>
+                        <span className={styles.label}>{t("Payload Mutilation Strategy")}</span>
                       </div>
                       <div className={styles.capsuleGroup} style={{ marginTop: '12px' }}>
                         {(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell'] as const).map(strat => (
@@ -1882,7 +1893,7 @@ export default function Dashboard() {
                             className={`${styles.capsuleBtn} ${mutilationStrategy === strat ? styles.active : ''} ${isFlashing && strat === 'Unexpected EOF' ? styles.inputFlash : ''}`}
                             onClick={() => { clearGeneratedToken(); setMutilationStrategy(strat); }}
                           >
-                            {strat}
+                            {t(strat)}
                           </button>
                         ))}
                       </div>
@@ -1890,10 +1901,10 @@ export default function Dashboard() {
 
                     <div className={styles.latencyPanel}>
                       <div className={styles.latencyCol}>
-                        <div className={styles.latencyTitle}>Algorithm & Parameters</div>
+                        <div className={styles.latencyTitle}>{t("Algorithm & Parameters")}</div>
                         <div style={{ maxWidth: '650px', display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '4px' }}>
                           <div className={styles.latencyControlRow} style={{ alignItems: 'center' }}>
-                          <div className={styles.latencyLabel} style={{ minWidth: '85px' }}>Distribution</div>
+                          <div className={styles.latencyLabel} style={{ minWidth: '85px' }}>{t("Distribution")}</div>
                           <div style={{ width: '110px' }}>
                             <CustomSelect 
                               options={distOptions}
@@ -1905,7 +1916,7 @@ export default function Dashboard() {
 
                           <div style={{ flex: 1 }} />
 
-                          <div className={styles.latencyLabel} style={{ minWidth: 'auto', whiteSpace: 'nowrap', marginRight: '8px' }}>Packet Loss</div>
+                          <div className={styles.latencyLabel} style={{ minWidth: 'auto', whiteSpace: 'nowrap', marginRight: '8px' }}>{t("Packet Loss")}</div>
                           <div className={styles.inputWithUnit}>
                             <input 
                               type="number" 
@@ -1924,7 +1935,7 @@ export default function Dashboard() {
                         </div>
 
                         <div className={styles.latencyControlRow} style={{ '--slider-color': getSliderColor(latency) } as React.CSSProperties}>
-                          <div className={styles.latencyLabel}>Base Latency</div>
+                          <div className={styles.latencyLabel}>{t("Base Latency")}</div>
                           <div className={styles.latencySliderWrap}>
                             <input 
                               type="range" min="0" max="10000" step="100"
@@ -1947,7 +1958,7 @@ export default function Dashboard() {
                         </div>
 
                         <div className={styles.latencyControlRow}>
-                          <div className={styles.latencyLabel}>Network Jitter</div>
+                          <div className={styles.latencyLabel}>{t("Network Jitter")}</div>
                           <div style={{flex: 1}} />
                           <div className={styles.inputWithUnit} style={{ flexDirection: 'column', alignItems: 'flex-end' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -1968,7 +1979,7 @@ export default function Dashboard() {
                             </div>
                             {(jitter < 0 || jitter > latency) && (
                               <div style={{ color: '#ef4444', fontSize: '0.65rem', marginTop: '4px', marginRight: '24px' }}>
-                                Invalid: [0, {latency}ms]
+                                {t("Invalid: [0, {max}ms]", { max: latency })}
                               </div>
                             )}
                           </div>
@@ -1991,11 +2002,11 @@ export default function Dashboard() {
                         <Lock size={24} fill="currentColor" />
                       </span>
                       <h4 style={{ margin: '0 0 8px 0', color: 'var(--text-primary)', fontSize: '14px', textTransform: 'uppercase', letterSpacing: '1px' }}>
-                        L4 Parameters Locked
+                        {t("L4 Parameters Locked")}
                       </h4>
                       <p style={{ margin: 0, fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        Fast-fail L7 policies (502/504/429) terminate the connection at the edge proxy.<br/>
-                        Latency, jitter, and probabilistic loss are configured in Traffic Degradation mode.
+                        {t("Fast-fail L7 policies (502/504/429) terminate the connection at the edge proxy.")}<br/>
+                        {t("Latency, jitter, and probabilistic loss are configured in Traffic Degradation mode.")}
                       </p>
                     </div>
                   </div>
@@ -2012,14 +2023,14 @@ export default function Dashboard() {
                 {isGeneratingTurnstile ? (
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', gap: '8px', textTransform: 'uppercase' }}>
                     <Lock size={16} />
-                    Verifying Security...
+                    {t("Verifying Security...")}
                   </span>
                 ) : isGenerating ? (
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', gap: '8px', textTransform: 'uppercase' }}>
                     <div className={styles.spinner} />
-                    Compiling...
+                    {t("Compiling...")}
                   </span>
-                ) : 'Deploy Chaos Token'}
+                ) : t("Deploy Chaos Token")}
               </button>
             </div>
           </div>
@@ -2028,14 +2039,14 @@ export default function Dashboard() {
           <div className={`${styles.card} ${styles.edgePayloadCard} ${isSimulating ? styles.edgePayloadCardSimulating : ''}`}>
             <div className={styles.cardHeader} style={{ display: 'flex', justifyContent: 'space-between', width: '100%', alignItems: 'center' }}>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                <span>Edge Payload {isSimulating && '- Global Telemetry'}</span>
+                <span>{t("Edge Payload")} {isSimulating && t("- Global Telemetry")}</span>
                 {isLoggedIn ? (
-                  <span className={styles.liveStreamBadge} title="Recorded Gateway audit events, refreshed periodically">
-                    <span className={styles.liveStreamDot} /> AUDIT FEED
+                  <span className={styles.liveStreamBadge} title={t("Recorded Gateway audit events, refreshed periodically")}>
+                    <span className={styles.liveStreamDot} /> {t("AUDIT FEED")}
                   </span>
                 ) : (
-                  <span className={styles.demoStreamBadge} title="Guest demo messages">
-                    <span className={styles.demoStreamDot} /> GUEST DEMO
+                  <span className={styles.demoStreamBadge} title={t("Guest demo messages")}>
+                    <span className={styles.demoStreamDot} /> {t("GUEST DEMO")}
                   </span>
                 )}
               </div>
@@ -2047,12 +2058,12 @@ export default function Dashboard() {
                   setShowAiOutput(false);
                   setNxDomainTriggered(false);
                 }}>
-                  Cancel Test
+                  {t("Cancel Test")}
                 </button>
               ) : (
                 <Link
                   href="/logs"
-                  title="View Full Audit Logs"
+                  title={t("View Full Audit Logs")}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -2068,7 +2079,7 @@ export default function Dashboard() {
                   }}
                 >
                   <Activity size={12} />
-                  <span>Audit Console ↗</span>
+                  <span>{t("Audit Console ↗")}</span>
                 </Link>
               )}
             </div>
@@ -2110,7 +2121,7 @@ export default function Dashboard() {
                 <div className={styles.codeBlock} style={{ overflowY: generatedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
                   {generatedToken && (
                     <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"`)}>
-                      {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                      {copied ? <><Check size={14} /> {t("Copied")}</> : <><Copy size={14} /> {t("Copy")}</>}
                     </button>
                   )}
                   
@@ -2155,10 +2166,10 @@ export default function Dashboard() {
             {(!isTestPending && !isSimulating) && (
               <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
                 <div className={styles.cardHeader} style={{ justifyContent: 'space-between', marginBottom: '16px' }}>
-                  <span>{generatedToken ? 'Decoded JWT Payload' : 'Token Payload Preview'}</span>
+                  <span>{generatedToken ? t("Decoded JWT Payload") : t("Token Payload Preview")}</span>
                   <div style={{ fontSize: '0.9rem', color: generatedToken ? '#10b981' : '#eab308', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600, letterSpacing: '0.5px' }}>
                     <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: generatedToken ? '#10b981' : '#eab308', boxShadow: `0 0 8px ${generatedToken ? '#10b981' : '#eab308'}` }} />
-                    {generatedToken ? 'MINTED (SERVER-SIGNED)' : 'DRAFT PREVIEW'}
+                    {generatedToken ? 'MINTED (SERVER-SIGNED)' : t("DRAFT PREVIEW")}
                   </div>
                 </div>
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>
@@ -2193,7 +2204,7 @@ export default function Dashboard() {
               <div style={{ display: 'flex', gap: '40px', alignItems: 'flex-start' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600, marginBottom: '16px' }}>
-                    AIOps What-If Simulation
+                    {t("AIOps What-If Simulation")}
                   </div>
 
                   {/* AI Instruction Input */}
@@ -2203,7 +2214,7 @@ export default function Dashboard() {
                       <textarea 
                         ref={aiInputRef}
                         className={styles.aiInput} 
-                        placeholder="Describe a disaster scenario, e.g., Drop 20% traffic from Asia..."
+                        placeholder={t("Describe a disaster scenario, e.g., Drop 20% traffic from Asia...")}
                         disabled={!isSimulating}
                         value={aiInputValue}
                         rows={1}
@@ -2222,6 +2233,7 @@ export default function Dashboard() {
                       />
                       <button 
                         className={styles.aiSendBtn} 
+                        aria-label={t("Submit scenario")}
                         disabled={!isSimulating || aiInputValue.trim().length === 0 || aiState.isLoading}
                         onClick={handleAiSubmit}
                       >
@@ -2230,13 +2242,13 @@ export default function Dashboard() {
                     </div>
                     {!isSimulating && !nxDomainTriggered && (
                       <div className={styles.tooltipContent} style={{ zIndex: 10 }}>
-                        Run Cloud Injection First
+                        {t("Run Cloud Injection First")}
                       </div>
                     )}
                     {nxDomainTriggered && (
                       <div className={styles.tooltipContent} style={{ width: '250px', zIndex: 10, whiteSpace: 'normal' }}>
-                        <strong style={{ display: 'block', marginBottom: '4px' }}>STRICT MODE</strong>
-                        Invalid FQDN structure. Production target required.
+                        <strong style={{ display: 'block', marginBottom: '4px' }}>{t("STRICT MODE")}</strong>
+                        {t("Invalid FQDN structure. Production target required.")}
                       </div>
                     )}
                   </div>
@@ -2248,11 +2260,11 @@ export default function Dashboard() {
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
                         onClick={() => handleAiopsClick("Simulate a catastrophic BGP route leak. Drop 50% of packets globally.")}
                       >
-                        BGP Route Leak
+                        {t("BGP Route Leak")}
                       </button>
                       {!isSimulating && (
                         <div className={styles.tooltipContent}>
-                          Run Cloud Injection First
+                          {t("Run Cloud Injection First")}
                         </div>
                       )}
                     </div>
@@ -2263,11 +2275,11 @@ export default function Dashboard() {
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
                         onClick={() => handleAiopsClick("Trigger a massive edge node failure. Hijack all responses with 502 Bad Gateway and apply 'Empty Shell' mutation to strip all payload contents.")}
                       >
-                        Edge Node Outage
+                        {t("Edge Node Outage")}
                       </button>
                       {!isSimulating && (
                         <div className={styles.tooltipContent}>
-                          Run Cloud Injection First
+                          {t("Run Cloud Injection First")}
                         </div>
                       )}
                     </div>
@@ -2278,11 +2290,11 @@ export default function Dashboard() {
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
                         onClick={() => handleAiopsClick("Simulate severe trans-Pacific cable congestion. Degrade traffic with 1000ms base latency, 3ms jitter, and apply Type Poisoning to simulate data corruption during transit.")}
                       >
-                        Trans-Pacific Congestion
+                        {t("Trans-Pacific Congestion")}
                       </button>
                       {!isSimulating && (
                         <div className={styles.tooltipContent}>
-                          Run Cloud Injection First
+                          {t("Run Cloud Injection First")}
                         </div>
                       )}
                     </div>
@@ -2311,14 +2323,14 @@ export default function Dashboard() {
                       }}
                     >
                       <div style={{ fontSize: '11px', color: 'var(--color-cyan, #06b6d4)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        💡 COPILOT INSIGHT
+                        {t("💡 COPILOT INSIGHT")}
                       </div>
                       <div style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                         {aiState.isLoading ? (
                           aiState.isTurnstile ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--color-cyan)' }}>
                               <Lock size={14} />
-                              <span style={{ fontWeight: 600 }}>Verifying Security Clearance...</span>
+                              <span style={{ fontWeight: 600 }}>{t("Verifying Security Clearance...")}</span>
                             </div>
                           ) : (
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -2334,26 +2346,26 @@ export default function Dashboard() {
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontFamily: 'var(--font-sans)', fontSize: '0.85rem' }}>
                                 {aiState.data.error_code === 'INCOMPLETE_PARAM' && (
                                   <>
-                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem' }}>⚠️ PARAMETER MISSING</div>
-                                    <div style={{ color: '#e2e8f0' }}>The hypothetical scenario needs more details to model the requested fault.</div>
-                                    <div style={{ color: '#f87171' }}>Missing Entity: [ {aiState.data.error_message} ]</div>
-                                    <div style={{ color: '#94a3b8' }}>The engine refuses to execute blind faults. Please specify the exact blast radius or injection target.</div>
+                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem' }}>{t("⚠️ PARAMETER MISSING")}</div>
+                                    <div style={{ color: '#e2e8f0' }}>{t("The hypothetical scenario needs more details to model the requested fault.")}</div>
+                                    <div style={{ color: '#f87171' }}>{t("Missing Entity: [ {entity} ]", { entity: aiState.data.error_message ?? '' })}</div>
+                                    <div style={{ color: '#94a3b8' }}>{t("The engine refuses to execute blind faults. Please specify the exact blast radius or injection target.")}</div>
                                   </>
                                 )}
                                 {aiState.data.error_code === 'SECURITY_VIOLATION' && (
                                   <>
-                                    <div style={{ color: '#ef4444', fontWeight: 600, fontSize: '0.95rem' }}>🛑 SECURITY OVERRIDE ENGAGED</div>
-                                    <div style={{ color: '#f87171' }}>FATAL: Outbound attack or unauthorized escalation detected.</div>
+                                    <div style={{ color: '#ef4444', fontWeight: 600, fontSize: '0.95rem' }}>{t("🛑 SECURITY OVERRIDE ENGAGED")}</div>
+                                    <div style={{ color: '#f87171' }}>{t("FATAL: Outbound attack or unauthorized escalation detected.")}</div>
                                     <div style={{ color: '#94a3b8' }}>{aiState.data.error_message}</div>
-                                    <div style={{ color: '#94a3b8' }}>The panic.design engine is strictly constrained to internal resilience testing within the authorized topology.</div>
+                                    <div style={{ color: '#94a3b8' }}>{t("The panic.design engine is strictly constrained to internal resilience testing within the authorized topology.")}</div>
                                   </>
                                 )}
                                 {aiState.data.error_code === 'OUT_OF_SCOPE' && (
                                   <>
-                                    <div style={{ color: '#94a3b8', fontWeight: 600, fontSize: '0.95rem' }}>⏸️ UNKNOWN DIRECTIVE</div>
-                                    <div style={{ color: '#e2e8f0' }}>Input exceeds the semantic boundaries of L4-L7 chaos network orchestration.</div>
+                                    <div style={{ color: '#94a3b8', fontWeight: 600, fontSize: '0.95rem' }}>{t("⏸️ UNKNOWN DIRECTIVE")}</div>
+                                    <div style={{ color: '#e2e8f0' }}>{t("Input exceeds the semantic boundaries of L4-L7 chaos network orchestration.")}</div>
                                     <div style={{ color: '#64748b' }}>{aiState.data.error_message}</div>
-                                    <div style={{ color: '#64748b' }}>The Edge Copilot rejects general conversational queries, coding requests, or non-topological commands. Please input a valid network blackhole, routing leak, or application-layer degradation directive.</div>
+                                    <div style={{ color: '#64748b' }}>{t("The Edge Copilot rejects general conversational queries, coding requests, or non-topological commands. Please input a valid network blackhole, routing leak, or application-layer degradation directive.")}</div>
                                   </>
                                 )}
                               </div>
@@ -2361,25 +2373,25 @@ export default function Dashboard() {
                               <>
                                 {aiState.data.warning_code === 'LOGICAL_CONFLICT' && (
                                   <div style={{ marginBottom: '16px', paddingBottom: '16px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
-                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>⚡ LOGIC RECALIBRATED</div>
-                                    <div style={{ color: '#e2e8f0', marginBottom: '4px' }}>OSI model layer conflict detected.</div>
+                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>{t("⚡ LOGIC RECALIBRATED")}</div>
+                                    <div style={{ color: '#e2e8f0', marginBottom: '4px' }}>{t("OSI model layer conflict detected.")}</div>
                                     <div style={{ color: '#94a3b8' }}>{aiState.data.warning_message}</div>
-                                    <div style={{ color: '#94a3b8', marginTop: '4px' }}>This hypothetical scenario models a transport-style failure. Application responses are unavailable in the model.</div>
+                                    <div style={{ color: '#94a3b8', marginTop: '4px' }}>{t("This hypothetical scenario models a transport-style failure. Application responses are unavailable in the model.")}</div>
                                   </div>
                                 )}
                                 {typeof aiState.data.insight === 'object' && aiState.data.insight !== null ? (
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
                                     <div style={{ color: '#f87171', marginBottom: '4px', paddingBottom: '4px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
-                                      <span style={{ color: '#94a3b8', fontWeight: 'bold' }}>SLO Budget Impact:</span> {aiState.data.insight.sloBudgetImpact}
+                                      <span style={{ color: '#94a3b8', fontWeight: 'bold' }}>{t("SLO Budget Impact:")}</span> {aiState.data.insight.sloBudgetImpact}
                                     </div>
                                     <div style={{ color: '#38bdf8', marginBottom: '4px' }}>
-                                      {aiState.data.insight.w1Colo || (aiState.baseline?.w1_colo !== 'UNKNOWN' ? aiState.baseline?.w1_colo : null) || 'Client (Pending)'} ➔ {aiState.data.insight.w2Colo || (aiState.baseline?.w2_colo !== 'UNKNOWN' ? aiState.baseline?.w2_colo : null) || 'Gateway (Pending)'} ➔ {aiState.data.insight.w3Ip || aiState.baseline?.resolvedIp || 'Target Host'}
+                                      {aiState.data.insight.w1Colo || (aiState.baseline?.w1_colo !== 'UNKNOWN' ? aiState.baseline?.w1_colo : null) || t("Client (Pending)")} ➔ {aiState.data.insight.w2Colo || (aiState.baseline?.w2_colo !== 'UNKNOWN' ? aiState.baseline?.w2_colo : null) || t("Gateway (Pending)")} ➔ {aiState.data.insight.w3Ip || aiState.baseline?.resolvedIp || t("Target Host")}
                                     </div>
                                     
-                                    <div><span style={{ color: '#94a3b8' }}>Packet Loss Rate:</span> {aiState.baseline?.actualPacketLossRate || '0.00%'} ➔ {aiState.data.insight.packetLoss}</div>
+                                    <div><span style={{ color: '#94a3b8' }}>{t("Packet Loss Rate:")}</span> {aiState.baseline?.actualPacketLossRate || '0.00%'} ➔ {aiState.data.insight.packetLoss}</div>
                                     
                                     <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
-                                      <div style={{ color: '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>Influence:</div>
+                                      <div style={{ color: '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>{t("Influence:")}</div>
                                       {aiState.data.insight.influence?.map((inf, idx: number) => (
                                         <div key={idx} style={{ paddingLeft: '8px', marginBottom: '4px' }}>
                                           ► <span style={{ color: '#cbd5e1' }}>{inf.object}:</span> {inf.severity} {inf.content}
@@ -2389,13 +2401,13 @@ export default function Dashboard() {
 
                                     {aiState.data.insight.secondaryRisks && (
                                       <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
-                                        <span style={{ color: '#ec4899', fontWeight: 600 }}>Secondary Risks:</span> {aiState.data.insight.secondaryRisks}
+                                        <span style={{ color: '#ec4899', fontWeight: 600 }}>{t("Secondary Risks:")}</span> {aiState.data.insight.secondaryRisks}
                                       </div>
                                     )}
 
                                     {aiState.data.insight.suggestion && (
                                       <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
-                                        <span style={{ color: '#10b981', fontWeight: 600 }}>Suggestion:</span> {aiState.data.insight.suggestion}
+                                        <span style={{ color: '#10b981', fontWeight: 600 }}>{t("Suggestion:")}</span> {aiState.data.insight.suggestion}
                                       </div>
                                     )}
                                   </div>
@@ -2442,12 +2454,12 @@ export default function Dashboard() {
           <div className={styles.gridBottom} ref={activeTokensRef}>
             <div className={styles.card}>
               <div className={styles.cardHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span>Active Edge Tokens</span>
+                <span>{t("Active Edge Tokens")}</span>
                 <div className={styles.searchBox}>
                   <Search size={14} className={styles.searchIcon} />
                   <input 
                     type="text" 
-                    placeholder="Search targets or faults..."
+                    placeholder={t("Search targets or faults...")}
                     value={searchQuery}
                     onChange={(e) => {
                       setSearchQuery(e.target.value);
@@ -2463,11 +2475,11 @@ export default function Dashboard() {
                   <table className={styles.table}>
                   <thead>
                     <tr>
-                      <th>Token Hint</th>
-                      <th>Target Scope</th>
-                      <th>Fault Policy</th>
-                      <th>Issued At</th>
-                      <th>Action</th>
+                      <th>{t("Token Hint")}</th>
+                      <th>{t("Target Scope")}</th>
+                      <th>{t("Fault Policy")}</th>
+                      <th>{t("Issued At")}</th>
+                      <th>{t("Action")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -2478,7 +2490,7 @@ export default function Dashboard() {
                         <td className={styles.tokenCell}>
                           {token.tokenHint}
                         </td>
-                        <td className={styles.tokenCell} style={{ cursor: 'pointer' }} onClick={() => handleCopyTarget(token.id, token.target)} title="Click to copy target">
+                        <td className={styles.tokenCell} style={{ cursor: 'pointer' }} onClick={() => handleCopyTarget(token.id, token.target)} title={t("Click to copy target")}>
                           {token.target}
                           {copiedTargetId === token.id ? (
                             <Check size={12} color="#10b981" style={{ marginLeft: '6px' }} />
@@ -2486,15 +2498,15 @@ export default function Dashboard() {
                             <Copy size={12} style={{ opacity: 0.5, marginLeft: '6px' }} />
                           )}
                         </td>
-                        <td className={styles.faultCell}>{renderFaultBadges(token.fault, isInactive)}</td>
-                        <td title={`Last used: ${token.issuedAtFull}`}>{token.issuedAt}</td>
+                        <td className={styles.faultCell}>{renderFaultBadges(token.fault, isInactive, t)}</td>
+                        <td title={t("Last used: {time}", { time: token.issuedAtFull })}>{token.issuedAt}</td>
                         <td>
                           <button 
                             className={styles.revokeBtn}
                             onClick={() => handleRevoke(token.id)}
                             disabled={isInactive}
                           >
-                            {token.isRevoked ? 'Revoked' : (token.isExpired ? 'Expired' : 'Revoke')}
+                            {token.isRevoked ? t("Revoked") : (token.isExpired ? t("Expired") : t("Revoke"))}
                           </button>
                         </td>
                       </tr>
@@ -2508,7 +2520,7 @@ export default function Dashboard() {
                       className={styles.pageBtn} 
                       disabled={currentPage === 1}
                       onClick={() => setCurrentPage(p => p - 1)}
-                      aria-label="Previous Page"
+                      aria-label={t("Previous Page")}
                     >
                       <ChevronLeft size={16} />
                     </button>
@@ -2538,7 +2550,7 @@ export default function Dashboard() {
                       className={styles.pageBtn} 
                       disabled={currentPage === totalPages}
                       onClick={() => setCurrentPage(p => p + 1)}
-                      aria-label="Next Page"
+                      aria-label={t("Next Page")}
                     >
                       <ChevronRight size={16} />
                     </button>
@@ -2547,7 +2559,7 @@ export default function Dashboard() {
               </div>
             ) : (
               <div className={styles.emptyState}>
-                No active chaos tokens. Initiate a test from the control plane above.
+                {t("No active chaos tokens. Initiate a test from the control plane above.")}
               </div>
             )}
             
@@ -2561,25 +2573,25 @@ export default function Dashboard() {
       {showModal && (
         <div className={styles.modalOverlay}>
           <div className={styles.modalContent}>
-            <div className={styles.modalTitle}>Critical Payload</div>
+            <div className={styles.modalTitle}>{t("Critical Payload")}</div>
             <div className={styles.modalWarning}>
-              Make sure to copy your personal access token now.<br/>
-              <strong>You won&apos;t be able to see it again!</strong>
+              {t("Make sure to copy your personal access token now.")}<br/>
+              <strong>{t("You won't be able to see it again!")}</strong>
               {mintedModalContext?.stale && (
                 <div style={{ marginTop: '8px', color: '#f59e0b', fontSize: '0.85rem' }}>
-                  Note: You edited the form while provisioning. This token applies to your previously submitted config ({mintedModalContext.targetHost} / {mintedModalContext.fault}), not the current draft.
+                  {t("Note: You edited the form while provisioning. This token applies to your previously submitted config ({target} · {fault}), not the current draft.", { target: mintedModalContext.targetHost, fault: localizeText(t, formatFaultDisplayName(mintedModalContext.fault)) })}
                 </div>
               )}
             </div>
             
             <div className={styles.modalTokenBox}>
               <button className={`${styles.copyBtn} ${modalCopied ? styles.copied : ''}`} onClick={() => handleCopy(latestFullToken, true)}>
-                {modalCopied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                {modalCopied ? <><Check size={14} /> {t("Copied")}</> : <><Copy size={14} /> {t("Copy")}</>}
               </button>{latestFullToken}
             </div>
 
             <button className={styles.modalClose} onClick={() => setShowModal(false)}>
-              I have copied it safely
+              {t("I have copied it safely")}
             </button>
           </div>
         </div>

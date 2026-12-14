@@ -1,5 +1,7 @@
 "use client";
 
+import { useLanguage } from '@/components/LanguageProvider';
+import { localizeText, type MessageKey, type Translate } from '@/lib/i18n';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
@@ -46,7 +48,7 @@ const SOURCE_OPTIONS = [
   { value: 'WEB_DASHBOARD', label: 'Web Console' },
   { value: 'AGENT_API', label: 'AI Agent (Codex/API)' },
   { value: 'DIRECT_DATA_PLANE', label: 'Edge Ingress Gateway' },
-];
+] satisfies { value: string; label: MessageKey }[];
 
 const FAULT_OPTIONS = [
   { value: 'ALL', label: 'All Fault Outcomes' },
@@ -64,7 +66,7 @@ const FAULT_OPTIONS = [
   { value: 'UPSTREAM_ERROR', label: 'Natural Upstream Error' },
   { value: 'TOKEN_MINTED', label: 'Token Minted' },
   { value: 'TOKEN_REVOKED', label: 'Token Revoked' },
-];
+] satisfies { value: string; label: MessageKey }[];
 
 function formatDateTime(iso: string): { time: string; date: string } {
   const d = new Date(iso);
@@ -75,52 +77,52 @@ function formatDateTime(iso: string): { time: string; date: string } {
   return { time, date };
 }
 
-function renderFaultBadges(log: LogItem) {
+function renderFaultBadges(log: LogItem, t: Translate) {
   const policy = log.faultPolicy;
   const fault = policy?.fault || log.injectedFault;
 
   if (fault === 'TOKEN_MINTED') {
-    return <span className={styles.badgeGreen}>Token Minted</span>;
+    return <span className={styles.badgeGreen}>{t("Token Minted")}</span>;
   }
   if (fault === 'TOKEN_REVOKED') {
-    return <span className={styles.badgeNeutral}>Token Revoked</span>;
+    return <span className={styles.badgeNeutral}>{t("Token Revoked")}</span>;
   }
   if (fault === 'PASSTHROUGH' || fault === 'FAIL_OPEN') {
-    return <span className={styles.badgeGreen}>Passthrough</span>;
+    return <span className={styles.badgeGreen}>{t("Passthrough")}</span>;
   }
   if (fault === 'PASSTHROUGH_UPSTREAM_ERROR') {
-    return <span className={styles.badgeNeutral}>Passthrough (Upstream Error)</span>;
+    return <span className={styles.badgeNeutral}>{t("Passthrough (Upstream Error)")}</span>;
   }
   if (fault === 'UPSTREAM_ERROR') {
-    return <span className={styles.badgeNeutral}>Upstream Error (502)</span>;
+    return <span className={styles.badgeNeutral}>{t("Upstream Error (502)")}</span>;
   }
   if (fault === 'NO_FAULT_TRIGGERED') {
-    return <span className={styles.badgeGreen}>No Fault Triggered</span>;
+    return <span className={styles.badgeGreen}>{t("No Fault Triggered")}</span>;
   }
   if (fault === 'DROP_444') {
-    return <span className={styles.badgeRed}>Dropped (444)</span>;
+    return <span className={styles.badgeRed}>{t("Dropped (444)")}</span>;
   }
   if (fault.startsWith('MUTATION:')) {
     const strategy = fault.slice('MUTATION:'.length);
     const delayMs = log.latencyMs ?? 0;
     return (
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-        {delayMs > 0 && <span className={styles.badgeAmber}>Lat: {delayMs}ms</span>}
-        <span className={styles.badgeRed}>{strategy}</span>
+        {delayMs > 0 && <span className={styles.badgeAmber}>{t("Lat: {time}ms", { time: delayMs })}</span>}
+        <span className={styles.badgeRed}>{localizeText(t, strategy)}</span>
       </div>
     );
   }
   if (fault === '502') {
-    return <span className={styles.badgeRed}>502 Bad Gateway</span>;
+    return <span className={styles.badgeRed}>{t("502 Bad Gateway")}</span>;
   }
   if (fault === '504') {
-    return <span className={styles.badgeRed}>504 Gateway Timeout</span>;
+    return <span className={styles.badgeRed}>{t("504 Gateway Timeout")}</span>;
   }
   if (fault === '429') {
-    return <span className={styles.badgeAmber}>429 Rate Limit</span>;
+    return <span className={styles.badgeAmber}>{t("429 Rate Limit")}</span>;
   }
   if (fault === '444') {
-    return <span className={styles.badgeRed}>HTTP 444 Loss Signal</span>;
+    return <span className={styles.badgeRed}>{t("HTTP 444 Loss Signal")}</span>;
   }
   if (fault === 'latency') {
     const executedLat = log.latencyMs ?? policy?.latency ?? 0;
@@ -129,20 +131,20 @@ function renderFaultBadges(log: LogItem) {
     const dist = policy?.distribution;
     const mut = policy?.mutilationStrategy;
     const policyParts: string[] = [];
-    if (jit > 0) policyParts.push(`Jit ±${jit}ms`);
-    if (dist) policyParts.push(dist);
-    if (drop > 0) policyParts.push(`Drop ${drop}%`);
-    if (mut && mut !== 'None') policyParts.push(mut);
+    if (jit > 0) policyParts.push(t("Jit ±{time}ms", { time: jit }));
+    if (dist) policyParts.push(localizeText(t, dist));
+    if (drop > 0) policyParts.push(t("Drop {rate}%", { rate: drop }));
+    if (mut && mut !== 'None') policyParts.push(localizeText(t, mut));
 
     return (
       <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-        <span className={styles.badgeAmber}>Lat: {executedLat}ms</span>
+        <span className={styles.badgeAmber}>{t("Lat: {time}ms", { time: executedLat })}</span>
         {policyParts.length > 0 && (
           <span
             className={styles.badgeNeutral}
-            title="Configured token policy (does not imply drop or mutation executed on this request)"
+            title={t("Configured token policy (does not imply drop or mutation executed on this request)")}
           >
-            Configured Policy: {policyParts.join(' · ')}
+            {t("Configured Policy:")} {policyParts.join(' · ')}
           </span>
         )}
       </div>
@@ -152,18 +154,18 @@ function renderFaultBadges(log: LogItem) {
   return <span className={styles.badgeNeutral}>{fault}</span>;
 }
 
-function getBreakdownBadgeProps(facet: string, count: number) {
+function getBreakdownBadgeProps(facet: string, count: number, t: Translate) {
   let label = `${facet}: ${count}`;
   let badgeClass = styles.badgeNeutral;
 
   if (facet === 'latency') {
-    label = `Lat: ${count}`;
+    label = t("Lat: {count}", { count });
     badgeClass = styles.badgeAmber;
   } else if (facet === 'jitter') {
-    label = `Jit: ${count}`;
+    label = t("Jit: {count}", { count });
     badgeClass = styles.badgeAmber;
   } else if (facet === 'drop') {
-    label = `Drop: ${count}`;
+    label = t("Drop: {count}", { count });
     badgeClass = styles.badgeRed;
   } else if (facet === '502' || facet === '504' || facet === '444') {
     label = `${facet}: ${count}`;
@@ -172,25 +174,25 @@ function getBreakdownBadgeProps(facet: string, count: number) {
     label = `429: ${count}`;
     badgeClass = styles.badgeAmber;
   } else if (facet === 'Unexpected EOF') {
-    label = `EOF: ${count}`;
+    label = t("EOF: {count}", { count });
     badgeClass = styles.badgeRed;
   } else if (facet === 'Type Poisoning') {
-    label = `Poison: ${count}`;
+    label = t("Poison: {count}", { count });
     badgeClass = styles.badgeRed;
   } else if (facet === 'Empty Shell') {
-    label = `Empty: ${count}`;
+    label = t("Empty: {count}", { count });
     badgeClass = styles.badgeRed;
   } else if (facet === 'TOKEN_MINTED') {
-    label = `Minted: ${count}`;
+    label = t("Minted: {count}", { count });
     badgeClass = styles.badgeGreen;
   } else if (facet === 'PASSTHROUGH' || facet === 'FAIL_OPEN') {
-    label = `Pass: ${count}`;
+    label = t("Pass: {count}", { count });
     badgeClass = styles.badgeGreen;
   } else if (facet === 'TOKEN_REVOKED') {
-    label = `Revoked: ${count}`;
+    label = t("Revoked: {count}", { count });
     badgeClass = styles.badgeNeutral;
   } else if (facet === 'Normal' || facet === 'Uniform' || facet === 'Spikes') {
-    label = `${facet}: ${count}`;
+    label = `${t(facet)}: ${count}`;
     badgeClass = styles.badgeCyan;
   }
 
@@ -198,6 +200,7 @@ function getBreakdownBadgeProps(facet: string, count: number) {
 }
 
 export default function AuditLogsPage() {
+  const { t } = useLanguage();
   const { data: session, status } = useSession();
   const { signInWithTurnstile, isSigningIn, loginError } = useTurnstileAuth();
   const isLoggedIn = status === 'authenticated' && !!session?.user;
@@ -297,7 +300,7 @@ export default function AuditLogsPage() {
       <div className={styles.container}>
         <div style={{ padding: '80px 0', textAlign: 'center', color: 'var(--text-secondary)' }}>
           <Activity size={32} className="animate-spin" style={{ margin: '0 auto 16px', opacity: 0.6 }} />
-          <p>Connecting to Cloudflare D1 distributed audit telemetry...</p>
+          <p>{t("Connecting to Cloudflare D1 distributed audit telemetry...")}</p>
         </div>
       </div>
     );
@@ -310,9 +313,9 @@ export default function AuditLogsPage() {
           <div className={styles.titleArea}>
             <h1>
               <Activity size={26} color="#10b981" />
-              <span>Audit & Telemetry Logs</span>
+              <span>{t("Audit & Telemetry Logs")}</span>
             </h1>
-            <p className={styles.subtitle}>Unified historical log trail for Web UI, Agent API, and Edge Ingress</p>
+            <p className={styles.subtitle}>{t("Unified historical log trail for Web UI, Agent API, and Edge Ingress")}</p>
           </div>
         </div>
 
@@ -326,13 +329,13 @@ export default function AuditLogsPage() {
           margin: '40px auto'
         }}>
           <Shield size={48} color="#10b981" style={{ margin: '0 auto 20px', opacity: 0.8 }} />
-          <h2 style={{ fontSize: '20px', fontWeight: 600, margin: '0 0 8px' }}>Sign in to View Audit Trail</h2>
+          <h2 style={{ fontSize: '20px', fontWeight: 600, margin: '0 0 8px' }}>{t("Sign in to View Audit Trail")}</h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginBottom: '24px', lineHeight: 1.6 }}>
-            Every chaos token minted via Web or Agent API, as well as traffic hitting our Data Plane gateway, produces structured logs linked to your account.
+            {t("Every chaos token minted via Web or Agent API, as well as traffic hitting our Data Plane gateway, produces structured logs linked to your account.")}
           </p>
           {loginError && (
             <p style={{ color: '#f87171', fontSize: '13px', marginBottom: '16px' }}>
-              {loginError}
+              {localizeText(t, loginError)}
             </p>
           )}
           <button
@@ -341,7 +344,7 @@ export default function AuditLogsPage() {
             disabled={isSigningIn}
             onClick={() => void signInWithTurnstile('/logs')}
           >
-            {isSigningIn ? 'Verifying Security...' : 'Sign in with GitHub'}
+            {isSigningIn ? t("Verifying Security...") : t("Sign in with GitHub")}
           </button>
         </div>
       </div>
@@ -358,14 +361,14 @@ export default function AuditLogsPage() {
         <div className={styles.titleArea}>
           <h1>
             <Activity size={28} color="#10b981" />
-            <span>Audit & Telemetry Logs</span>
+            <span>{t("Audit & Telemetry Logs")}</span>
             <span className={styles.liveTag}>
               <div className={styles.liveDot} />
-              Live Ingress
+              {t("Live Ingress")}
             </span>
           </h1>
           <p className={styles.subtitle}>
-            Recorded events from the Web Console, Agent API, and Gateway
+            {t("Recorded events from the Web Console, Agent API, and Gateway")}
           </p>
         </div>
 
@@ -377,11 +380,11 @@ export default function AuditLogsPage() {
               onChange={(e) => setAutoRefresh(e.target.checked)}
               style={{ accentColor: '#10b981' }}
             />
-            Auto-refresh (6s)
+            {t("Auto-refresh (6s)")}
           </label>
           <button className={styles.refreshBtn} onClick={() => fetchLogs(true)} disabled={isRefreshing}>
             <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
-            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
+            <span>{isRefreshing ? t("Refreshing...") : t("Refresh")}</span>
           </button>
         </div>
       </div>
@@ -389,23 +392,23 @@ export default function AuditLogsPage() {
       {/* KPI Cards */}
       <div className={styles.kpiGrid}>
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Executed Fault Injections</div>
+          <div className={styles.kpiLabel}>{t("Executed Fault Injections")}</div>
           <div className={styles.kpiValue}>{summary?.totalInjections ?? 0}</div>
-          <div className={styles.kpiSub} title="Excludes token lifecycle, passthrough, no-fault, and upstream error records. Daily Data Plane Cron targets removal of records older than 180 days in bounded batches of 500 (max 5,000/day)">
-            Actual gateway faults{typeof summary?.totalAuditEvents === 'number' ? ` (${summary.totalAuditEvents} total audit events)` : ''} · 180-day target retention
+          <div className={styles.kpiSub} title={t("Excludes token lifecycle, passthrough, no-fault, and upstream error records. Daily Data Plane Cron targets removal of records older than 180 days in bounded batches of 500 (max 5,000/day)")}>
+            {t("Actual gateway faults")}{typeof summary?.totalAuditEvents === 'number' && <> {t("({count} total audit events)", { count: summary.totalAuditEvents })}</>} {t("· 180-day target retention")}
           </div>
         </div>
 
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Today&apos;s Executed Faults</div>
+          <div className={styles.kpiLabel}>{t("Today's Executed Faults")}</div>
           <div className={styles.kpiValue} style={{ color: '#10b981' }}>
             {summary?.todayInjections ?? 0}
           </div>
-          <div className={styles.kpiSub}>Actual fault injections executed since UTC 00:00</div>
+          <div className={styles.kpiSub}>{t("Actual fault injections executed since UTC 00:00")}</div>
         </div>
 
         <div className={styles.kpiCard}>
-          <div className={styles.kpiLabel}>Top Target Host</div>
+          <div className={styles.kpiLabel}>{t("Top Target Host")}</div>
           <div className={`${styles.kpiValue} ${styles.kpiHost}`}>
             {topHost.split(/(?<=\.)/).map((label, index) => (
               <React.Fragment key={index}>
@@ -415,10 +418,10 @@ export default function AuditLogsPage() {
             ))}
           </div>
           <div className={styles.kpiSub}>
-            {topHostCount > 0 ? `${topHostCount} requests directed here` : 'No traffic recorded'}
+            {topHostCount > 0 ? t("{count} requests directed here", { count: topHostCount }) : t("No traffic recorded")}
             {summary?.isSampled && (
               <span style={{ display: 'block', fontSize: '11px', color: '#9ca3af', marginTop: '2px' }}>
-                Sampled from recent {summary.sampledRecords ?? 500} records
+                {t("Sampled from recent {count} records", { count: summary.sampledRecords ?? 500 })}
               </span>
             )}
           </div>
@@ -426,16 +429,16 @@ export default function AuditLogsPage() {
 
         <div className={styles.kpiCard}>
           <div className={styles.kpiLabel}>
-            Executed Fault Breakdown
+            {t("Executed Fault Breakdown")}
             {summary?.isSampled && (
               <span style={{ fontSize: '11px', color: '#9ca3af', marginLeft: '6px', fontWeight: 'normal' }}>
-                (recent {summary.sampledRecords ?? 500})
+                {t("(recent {count})", { count: summary.sampledRecords ?? 500 })}
               </span>
             )}
           </div>
           <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
             {Object.entries(summary?.faultCounts || {}).slice(0, 8).map(([f, count]) => {
-              const { label, badgeClass } = getBreakdownBadgeProps(f, count);
+              const { label, badgeClass } = getBreakdownBadgeProps(f, count, t);
               return (
                 <span key={f} className={badgeClass} style={{ fontSize: '11px', padding: '2px 7px' }}>
                   {label}
@@ -443,7 +446,7 @@ export default function AuditLogsPage() {
               );
             })}
             {Object.keys(summary?.faultCounts || {}).length === 0 && (
-              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>None yet</span>
+              <span style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>{t("None yet")}</span>
             )}
           </div>
         </div>
@@ -453,12 +456,12 @@ export default function AuditLogsPage() {
       <div className={styles.filterBar}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--text-secondary)' }}>
           <Filter size={14} />
-          <span style={{ fontSize: '12px', fontWeight: 600 }}>Filter:</span>
+          <span style={{ fontSize: '12px', fontWeight: 600 }}>{t("Filter:")}</span>
         </div>
 
         <div className={styles.filterSelectWrapper}>
           <CustomSelect
-            options={SOURCE_OPTIONS}
+            options={SOURCE_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
             value={sourceFilter}
             onChange={(val) => setSourceFilter(val)}
           />
@@ -466,7 +469,7 @@ export default function AuditLogsPage() {
 
         <div className={styles.filterSelectWrapper} style={{ minWidth: '200px' }}>
           <CustomSelect
-            options={FAULT_OPTIONS}
+            options={FAULT_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
             value={faultFilter}
             onChange={(val) => setFaultFilter(val)}
           />
@@ -479,7 +482,7 @@ export default function AuditLogsPage() {
           <input
             type="text"
             className={styles.searchInput}
-            placeholder="Search target host (e.g. example.com)..."
+            placeholder={t("Search target host (e.g. example.com)...")}
             value={targetSearch}
             onChange={(e) => setTargetSearch(e.target.value)}
           />
@@ -487,7 +490,7 @@ export default function AuditLogsPage() {
             <button
               onClick={() => setTargetSearch('')}
               className={styles.clearSearchBtn}
-              title="Clear search"
+              title={t("Clear search")}
             >
               <X size={14} />
             </button>
@@ -501,20 +504,20 @@ export default function AuditLogsPage() {
           {logs.length === 0 ? (
             <div className={styles.emptyState}>
               <Terminal size={36} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
-              <h3>No matching audit logs found</h3>
-              <p>Trigger a fault injection from the Dashboard or via Codex Skill to record telemetry events.</p>
+              <h3>{t("No matching audit logs found")}</h3>
+              <p>{t("Trigger a fault injection from the Dashboard or via Codex Skill to record telemetry events.")}</p>
             </div>
           ) : (
             <table className={styles.logsTable}>
               <thead>
                 <tr>
-                  <th>Timestamp</th>
-                  <th>Source</th>
-                  <th>Target Host</th>
-                  <th>Injected Fault Policy</th>
-                  <th>PoP</th>
-                  <th>Token Hint</th>
-                  <th>Ray ID</th>
+                  <th>{t("Timestamp")}</th>
+                  <th>{t("Source")}</th>
+                  <th>{t("Target Host")}</th>
+                  <th>{t("Injected Fault Policy")}</th>
+                  <th>{t("PoP")}</th>
+                  <th>{t("Token Hint")}</th>
+                  <th>{t("Ray ID")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -547,14 +550,14 @@ export default function AuditLogsPage() {
                       </td>
                       <td>
                         <span className={`${styles.badgeSource} ${sourceClass}`}>
-                          {log.source === 'AGENT_API' ? 'AI Agent' : log.source === 'WEB_DASHBOARD' ? 'Web UI' : 'Edge Ingress'}
+                          {log.source === 'AGENT_API' ? t("AI Agent") : log.source === 'WEB_DASHBOARD' ? t("Web UI") : t("Edge Ingress")}
                         </span>
                       </td>
                       <td className={styles.targetCol} title={log.targetUrl}>
                         {displayHost}
                       </td>
                       <td>
-                        {renderFaultBadges(log)}
+                        {renderFaultBadges(log, t)}
                       </td>
                       <td>
                         {isKnownColo ? (
