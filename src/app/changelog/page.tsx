@@ -4,6 +4,14 @@ import React from 'react';
 
 const releases = [
   {
+    version: "v2.2.1 - Dependency Security Update",
+    date: "December 14, 2026",
+    changes: [
+      { type: "Security", text: "Updated the control plane and Gateway to Vite 8.3.8 and Rolldown 1.2.19 to address CVE-2026-140097 in the Vite development server." },
+      { type: "Tooling", text: "Updated the Cloudflare Wrangler CLI to 4.173.1 in both repositories." }
+    ]
+  },
+  {
     version: "v2.2.0 - Execution Outcome Telemetry, Remote MCP & Security Hardening",
     date: "December 8, 2026",
     changes: [
