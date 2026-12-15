@@ -211,62 +211,79 @@ def resolve_target_release(requested_release: str | None) -> ReleaseInfo:
     )
 
 
-def download_and_verify_archive(release_info: ReleaseInfo, dest_gz: Path) -> tuple[str, str, int]:
+def download_archive(release_info: ReleaseInfo, dest_gz: Path) -> int:
     if not ALLOWED_DOWNLOAD_URL_RE.match(release_info.download_url):
         raise ValueError(f"Refusing to download from untrusted URL: {release_info.download_url!r}")
 
+    total_bytes = 0
+    try:
+        with _http_open_with_retry(release_info.download_url) as resp, dest_gz.open("wb") as out:
+            while True:
+                chunk = resp.read(256 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_COMPRESSED_ARCHIVE_BYTES:
+                    raise ValueError(
+                        f"Downloaded archive exceeded {MAX_COMPRESSED_ARCHIVE_BYTES} byte safety limit"
+                    )
+                out.write(chunk)
+
+        if total_bytes == 0:
+            raise ValueError("Downloaded DB-IP archive is empty")
+    except Exception:
+        dest_gz.unlink(missing_ok=True)
+        raise
+
+    return total_bytes
+
+
+def decompress_and_verify_mmdb(
+    src_gz: Path,
+    dest_mmdb: Path,
+    release_info: ReleaseInfo,
+) -> tuple[str, str, int]:
+    """Stream-decompress a gzip archive within size bounds, then verify MMDB SHA-1 and MD5."""
     sha1 = hashlib.sha1()
     md5 = hashlib.md5()
     total_bytes = 0
 
-    with _http_open_with_retry(release_info.download_url) as resp, dest_gz.open("wb") as out:
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
-                break
-            total_bytes += len(chunk)
-            if total_bytes > MAX_COMPRESSED_ARCHIVE_BYTES:
-                raise ValueError(
-                    f"Downloaded archive exceeded {MAX_COMPRESSED_ARCHIVE_BYTES} byte safety limit"
-                )
-            sha1.update(chunk)
-            md5.update(chunk)
-            out.write(chunk)
+    try:
+        with gzip.open(src_gz, "rb") as gz_in, dest_mmdb.open("wb") as out:
+            while True:
+                chunk = gz_in.read(256 * 1024)
+                if not chunk:
+                    break
+                total_bytes += len(chunk)
+                if total_bytes > MAX_UNCOMPRESSED_MMDB_BYTES:
+                    raise ValueError(
+                        f"Decompressed MMDB exceeded {MAX_UNCOMPRESSED_MMDB_BYTES} byte safety limit"
+                    )
+                sha1.update(chunk)
+                md5.update(chunk)
+                out.write(chunk)
 
-    actual_sha1 = sha1.hexdigest().lower()
-    actual_md5 = md5.hexdigest().lower()
+        if total_bytes == 0:
+            raise ValueError("Decompressed MMDB file is empty")
 
-    if total_bytes == 0:
-        raise ValueError("Downloaded DB-IP archive is empty")
-    if release_info.expected_sha1 is not None and actual_sha1 != release_info.expected_sha1.lower():
-        raise ValueError(
-            f"SHA1 mismatch for {release_info.download_url}: "
-            f"expected {release_info.expected_sha1}, got {actual_sha1}"
-        )
-    if release_info.expected_md5 is not None and actual_md5 != release_info.expected_md5.lower():
-        raise ValueError(
-            f"MD5 mismatch for {release_info.download_url}: "
-            f"expected {release_info.expected_md5}, got {actual_md5}"
-        )
+        actual_sha1 = sha1.hexdigest().lower()
+        actual_md5 = md5.hexdigest().lower()
+
+        if release_info.expected_sha1 is not None and actual_sha1 != release_info.expected_sha1.lower():
+            raise ValueError(
+                f"MMDB SHA1 mismatch for {release_info.download_url}: "
+                f"expected {release_info.expected_sha1}, got {actual_sha1}"
+            )
+        if release_info.expected_md5 is not None and actual_md5 != release_info.expected_md5.lower():
+            raise ValueError(
+                f"MMDB MD5 mismatch for {release_info.download_url}: "
+                f"expected {release_info.expected_md5}, got {actual_md5}"
+            )
+    except Exception:
+        dest_mmdb.unlink(missing_ok=True)
+        raise
+
     return actual_sha1, actual_md5, total_bytes
-
-
-def decompress_gzip(src_gz: Path, dest_mmdb: Path) -> int:
-    total_bytes = 0
-    with gzip.open(src_gz, "rb") as gz_in, dest_mmdb.open("wb") as out:
-        while True:
-            chunk = gz_in.read(256 * 1024)
-            if not chunk:
-                break
-            total_bytes += len(chunk)
-            if total_bytes > MAX_UNCOMPRESSED_MMDB_BYTES:
-                raise ValueError(
-                    f"Decompressed MMDB exceeded {MAX_UNCOMPRESSED_MMDB_BYTES} byte safety limit"
-                )
-            out.write(chunk)
-    if total_bytes == 0:
-        raise ValueError("Decompressed MMDB file is empty")
-    return total_bytes
 
 
 def atomic_sync_directory(stage_dir: Path, target_dir: Path) -> None:
@@ -289,8 +306,8 @@ def build_metadata(
     release_info: ReleaseInfo,
     build_stats: dict,
     *,
-    archive_sha1: str,
-    archive_md5: str,
+    mmdb_sha1: str,
+    mmdb_md5: str,
 ) -> dict:
     return {
         "provider": "DB-IP",
@@ -303,8 +320,8 @@ def build_metadata(
         "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
         "sourcePage": DBIP_DOWNLOAD_PAGE_URL,
         "downloadUrl": release_info.download_url,
-        "archiveSha1": archive_sha1,
-        "archiveMd5": archive_md5,
+        "mmdbSha1": mmdb_sha1,
+        "mmdbMd5": mmdb_md5,
         "ipv4Shards": build_stats["ipv4Shards"],
         "ipv6Shards": build_stats["ipv6Shards"],
         "totalShards": build_stats["totalShards"],
@@ -319,8 +336,8 @@ def apply_validated_update(
     mmdb_path: Path,
     release_info: ReleaseInfo,
     *,
-    archive_sha1: str,
-    archive_md5: str,
+    mmdb_sha1: str,
+    mmdb_md5: str,
     geoip_dir: Path = DEFAULT_GEOIP_DIR,
     public_dir: Path | None = DEFAULT_PUBLIC_DIR,
     sample_stride: int = 250,
@@ -336,8 +353,8 @@ def apply_validated_update(
         metadata = build_metadata(
             release_info,
             build_stats,
-            archive_sha1=archive_sha1,
-            archive_md5=archive_md5,
+            mmdb_sha1=mmdb_sha1,
+            mmdb_md5=mmdb_md5,
         )
         (stage_dir / "LICENSE.txt").write_text(render_license_txt(release_info.release_label), encoding="utf-8")
         (stage_dir / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
@@ -375,7 +392,7 @@ def render_pr_summary(
     total_mib = metadata["totalShardBytes"] / (1024 * 1024)
     largest_kib = metadata["largestShardBytes"] / 1024
     checksum_note = (
-        "Verified against official DB-IP download page `SHA1SUM` and `MD5SUM`"
+        "Verified decompressed `.mmdb` against official DB-IP download page `SHA1SUM` and `MD5SUM`"
         if checksum_verified
         else "Historical release requested manually (no upstream checksum listed on latest download page); verified via gzip, MMDB header, and differential suite"
     )
@@ -389,7 +406,7 @@ def render_pr_summary(
         f"| Previous release | `{previous_release or 'unknown'}` |",
         f"| New release | `{metadata['release']}` ({metadata['releaseLabel']}) |",
         f"| Source archive | `{metadata['downloadUrl']}` |",
-        f"| Archive SHA-1 | `{metadata['archiveSha1']}` |",
+        f"| MMDB SHA-1 | `{metadata['mmdbSha1']}` |",
         f"| Checksum verification | {checksum_note} |",
         f"| IPv4 / IPv6 shards | `{metadata['ipv4Shards']}` / `{metadata['ipv6Shards']}` (total `{metadata['totalShards']}`) |",
         f"| IPv4 / IPv6 ranges | `{summary.ipv4Ranges:,}` / `{summary.ipv6Ranges:,}` |",
@@ -449,17 +466,20 @@ def main() -> int:
         mmdb_path = dl_dir / f"dbip-city-lite-{release_info.release}.mmdb"
 
         print(f"Downloading {release_info.download_url} ...")
-        archive_sha1, archive_md5, archive_bytes = download_and_verify_archive(release_info, archive_path)
-        print(f"Downloaded {archive_bytes:,} bytes (SHA1={archive_sha1}, MD5={archive_md5})")
+        archive_bytes = download_archive(release_info, archive_path)
+        print(f"Downloaded compressed archive ({archive_bytes:,} bytes); decompressing and verifying MMDB checksums...")
 
-        mmdb_bytes = decompress_gzip(archive_path, mmdb_path)
-        print(f"Decompressed MMDB ({mmdb_bytes:,} bytes); building and validating in isolated staging directory...")
+        mmdb_sha1, mmdb_md5, mmdb_bytes = decompress_and_verify_mmdb(archive_path, mmdb_path, release_info)
+        print(
+            f"Verified decompressed MMDB ({mmdb_bytes:,} bytes, SHA1={mmdb_sha1}, MD5={mmdb_md5}); "
+            "building and validating in isolated staging directory..."
+        )
 
         metadata, summary = apply_validated_update(
             mmdb_path,
             release_info,
-            archive_sha1=archive_sha1,
-            archive_md5=archive_md5,
+            mmdb_sha1=mmdb_sha1,
+            mmdb_md5=mmdb_md5,
             geoip_dir=args.geoip_dir,
             public_dir=args.public_dir,
             sample_stride=args.sample_stride,

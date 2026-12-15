@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import importlib.util
 import ipaddress
 import json
@@ -265,8 +266,8 @@ class GeoipUpdateScriptTests(unittest.TestCase):
                     update_geoip.apply_validated_update(
                         Path(tmp) / "fake.mmdb",
                         release_info,
-                        archive_sha1="b" * 40,
-                        archive_md5="a" * 32,
+                        mmdb_sha1="b" * 40,
+                        mmdb_md5="a" * 32,
                         geoip_dir=geoip_dir,
                         public_dir=public_dir,
                     )
@@ -274,13 +275,21 @@ class GeoipUpdateScriptTests(unittest.TestCase):
             after_files = {p.name: p.read_bytes() for p in geoip_dir.iterdir() if p.is_file()}
             self.assertEqual(before_files, after_files)
 
-    def test_download_rejects_checksum_mismatch(self):
+    def test_decompress_and_verify_mmdb_matches_decompressed_checksums(self):
+        raw_mmdb = b"fake-mmdb-payload-for-checksum-verification" * 64
+        compressed = gzip.compress(raw_mmdb, compresslevel=6, mtime=0)
+        expected_sha1 = hashlib.sha1(raw_mmdb).hexdigest()
+        expected_md5 = hashlib.md5(raw_mmdb).hexdigest()
+        # Sanity check: compressed archive hashes differ from decompressed MMDB hashes
+        self.assertNotEqual(hashlib.sha1(compressed).hexdigest(), expected_sha1)
+        self.assertNotEqual(hashlib.md5(compressed).hexdigest(), expected_md5)
+
         release_info = update_geoip.ReleaseInfo(
             release="2027-01",
             release_label="January 2027",
             download_url="https://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz",
-            expected_md5="0" * 32,
-            expected_sha1="0" * 40,
+            expected_md5=expected_md5,
+            expected_sha1=expected_sha1,
         )
 
         class FakeResponse:
@@ -301,10 +310,92 @@ class GeoipUpdateScriptTests(unittest.TestCase):
                 return self._payload
 
         with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "archive.mmdb.gz"
-            with mock.patch.object(update_geoip, "_http_open_with_retry", return_value=FakeResponse(b"corrupted")):
-                with self.assertRaisesRegex(ValueError, "SHA1 mismatch"):
-                    update_geoip.download_and_verify_archive(release_info, dest)
+            dest_gz = Path(tmp) / "archive.mmdb.gz"
+            dest_mmdb = Path(tmp) / "archive.mmdb"
+            with mock.patch.object(update_geoip, "_http_open_with_retry", return_value=FakeResponse(compressed)):
+                archive_bytes = update_geoip.download_archive(release_info, dest_gz)
+            self.assertEqual(archive_bytes, len(compressed))
+
+            actual_sha1, actual_md5, mmdb_bytes = update_geoip.decompress_and_verify_mmdb(
+                dest_gz, dest_mmdb, release_info
+            )
+            self.assertEqual(actual_sha1, expected_sha1)
+            self.assertEqual(actual_md5, expected_md5)
+            self.assertEqual(mmdb_bytes, len(raw_mmdb))
+            self.assertEqual(dest_mmdb.read_bytes(), raw_mmdb)
+
+    def test_decompress_and_verify_mmdb_rejects_checksum_mismatch_and_oversized_output(self):
+        raw_mmdb = b"decompressed-mmdb-bytes" * 32
+        compressed = gzip.compress(raw_mmdb, compresslevel=6, mtime=0)
+        good_sha1 = hashlib.sha1(raw_mmdb).hexdigest()
+        good_md5 = hashlib.md5(raw_mmdb).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_gz = Path(tmp) / "archive.mmdb.gz"
+            src_gz.write_bytes(compressed)
+
+            # SHA1 mismatch fails and cleans up output file
+            bad_sha1_info = update_geoip.ReleaseInfo(
+                release="2027-01",
+                release_label="January 2027",
+                download_url="https://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz",
+                expected_md5=good_md5,
+                expected_sha1="0" * 40,
+            )
+            out_mmdb = Path(tmp) / "out.mmdb"
+            with self.assertRaisesRegex(ValueError, "MMDB SHA1 mismatch"):
+                update_geoip.decompress_and_verify_mmdb(src_gz, out_mmdb, bad_sha1_info)
+            self.assertFalse(out_mmdb.exists())
+
+            # MD5 mismatch fails and cleans up output file
+            bad_md5_info = update_geoip.ReleaseInfo(
+                release="2027-01",
+                release_label="January 2027",
+                download_url="https://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz",
+                expected_md5="0" * 32,
+                expected_sha1=good_sha1,
+            )
+            with self.assertRaisesRegex(ValueError, "MMDB MD5 mismatch"):
+                update_geoip.decompress_and_verify_mmdb(src_gz, out_mmdb, bad_md5_info)
+            self.assertFalse(out_mmdb.exists())
+
+            # Decompression safety limit fails before accepting oversized output
+            valid_info = update_geoip.ReleaseInfo(
+                release="2027-01",
+                release_label="January 2027",
+                download_url="https://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz",
+                expected_md5=good_md5,
+                expected_sha1=good_sha1,
+            )
+            with mock.patch.object(update_geoip, "MAX_UNCOMPRESSED_MMDB_BYTES", len(raw_mmdb) - 1):
+                with self.assertRaisesRegex(ValueError, "Decompressed MMDB exceeded"):
+                    update_geoip.decompress_and_verify_mmdb(src_gz, out_mmdb, valid_info)
+            self.assertFalse(out_mmdb.exists())
+
+            # Compressed archive download safety limit fails and cleans up archive
+            class FakeResponse:
+                def __init__(self, payload: bytes):
+                    self._payload = payload
+                    self._read = False
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb):
+                    return False
+
+                def read(self, _size: int = -1) -> bytes:
+                    if self._read:
+                        return b""
+                    self._read = True
+                    return self._payload
+
+            limited_gz = Path(tmp) / "limited.mmdb.gz"
+            with mock.patch.object(update_geoip, "MAX_COMPRESSED_ARCHIVE_BYTES", len(compressed) - 1):
+                with mock.patch.object(update_geoip, "_http_open_with_retry", return_value=FakeResponse(compressed)):
+                    with self.assertRaisesRegex(ValueError, "Downloaded archive exceeded"):
+                        update_geoip.download_archive(valid_info, limited_gz)
+            self.assertFalse(limited_gz.exists())
 
 
 if __name__ == "__main__":
