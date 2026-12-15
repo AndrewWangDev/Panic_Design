@@ -9,11 +9,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: var(--dash-input-bg);
-  border: 1px solid var(--dash-input-border);
+  gap: 8px;
+  background: var(--dash-input-bg, rgba(255, 255, 255, 0.05));
+  border: 1px solid var(--dash-input-border, rgba(255, 255, 255, 0.16));
   border-radius: 100px;
-  color: var(--dash-input-text);
-  padding: 8px 12px;
+  color: var(--dash-input-text, var(--text-primary));
+  padding: 8px 14px;
   font-size: 0.9rem;
   font-family: var(--font-mono);
   cursor: pointer;
@@ -25,6 +26,7 @@
 }
 
 .selectTrigger span {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -35,16 +37,22 @@
   font-size: 1.05rem;
 }
 
-/* Light mode overrides logic (assuming globals has these vars correctly set) */
-[data-theme='light'] .selectTrigger:hover {
+:global([data-theme='light']) .selectTrigger {
+  background: var(--dash-input-bg, #f3f4f6);
+  border-color: var(--dash-input-border, rgba(0, 0, 0, 0.14));
+  color: var(--dash-input-text, #111827);
+}
+
+:global([data-theme='light']) .selectTrigger:hover {
   border-color: rgba(0, 0, 0, 0.3);
 }
 
 .selectTrigger.open {
-  border-color: var(--dash-input-focus);
+  border-color: var(--dash-input-focus, var(--color-primary));
 }
 
 .icon {
+  flex-shrink: 0;
   color: var(--text-secondary);
   transition: transform 0.2s ease;
 }
@@ -59,21 +67,27 @@
   left: 0;
   min-width: 100%;
   width: max-content;
-  background: var(--dash-bg); /* Use dashboard bg for the menu */
-  border: 1px solid var(--dash-card-border);
+  max-width: min(360px, calc(100vw - 48px));
+  max-height: 360px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  background: var(--dash-bg, #111114);
+  border: 1px solid var(--dash-card-border, rgba(255, 255, 255, 0.14));
   border-radius: 16px;
-  overflow: hidden;
-  z-index: 50;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+  z-index: 100;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.72);
   animation: dropdownFade 0.2s ease-out;
 }
 
-[data-theme='light'] .dropdownMenu {
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.1);
+:global([data-theme='light']) .dropdownMenu {
+  background: var(--dash-bg, #ffffff);
+  border-color: var(--dash-card-border, rgba(0, 0, 0, 0.12));
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.12);
 }
 
 .option {
-  padding: 12px 20px;
+  padding: 11px 18px;
   color: var(--text-primary);
   cursor: pointer;
   transition: background var(--transition-fast);
@@ -81,13 +95,21 @@
 }
 
 .option:hover {
-  background: var(--dash-card-border);
+  background: var(--dash-card-border, rgba(255, 255, 255, 0.08));
+}
+
+:global([data-theme='light']) .option:hover {
+  background: var(--dash-card-border, rgba(0, 0, 0, 0.06));
 }
 
 .option.selected {
-  background: var(--dash-input-bg);
+  background: var(--dash-input-bg, rgba(255, 255, 255, 0.08));
   color: var(--color-primary);
   font-weight: 500;
+}
+
+:global([data-theme='light']) .option.selected {
+  background: var(--dash-input-bg, #f3f4f6);
 }
 
 @keyframes dropdownFade {

@@ -2,7 +2,7 @@
 
 import { useLanguage } from '@/components/LanguageProvider';
 import { localizeText, type MessageKey, type Translate } from '@/lib/i18n';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
 import CustomSelect from '@/app/dashboard/CustomSelect';
@@ -216,10 +216,15 @@ export default function AuditLogsPage() {
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [faultFilter, setFaultFilter] = useState('ALL');
   const [targetSearch, setTargetSearch] = useState('');
+  const requestSeqRef = useRef(0);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
-  const fetchLogs = useCallback(async (isManual = false) => {
+  const fetchLogs = useCallback(async () => {
     if (!isLoggedIn) return;
-    if (isManual) setIsRefreshing(true);
+    const seq = ++requestSeqRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
 
     try {
       const params = new URLSearchParams({ limit: '50' });
@@ -227,25 +232,41 @@ export default function AuditLogsPage() {
       if (faultFilter !== 'ALL') params.set('fault', faultFilter);
       if (targetSearch.trim()) params.set('target', targetSearch.trim());
 
-      const res = await fetch(`/api/audit/logs?${params.toString()}`);
-      if (res.ok) {
+      const res = await fetch(`/api/audit/logs?${params.toString()}`, {
+        signal: controller.signal,
+      });
+      if (seq === requestSeqRef.current && res.ok) {
         const data = await res.json();
-        if (data.success) {
+        if (seq === requestSeqRef.current && data.success) {
           setLogs(data.logs || []);
           setSummary(data.summary || null);
         }
       }
     } catch (err) {
-      console.error('Failed to fetch audit logs:', err);
+      if ((err as { name?: string })?.name !== 'AbortError') {
+        console.error('Failed to fetch audit logs:', err);
+      }
     } finally {
-      setHasLoadedLogs(true);
-      if (isManual) setIsRefreshing(false);
+      if (seq === requestSeqRef.current) {
+        setHasLoadedLogs(true);
+        setIsRefreshing(false);
+      }
     }
   }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
 
+  const handleManualRefresh = useCallback(() => {
+    if (!isLoggedIn) return;
+    setIsRefreshing(true);
+    void fetchLogs();
+  }, [isLoggedIn, fetchLogs]);
+
   useEffect(() => {
     if (!isLoggedIn) return;
-    let cancelled = false;
+    const seq = ++requestSeqRef.current;
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+
     const loadInitial = async () => {
       try {
         const params = new URLSearchParams({ limit: '50' });
@@ -253,23 +274,31 @@ export default function AuditLogsPage() {
         if (faultFilter !== 'ALL') params.set('fault', faultFilter);
         if (targetSearch.trim()) params.set('target', targetSearch.trim());
 
-        const res = await fetch(`/api/audit/logs?${params.toString()}`);
-        if (!cancelled && res.ok) {
+        const res = await fetch(`/api/audit/logs?${params.toString()}`, {
+          signal: controller.signal,
+        });
+        if (seq === requestSeqRef.current && res.ok) {
           const data = await res.json();
-          if (data.success) {
+          if (seq === requestSeqRef.current && data.success) {
             setLogs(data.logs || []);
             setSummary(data.summary || null);
           }
         }
       } catch (err) {
-        console.error('Failed to fetch audit logs:', err);
+        if ((err as { name?: string })?.name !== 'AbortError') {
+          console.error('Failed to fetch audit logs:', err);
+        }
       } finally {
-        if (!cancelled) setHasLoadedLogs(true);
+        if (seq === requestSeqRef.current) {
+          setHasLoadedLogs(true);
+          setIsRefreshing(false);
+        }
       }
     };
+
     void loadInitial();
     return () => {
-      cancelled = true;
+      controller.abort();
     };
   }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
 
@@ -279,12 +308,12 @@ export default function AuditLogsPage() {
 
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchLogs(false);
+      void fetchLogs();
     }, 6000);
 
     const handleVisibility = () => {
       if (!document.hidden) {
-        fetchLogs(false);
+        void fetchLogs();
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -382,7 +411,7 @@ export default function AuditLogsPage() {
             />
             {t("Auto-refresh (6s)")}
           </label>
-          <button className={styles.refreshBtn} onClick={() => fetchLogs(true)} disabled={isRefreshing}>
+          <button className={styles.refreshBtn} onClick={handleManualRefresh} disabled={isRefreshing}>
             <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
             <span>{isRefreshing ? t("Refreshing...") : t("Refresh")}</span>
           </button>
@@ -467,7 +496,7 @@ export default function AuditLogsPage() {
           />
         </div>
 
-        <div className={styles.filterSelectWrapper} style={{ minWidth: '200px' }}>
+        <div className={styles.faultSelectWrapper}>
           <CustomSelect
             options={FAULT_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
             value={faultFilter}
