@@ -7,6 +7,7 @@ import { useSession } from 'next-auth/react';
 import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
 import CustomSelect from '@/app/dashboard/CustomSelect';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
+import { createAuditLogsPoller, type AuditLogsPoller } from '@/lib/auditLogsPoller';
 import styles from './logs.module.css';
 
 interface FaultPolicy {
@@ -216,113 +217,79 @@ export default function AuditLogsPage() {
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [faultFilter, setFaultFilter] = useState('ALL');
   const [targetSearch, setTargetSearch] = useState('');
-  const requestSeqRef = useRef(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
+  const sessionUserKey = isLoggedIn
+    ? (session?.user?.id ?? session?.user?.email ?? session?.user?.name ?? 'authenticated')
+    : null;
+  const pollerRef = useRef<AuditLogsPoller | null>(null);
 
-  const fetchLogs = useCallback(async () => {
-    if (!isLoggedIn) return;
-    const seq = ++requestSeqRef.current;
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    try {
-      const params = new URLSearchParams({ limit: '50' });
-      if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
-      if (faultFilter !== 'ALL') params.set('fault', faultFilter);
-      if (targetSearch.trim()) params.set('target', targetSearch.trim());
-
-      const res = await fetch(`/api/audit/logs?${params.toString()}`, {
-        signal: controller.signal,
-      });
-      if (seq === requestSeqRef.current && res.ok) {
-        const data = await res.json();
-        if (seq === requestSeqRef.current && data.success) {
-          setLogs(data.logs || []);
-          setSummary(data.summary || null);
-        }
-      }
-    } catch (err) {
-      if ((err as { name?: string })?.name !== 'AbortError') {
-        console.error('Failed to fetch audit logs:', err);
-      }
-    } finally {
-      if (seq === requestSeqRef.current) {
+  useEffect(() => {
+    const poller = createAuditLogsPoller<LogItem, AuditSummary>({
+      fetchLogs: async (url, signal) => {
+        const res = await fetch(url, { signal });
+        if (!res.ok) return null;
+        return (await res.json()) as {
+          success?: boolean;
+          logs?: LogItem[];
+          summary?: AuditSummary | null;
+        };
+      },
+      onData: ({ logs: nextLogs, summary: nextSummary }) => {
+        setLogs(nextLogs);
+        setSummary(nextSummary);
+      },
+      onSettled: () => {
         setHasLoadedLogs(true);
+      },
+      onRefreshingChange: (refreshing) => {
+        setIsRefreshing(refreshing);
+      },
+      onError: (err) => {
+        console.error('Failed to fetch audit logs:', err);
+      },
+      onReset: () => {
+        setLogs([]);
+        setSummary(null);
+        setHasLoadedLogs(false);
         setIsRefreshing(false);
-      }
-    }
-  }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
+      },
+      pollIntervalMs: 6000,
+    });
 
-  const handleManualRefresh = useCallback(() => {
-    if (!isLoggedIn) return;
-    setIsRefreshing(true);
-    void fetchLogs();
-  }, [isLoggedIn, fetchLogs]);
-
-  useEffect(() => {
-    if (!isLoggedIn) return;
-    const seq = ++requestSeqRef.current;
-    abortControllerRef.current?.abort();
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
-
-    const loadInitial = async () => {
-      try {
-        const params = new URLSearchParams({ limit: '50' });
-        if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
-        if (faultFilter !== 'ALL') params.set('fault', faultFilter);
-        if (targetSearch.trim()) params.set('target', targetSearch.trim());
-
-        const res = await fetch(`/api/audit/logs?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        if (seq === requestSeqRef.current && res.ok) {
-          const data = await res.json();
-          if (seq === requestSeqRef.current && data.success) {
-            setLogs(data.logs || []);
-            setSummary(data.summary || null);
-          }
-        }
-      } catch (err) {
-        if ((err as { name?: string })?.name !== 'AbortError') {
-          console.error('Failed to fetch audit logs:', err);
-        }
-      } finally {
-        if (seq === requestSeqRef.current) {
-          setHasLoadedLogs(true);
-          setIsRefreshing(false);
-        }
-      }
-    };
-
-    void loadInitial();
-    return () => {
-      controller.abort();
-    };
-  }, [isLoggedIn, sourceFilter, faultFilter, targetSearch]);
-
-  // Auto-refresh interval with Page Visibility API support
-  useEffect(() => {
-    if (!isLoggedIn || !autoRefresh) return;
-
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void fetchLogs();
-    }, 6000);
-
+    pollerRef.current = poller;
     const handleVisibility = () => {
-      if (!document.hidden) {
-        void fetchLogs();
-      }
+      poller.handleVisibilityChange();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
-      clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      poller.dispose();
+      if (pollerRef.current === poller) {
+        pollerRef.current = null;
+      }
     };
-  }, [isLoggedIn, autoRefresh, fetchLogs]);
+  }, []);
+
+  useEffect(() => {
+    pollerRef.current?.setAutoRefresh(autoRefresh);
+  }, [autoRefresh]);
+
+  useEffect(() => {
+    void pollerRef.current?.syncSessionAndQuery({
+      active: isLoggedIn,
+      userKey: sessionUserKey,
+      query: {
+        sourceFilter,
+        faultFilter,
+        targetSearch,
+      },
+    });
+  }, [isLoggedIn, sessionUserKey, sourceFilter, faultFilter, targetSearch]);
+
+  const handleManualRefresh = useCallback(() => {
+    if (!isLoggedIn) return;
+    void pollerRef.current?.refreshManual();
+  }, [isLoggedIn]);
 
   if (status === 'loading' || (isLoading && isLoggedIn)) {
     return (
