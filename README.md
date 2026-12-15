@@ -181,8 +181,8 @@ Configure resources, bindings and secrets; apply D1 migrations. For local develo
 
 | Repository | Verified regression tests | Evidence |
 | :--- | :---: | :--- |
-| Control plane | **156 / 156** | [CI at `9d31ed3`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) |
-| Data plane | **50 / 50** | [CI at `be5b79e`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) |
+| Control plane | **180 / 180** | [CI at `6ecf450`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) |
+| Data plane | **56 / 56** | [CI at `76ff96d`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) |
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 

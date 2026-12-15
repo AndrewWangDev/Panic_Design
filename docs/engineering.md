@@ -137,8 +137,8 @@ Use this preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-
 
 Run `npm run lint`, `npm test` and `npm run build` from the control-plane checkout.
 
-- Control plane: [`9d31ed3` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) passed lint, 156 tests in 14 files (including 11 offline GeoIP cases), and the production build.
-- Data plane: [`be5b79e` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) passed typechecking and all 50 tests.
+- Control plane: [`6ecf450` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) passed lint, 180 tests in 17 files (including 10 offline GeoIP cases), and the production build.
+- Data plane: [`76ff96d` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) passed typechecking and all 56 tests in 3 files.
 
 ### GeoIP and map verification
 

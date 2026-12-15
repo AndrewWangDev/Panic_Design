@@ -143,8 +143,8 @@ npx opennextjs-cloudflare preview
 
 在控制面仓库运行 `npm run lint`、`npm test` 和 `npm run build`。
 
-- 控制面 [`9d31ed3` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) 通过了 Lint、14 个文件中的 156 项测试（含 11 项离线 GeoIP 用例）以及生产构建。
-- 数据面 [`be5b79e` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) 通过了类型检查和全部 50 项测试。
+- 控制面 [`6ecf450` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) 通过了 Lint、17 个文件中的 180 项测试（含 10 项离线 GeoIP 用例）以及生产构建。
+- 数据面 [`76ff96d` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) 通过了类型检查和 3 个文件中的全部 56 项测试。
 
 ### GeoIP 与地图验收
 

@@ -181,8 +181,8 @@ cp wrangler.example.toml wrangler.toml
 
 | 仓库 | 已验证回归测试 | 证据 |
 | :--- | :---: | :--- |
-| 控制面 | **156 / 156** | [`9d31ed3` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/47335569843) |
-| 数据面 | **50 / 50** | [`be5b79e` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/47335568461) |
+| 控制面 | **180 / 180** | [`6ecf450` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) |
+| 数据面 | **56 / 56** | [`76ff96d` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) |
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 
