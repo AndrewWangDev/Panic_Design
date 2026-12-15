@@ -1,13 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { translate } from '@/lib/i18n';
 
 vi.mock('@/components/AgentSkillModal.module.css', () => ({
   default: {},
 }));
 
-import { writeTextToClipboard } from '@/components/AgentSkillModal';
+import {
+  createCopyFeedbackController,
+  type CopyFeedbackState,
+  writeTextToClipboard,
+} from '@/components/AgentSkillModal';
 
 describe('AgentSkillModal clipboard helper', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('waits for clipboard.writeText to resolve before reporting success', async () => {
     let resolveWrite: (() => void) | null = null;
     const writeText = vi.fn(
@@ -43,6 +51,88 @@ describe('AgentSkillModal clipboard helper', () => {
     await expect(
       writeTextToClipboard('https://panic.andrewwangdev.com/SKILL.md', {} as Pick<Clipboard, 'writeText'>)
     ).resolves.toBe(false);
+  });
+
+  it('clears prior copied feedback immediately when clicking the same button again before the new write settles', async () => {
+    vi.useFakeTimers();
+    let currentState: CopyFeedbackState = null;
+    const history: CopyFeedbackState[] = [];
+    let resolveSecondWrite: ((value: boolean) => void) | null = null;
+
+    const writeText = vi
+      .fn<(text: string) => Promise<boolean>>()
+      .mockResolvedValueOnce(true)
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveSecondWrite = resolve;
+          })
+      );
+
+    const controller = createCopyFeedbackController((next) => {
+      currentState = next;
+      history.push(next);
+    }, writeText);
+
+    await controller.copy('https://panic.andrewwangdev.com/api/mcp', 'mcp-url');
+    expect(currentState).toEqual({ key: 'mcp-url', status: 'copied' });
+
+    const secondAttempt = controller.copy('https://panic.andrewwangdev.com/api/mcp', 'mcp-url');
+    expect(currentState).toBeNull();
+
+    resolveSecondWrite!(false);
+    await secondAttempt;
+    expect(currentState).toEqual({ key: 'mcp-url', status: 'failed' });
+    expect(history).toEqual([
+      null,
+      { key: 'mcp-url', status: 'copied' },
+      null,
+      { key: 'mcp-url', status: 'failed' },
+    ]);
+
+    vi.advanceTimersByTime(3500);
+    expect(currentState).toBeNull();
+  });
+
+  it('ignores stale copy completions after a newer request or modal close', async () => {
+    vi.useFakeTimers();
+    let currentState: CopyFeedbackState = null;
+    let resolveFirst: ((value: boolean) => void) | null = null;
+    let resolveSecond: ((value: boolean) => void) | null = null;
+
+    const writeText = vi
+      .fn<(text: string) => Promise<boolean>>()
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveFirst = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise<boolean>((resolve) => {
+            resolveSecond = resolve;
+          })
+      );
+
+    const controller = createCopyFeedbackController((next) => {
+      currentState = next;
+    }, writeText);
+
+    const first = controller.copy('first', 'mcp-url');
+    const second = controller.copy('second', 'mcp-json');
+    expect(currentState).toBeNull();
+
+    resolveSecond!(true);
+    await second;
+    expect(currentState).toEqual({ key: 'mcp-json', status: 'copied' });
+
+    resolveFirst!(false);
+    await first;
+    expect(currentState).toEqual({ key: 'mcp-json', status: 'copied' });
+
+    controller.cancel();
+    expect(currentState).toBeNull();
   });
 
   it('localizes the manual copy failure notice in English and Simplified Chinese', () => {

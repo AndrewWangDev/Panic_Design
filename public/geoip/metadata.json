@@ -1,0 +1,18 @@
+{
+  "provider": "DB-IP",
+  "dataset": "DB-IP IP to City Lite",
+  "databaseType": "DBIP-City-Lite",
+  "release": "2026-12",
+  "releaseLabel": "December 2026",
+  "license": "CC BY 4.0",
+  "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "sourcePage": "https://db-ip.com/db/download/ip-to-city-lite",
+  "downloadUrl": "https://download.db-ip.com/free/dbip-city-lite-2026-12.mmdb.gz",
+  "ipv4Shards": 221,
+  "ipv6Shards": 1418,
+  "totalShards": 1639,
+  "subdividedPrefixes": 80,
+  "totalShardBytes": 68844773,
+  "largestShard": "v6-2a09.bin",
+  "largestShardBytes": 554003
+}

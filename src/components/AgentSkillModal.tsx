@@ -25,7 +25,7 @@ interface AgentSkillModalProps {
 }
 
 type TabType = 'mcp' | 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
-type CopyFeedbackState = { key: string; status: 'copied' | 'failed' } | null;
+export type CopyFeedbackState = { key: string; status: 'copied' | 'failed' } | null;
 
 export async function writeTextToClipboard(
   text: string,
@@ -49,13 +49,52 @@ export async function writeTextToClipboard(
   }
 }
 
+export function createCopyFeedbackController(
+  onChange: (state: CopyFeedbackState) => void,
+  writeText: (text: string) => Promise<boolean> = writeTextToClipboard
+) {
+  let requestSeq = 0;
+  let resetTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clearTimer = () => {
+    if (resetTimer !== null) {
+      clearTimeout(resetTimer);
+      resetTimer = null;
+    }
+  };
+
+  return {
+    async copy(text: string, key: string): Promise<boolean> {
+      const currentSeq = ++requestSeq;
+      clearTimer();
+      onChange(null);
+
+      const succeeded = await writeText(text);
+      if (requestSeq !== currentSeq) return false;
+
+      onChange({ key, status: succeeded ? 'copied' : 'failed' });
+      resetTimer = setTimeout(() => {
+        if (requestSeq === currentSeq) {
+          onChange(null);
+          resetTimer = null;
+        }
+      }, succeeded ? 2000 : 3500);
+      return succeeded;
+    },
+    cancel() {
+      requestSeq += 1;
+      clearTimer();
+      onChange(null);
+    },
+  };
+}
+
 export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProps) {
   const { t } = useLanguage();
   const [activeTab, setActiveTab] = useState<TabType>('mcp');
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedbackState>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const copyRequestSeqRef = useRef(0);
+  const copyControllerRef = useRef<ReturnType<typeof createCopyFeedbackController> | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -68,12 +107,7 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
       document.body.style.overflow = prevOverflow;
-      copyRequestSeqRef.current += 1;
-      if (copyTimerRef.current) {
-        clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = null;
-      }
-      setCopyFeedback(null);
+      copyControllerRef.current?.cancel();
     };
   }, [isOpen, onClose]);
 
@@ -86,22 +120,10 @@ export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProp
   if (!isOpen) return null;
 
   const copyToClipboard = async (text: string, key: string) => {
-    const requestSeq = ++copyRequestSeqRef.current;
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
+    if (copyControllerRef.current === null) {
+      copyControllerRef.current = createCopyFeedbackController(setCopyFeedback);
     }
-
-    const succeeded = await writeTextToClipboard(text);
-    if (copyRequestSeqRef.current !== requestSeq) return;
-
-    setCopyFeedback({ key, status: succeeded ? 'copied' : 'failed' });
-    copyTimerRef.current = setTimeout(() => {
-      if (copyRequestSeqRef.current === requestSeq) {
-        setCopyFeedback(null);
-        copyTimerRef.current = null;
-      }
-    }, succeeded ? 2000 : 3500);
+    await copyControllerRef.current.copy(text, key);
   };
 
   const renderCopyButton = (text: string, key: string) => {

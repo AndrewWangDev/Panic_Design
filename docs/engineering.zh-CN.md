@@ -85,14 +85,17 @@ DB-IP City Lite（2026 年 12 月）由 [`scripts/build-geoip.py`](../scripts/bu
 | 递归细分前缀 | 80 |
 | 回归参考 | `104.21.59.19` → `[-74.1724, 40.7357]` |
 
-全新 checkout 已包含 `public/geoip/` 下的生成数据。不要提交原始 MMDB。需要手动重新生成时，先独立下载 City Lite MMDB：
+全新 checkout 已包含 `public/geoip/` 下的生成数据以及 `metadata.json` 与 `LICENSE.txt`。不要提交原始 `.mmdb` 或 `.mmdb.gz` 归档。月度更新已由 [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) 自动化（支持按月定时执行与 `workflow_dispatch` 手动触发），通过 [`scripts/update-geoip.py`](../scripts/update-geoip.py) 下载并校验最新 DB-IP City Lite 归档、调用 [`scripts/build-geoip.py`](../scripts/build-geoip.py) 在隔离暂存目录重建分片、调用 [`scripts/verify-geoip.py`](../scripts/verify-geoip.py) 执行完整性/IPv4 与 IPv6 覆盖率/Cloudflare 资产限额及 MMDB 差分校验；任一步失败均保留现有数据，仅在全部通过后发起可审查的 Pull Request（不自动合并、不自动生产部署）。
+
+需要手动重新生成或校验时：
 
 ```bash
 python -m pip install maxminddb
 python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
+python scripts/verify-geoip.py --mmdb /path/to/dbip-city-lite.mmdb --check-attribution
 ```
 
-检查生成资产，更新 [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt) 中的数据来源和版本，运行差分测试及回归检查，并在部署前验证 OpenNext 最终资产。当前通过上述手动流程更新数据快照。[DB-IP](https://db-ip.com/db/download/ip-to-city-lite) 数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，与应用代码许可证分开。
+检查生成资产，保持 [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt) 与 [`public/geoip/metadata.json`](../public/geoip/metadata.json) 中的数据来源和版本一致，确保 PR 通过 CI 门禁，并在部署前验证 OpenNext 最终资产。[DB-IP](https://db-ip.com/db/download/ip-to-city-lite) 数据另按 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授权，与应用代码许可证分开。
 
 ### 地图资产署名
 

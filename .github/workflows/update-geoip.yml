@@ -1,0 +1,165 @@
+name: Update GeoIP Dataset
+
+on:
+  schedule:
+    # Run on the 3rd day of every month at 06:15 UTC (after DB-IP's 1st-of-month publish window)
+    - cron: '15 6 3 * *'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Optional DB-IP release month (YYYY-MM). Leave blank to fetch the latest release.'
+        required: false
+        default: ''
+        type: string
+      force:
+        description: 'Force rebuild even if the current dataset already matches the target release.'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: geoip-dataset-update
+  cancel-in-progress: false
+
+jobs:
+  update-geoip:
+    name: Refresh DB-IP City Lite Dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: main
+          token: ${{ secrets.GEOIP_PR_TOKEN || github.token }}
+          persist-credentials: true
+
+      - name: Setup Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+
+      - name: Install GeoIP Build Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "maxminddb==3.3.0"
+
+      - name: Run GeoIP Script Unit Tests
+        run: python -m unittest discover -s tests -p "test_geoip_*.py" -v
+
+      - name: Download, Rebuild, and Validate GeoIP Dataset
+        id: geoip
+        env:
+          INPUT_RELEASE: ${{ inputs.release }}
+          INPUT_FORCE: ${{ inputs.force }}
+        run: |
+          args=(
+            --github-output "$GITHUB_OUTPUT"
+            --summary-markdown "${RUNNER_TEMP}/geoip-pr-summary.md"
+          )
+          if [ -n "$INPUT_RELEASE" ]; then
+            args+=(--release "$INPUT_RELEASE")
+          fi
+          if [ "$INPUT_FORCE" = "true" ]; then
+            args+=(--force)
+          fi
+          python scripts/update-geoip.py "${args[@]}"
+
+      - name: Check GeoIP Asset Diff
+        id: diff
+        if: steps.geoip.outputs.updated == 'true'
+        run: |
+          if find public/geoip -maxdepth 2 \( -name '*.mmdb' -o -name '*.mmdb.gz' \) | grep -q .; then
+            echo "Refusing to proceed: raw MMDB archive detected in public/geoip" >&2
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain -- public/geoip/)" ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "Dataset rebuild produced identical assets; skipping PR creation."
+          fi
+
+      - name: Setup Node.js
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install Node Dependencies
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        run: npm ci
+
+      - name: Generate Prisma Client
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        run: npx prisma generate
+
+      - name: Run ESLint
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        run: npm run lint
+
+      - name: Run Vitest Suite
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        run: npm test
+
+      - name: Build Next.js Production Bundle
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        env:
+          AUTH_SECRET: "mock-secret-for-ci-testing-only-00000000000000000000000000000000"
+          CHAOS_JWT_SECRET: "mock-secret-for-ci-testing-only-00000000000000000000000000000000"
+          AUTH_CLIENT_ID: "ci-mock-client-id"
+          AUTH_CLIENT_SECRET: "ci-mock-client-secret"
+          TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA"
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+        run: npm run build
+
+      - name: Open or Update GeoIP Pull Request
+        if: steps.geoip.outputs.updated == 'true' && steps.diff.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GEOIP_PR_TOKEN || github.token }}
+          HAS_CUSTOM_TOKEN: ${{ secrets.GEOIP_PR_TOKEN != '' }}
+          RELEASE: ${{ steps.geoip.outputs.release }}
+          RELEASE_LABEL: ${{ steps.geoip.outputs.release_label }}
+          PR_BRANCH: chore/update-geoip-dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git checkout -B "$PR_BRANCH"
+          git add -A -- public/geoip/
+
+          if git diff --cached --name-only | grep -E '\.mmdb(\.gz)?$'; then
+            echo "Refusing to commit raw MMDB files" >&2
+            exit 1
+          fi
+
+          git commit -m "chore(geoip): update DB-IP City Lite dataset to ${RELEASE}"
+          if git ls-remote --exit-code --heads origin "$PR_BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$PR_BRANCH"
+            git push --force-with-lease="refs/heads/${PR_BRANCH}:refs/remotes/origin/${PR_BRANCH}" origin "HEAD:refs/heads/${PR_BRANCH}"
+          else
+            git push origin "HEAD:refs/heads/${PR_BRANCH}"
+          fi
+
+          PR_TITLE="chore(geoip): update DB-IP City Lite dataset (${RELEASE_LABEL})"
+          BODY_FILE="${RUNNER_TEMP}/geoip-pr-summary.md"
+
+          if [ "$HAS_CUSTOM_TOKEN" != "true" ]; then
+            printf '\n> **CI Trigger Note:** This PR was opened with the default `GITHUB_TOKEN`, which does not automatically trigger `pull_request` workflows on GitHub. Close and reopen this PR (or configure an optional `GEOIP_PR_TOKEN` secret) so `CI Quality Gate` runs before merging.\n' >> "$BODY_FILE"
+          fi
+
+          EXISTING_PR="$(gh pr list --base main --head "$PR_BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$PR_TITLE" --body-file "$BODY_FILE"
+            echo "Updated existing PR #${EXISTING_PR}"
+          else
+            gh pr create --base main --head "$PR_BRANCH" --title "$PR_TITLE" --body-file "$BODY_FILE"
+          fi

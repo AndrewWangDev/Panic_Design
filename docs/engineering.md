@@ -79,14 +79,17 @@ At runtime, [`resolveGeoCoordinates()`](../src/lib/security.ts) validates the IP
 | Subdivided prefixes | 80 |
 | Regression reference | `104.21.59.19` → `[-74.1724, 40.7357]` |
 
-A clean checkout includes the generated data in `public/geoip/`. Do not commit the raw MMDB. To regenerate manually with a separately downloaded City Lite MMDB:
+A clean checkout includes the generated data in `public/geoip/` along with `metadata.json` and `LICENSE.txt`. Do not commit raw `.mmdb` or `.mmdb.gz` archives. Monthly updates are automated by [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) (scheduled monthly and manually runnable via `workflow_dispatch`), which runs [`scripts/update-geoip.py`](../scripts/update-geoip.py) to download and checksum-verify the latest DB-IP City Lite release, rebuild shards in an isolated staging directory via [`scripts/build-geoip.py`](../scripts/build-geoip.py), run full integrity, coverage, asset-limit, and MMDB differential checks via [`scripts/verify-geoip.py`](../scripts/verify-geoip.py), preserve the existing dataset on any validation failure, and open a reviewable pull request without auto-merging or deploying.
+
+To regenerate or verify manually:
 
 ```bash
 python -m pip install maxminddb
 python scripts/build-geoip.py /path/to/dbip-city-lite.mmdb
+python scripts/verify-geoip.py --mmdb /path/to/dbip-city-lite.mmdb --check-attribution
 ```
 
-Review the generated files, update the dataset source/version in [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt), run differential and regression checks, and verify the final OpenNext assets before deploying. Dataset updates currently use the manual workflow above. [DB-IP](https://db-ip.com/db/download/ip-to-city-lite) data is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), separately from the application license.
+Review the generated files, keep the dataset source/version aligned in [`public/geoip/LICENSE.txt`](../public/geoip/LICENSE.txt) and [`public/geoip/metadata.json`](../public/geoip/metadata.json), require passing CI on the PR, and verify the final OpenNext assets before deploying. [DB-IP](https://db-ip.com/db/download/ip-to-city-lite) data is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), separately from the application license.
 
 ### Map asset attribution
 
