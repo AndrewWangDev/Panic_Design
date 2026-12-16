@@ -112,6 +112,7 @@ export async function POST(req: Request) {
     let status = 0;
     let statusText = '';
     let responseBody = '';
+    let bodyReadFailed = false;
     let resHeaders: Headers = new Headers();
 
     // Dynamically calculate probe timeout based on injected latency and jitter parameters.
@@ -151,7 +152,7 @@ export async function POST(req: Request) {
               if (remaining > 0) chunks.push(value.slice(0, remaining));
               totalBytes += remaining;
               isTruncated = true;
-              await reader.cancel();
+              await reader.cancel().catch(error => console.warn('Failed to cancel the response preview:', error));
               break;
             }
             chunks.push(value);
@@ -173,23 +174,31 @@ export async function POST(req: Request) {
       } else {
         responseBody = '';
       }
-    } catch (e: unknown) {
-      console.error('Data Plane probe failed:', e);
-      const errObj = (e && typeof e === 'object' ? e : null) as { name?: string; message?: string } | null;
-      const isTimeout = errObj?.name === 'TimeoutError' || Boolean(errObj?.message && errObj.message.toLowerCase().includes('timeout'));
-      status = isTimeout ? 504 : 503;
-      statusText = isTimeout
-        ? `Gateway Timeout (Exceeded ${probeTimeoutMs / 1000}s probe window)`
-        : 'Service Unavailable (Data Plane offline)';
-      responseBody = isTimeout
-        ? `Upstream data plane probe timed out after ${probeTimeoutMs / 1000}s. Your configured chaos latency (${maxChaosDelay}ms) plus network RTT exceeded the probe window.`
-        : 'Upstream data plane unreachable or timed out.';
+    } catch (error: unknown) {
+      if (status !== 0) {
+        // Fetch already returned the Gateway status and headers. Only the body read failed.
+        bodyReadFailed = true;
+        console.error('Data Plane response body read failed:', error);
+      } else {
+        console.error('Data Plane probe failed:', error);
+        const errObj = (error && typeof error === 'object' ? error : null) as { name?: string; message?: string } | null;
+        const isTimeout = errObj?.name === 'TimeoutError' || Boolean(errObj?.message && errObj.message.toLowerCase().includes('timeout'));
+        status = isTimeout ? 504 : 503;
+        statusText = isTimeout
+          ? `Gateway Timeout (Exceeded ${probeTimeoutMs / 1000}s probe window)`
+          : 'Service Unavailable (Data Plane offline)';
+        responseBody = isTimeout
+          ? `Upstream data plane probe timed out after ${probeTimeoutMs / 1000}s. Your configured chaos latency (${maxChaosDelay}ms) plus network RTT exceeded the probe window.`
+          : 'Upstream data plane unreachable or timed out.';
+      }
     }
     
     const t1_total = Date.now() - startTime;
 
-    // Check if the gateway actually processed the request with chaos headers
-    const hasChaosTelemetry = resHeaders.has('x-panic-colo') && resHeaders.get('x-panic-colo') !== 'UNKNOWN';
+    const executedFault = resHeaders.get('X-Chaos-Executed-Fault');
+    const hasReportedColo = resHeaders.has('x-panic-colo') && resHeaders.get('x-panic-colo') !== 'UNKNOWN';
+    // An execution header still confirms Gateway processing when the body failed and the colo is unknown.
+    const hasChaosTelemetry = hasReportedColo || (bodyReadFailed && Boolean(executedFault));
     const isGatewayRejection = !hasChaosTelemetry && (status === 401 || status === 403);
 
     // If gateway itself rejected the token or is unreachable, do not fabricate telemetry and refund quota
@@ -200,9 +209,10 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: false,
         status: status || 503,
-        statusText: statusText || 'Service Unavailable',
+        statusText: bodyReadFailed ? statusText : statusText || 'Service Unavailable',
         isAuthError: isGatewayRejection,
         isGatewayError: true,
+        bodyReadFailed,
         totalLatency: t1_total,
         telemetry: null,
         executedFault: null,
@@ -214,9 +224,8 @@ export async function POST(req: Request) {
       });
     }
 
-    // Extract colo, executed outcome, and abort reasons before resolving W1 coordinates
+    // Extract colo and abort reasons before resolving W1 coordinates.
     const colo = resHeaders.get('x-panic-colo') || 'UNKNOWN';
-    const executedFault = resHeaders.get('X-Chaos-Executed-Fault') || resHeaders.get('x-chaos-executed-fault');
     const chaosReason = resHeaders.get('X-Chaos-Reason');
     const chaosClientContext = resHeaders.get('X-Chaos-Client-Context');
     const mutilatedStrategy = resHeaders.get('X-Chaos-Mutilated') || resHeaders.get('x-chaos-mutilated');
@@ -277,11 +286,12 @@ export async function POST(req: Request) {
     const w1_colo = colo;
     
     return NextResponse.json({
-      success: true,
+      success: !bodyReadFailed,
       status,
       statusText,
       isAuthError: false,
       isGatewayError: false,
+      bodyReadFailed,
       totalLatency: t1_total_net,
       telemetry: {
          w1,

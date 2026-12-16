@@ -231,6 +231,7 @@ export const zh = {
   "INVALID CONFIGURATION": "配置无效",
   "RUN CLOUD INJECTION": "运行云端注入",
   "RUN INJECTION AGAIN": "再次运行注入",
+  "The response body could not be read. The run is incomplete.": "响应正文读取失败，本次运行结果不完整。",
   "Real-time Simulation": "实时模拟",
   "Pause Simulation": "暂停模拟",
   "Play Simulation": "播放模拟",

@@ -316,13 +316,15 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         status?: number;
         statusText?: string;
         responseBody?: string;
+        bodyReadFailed?: boolean;
         totalLatency: number;
         chaosReason?: string | null;
         isAuthError?: boolean;
         isGatewayError?: boolean;
         [key: string]: unknown;
       };
-      const isNxDomain = data.resolvedIp === 'Unresolved';
+      const bodyReadFailed = data.bodyReadFailed === true;
+      const isNxDomain = !bodyReadFailed && data.resolvedIp === 'Unresolved';
       
       let realTelemetry: TelemetryMetrics = data.telemetry || { t1: t1, t2: t2, t3: t3 };
       let lgpaStep: ReturnType<typeof computeLgpaTelemetryStep> | null = null;
@@ -414,16 +416,19 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
       const t1Sign = realTelemetry.t1DeltaSign || '+';
       const baseT1 = baselineT1Ref.current ? Math.round(baselineT1Ref.current) : t1_latency;
 
+      const telemetryLog = bodyReadFailed
+        ? '> [Telemetry] Response headers received. Extracting routing metrics...'
+        : '> [Telemetry] Payload received. Extracting routing metrics...';
       let lgpaLogs: string[] = [];
       if (lgpaStep?.skippedReason === 'invalid_coordinates') {
         lgpaLogs = [
-          `> [Telemetry] Payload received. Extracting routing metrics...`,
+          telemetryLog,
           `> [Network] Ingress PoP (${w1_colo}) or target coordinates unavailable; skipping LGPA spatial interpolation.`,
           `> `,
         ];
       } else if (!isFirst && isHys) {
         lgpaLogs = [
-          `> [Telemetry] Payload received. Extracting routing metrics...`,
+          telemetryLog,
           `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
           `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1}ms)`,
           `> [Network] ├─ [Step 2] Hysteresis Check     : ΔT1 < 40%. Spatial Drift Inhibited.`,
@@ -434,7 +439,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         ];
       } else if (!isFirst && !isHys && baselineT1Ref.current !== null) {
         lgpaLogs = [
-          `> [Telemetry] Payload received. Extracting routing metrics...`,
+          telemetryLog,
           `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
           `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1}ms)`,
           `> [Network] ├─ [Step 2] Hysteresis Check     : Threshold Broken! Topology Drift Detected.`,
@@ -446,7 +451,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         ];
       } else {
         lgpaLogs = [
-          `> [Telemetry] Payload received. Extracting routing metrics...`,
+          telemetryLog,
           `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
           `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms, T3 (est.) = ${t3_latency}ms`,
           `> [Network] ├─ [Step 2] Spatial Interpolation: Weight α ≈ ${alpha_weight} (Virtual Coordinate Derived)`,
@@ -462,15 +467,21 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         `[System] Target Host: ${targetHost || 'extracted from JWT'}`,
         `[System] DNS Resolved: ${targetHost || 'Target'} -> ${data.resolvedIp || 'Unknown'}`,
       ];
+      const httpStatusLine = `< HTTP/1.1 ${data.status} ${data.statusText || ''}`.trimEnd();
+      if (bodyReadFailed) {
+        lines.push(`[Warning] ${t("The response body could not be read. The run is incomplete.")}`);
+      }
       
       if (isNxDomain) {
         lines.push(`[Fatal] ❌ NXDOMAIN: Target host unresolvable.`);
       } else if (isGatewayRejection) {
         lines.push(`> [Gateway] Ingress Gatekeeper: Verifying Chaos JWT & Cryptographic Signature...`);
         lines.push(`> [Security] ❌ Authentication Rejected (${data.status} ${data.statusText || 'Unauthorized'})`);
-        lines.push(`> [Security] Reason: ${data.responseBody || 'Invalid or Expired Chaos Token'}`);
+        if (!bodyReadFailed) {
+          lines.push(`> [Security] Reason: ${data.responseBody || 'Invalid or Expired Chaos Token'}`);
+        }
         lines.push(`> [Security] Pipeline Aborted: Fault injection bypassed due to invalid or expired credentials.`);
-        lines.push(`< HTTP/1.1 ${data.status} ${data.statusText || 'Unauthorized'}`);
+        lines.push(bodyReadFailed ? httpStatusLine : `< HTTP/1.1 ${data.status} ${data.statusText || 'Unauthorized'}`);
         if (data.responseBody) {
           lines.push(`< ${data.responseBody}`);
         }
@@ -478,9 +489,13 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         lines.push(`[System] Ingress Verification: FAILED (Token rejected at Edge boundary)`);
         lines.push(`[System] Total Round-Trip Time: ${Math.round(data.totalLatency || 0)}ms`);
       } else if (isGatewayOffline) {
-        lines.push(`> [Gateway] ❌ Data Plane Gateway offline or unreachable.`);
-        lines.push(`> [Gateway] Host: gateway.andrewwangdev.com`);
-        lines.push(`< HTTP/1.1 503 Service Unavailable`);
+        if (bodyReadFailed) {
+          lines.push(httpStatusLine);
+        } else {
+          lines.push(`> [Gateway] ❌ Data Plane Gateway offline or unreachable.`);
+          lines.push(`> [Gateway] Host: gateway.andrewwangdev.com`);
+          lines.push(`< HTTP/1.1 503 Service Unavailable`);
+        }
         if (data.responseBody) {
           lines.push(`< ${data.responseBody}`);
         }
@@ -495,7 +510,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
           lines.push(`> [Security] Control Plane Identity: ${data.chaosClientContext || 'Unknown'}`);
         }
         
-        lines.push(`< HTTP/1.1 ${data.status} ${data.statusText || ''}`);
+        lines.push(httpStatusLine);
         if (data.responseBody) {
           // Try to format JSON if possible
           let formattedBody = data.responseBody;
@@ -589,7 +604,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
             if (typeof l === 'string') {
               if (l.startsWith('< HTTP/1.1 5') || l.includes('ABORTED') || l.includes('TIMEOUT_EXCEEDED') || l.includes('Target Unreachable') || l.startsWith('< Error') || l.startsWith('[Fatal]')) color = '#ef4444';
               else if (l.startsWith('< HTTP/1.1 2')) color = '#10b981';
-              else if (l.startsWith('< HTTP/1.1 4')) color = '#f59e0b';
+              else if (l.startsWith('< HTTP/1.1 4') || l.startsWith('[Warning]')) color = '#f59e0b';
               else if (l.startsWith('[System]')) color = '#38bdf8';
               else if (l.startsWith('[Telemetry]') || l.startsWith('> [Telemetry]')) color = '#10b981';
               else if (l.startsWith('> [Network]')) color = '#c084fc'; // Purple for Network LGPA Engine

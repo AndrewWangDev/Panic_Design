@@ -371,6 +371,81 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
     expect(data.error).toBe('Unauthorized: Account deleted or inactive');
   });
 
+  it.each([
+    { status: 200, statusText: 'OK', executedFault: 'latency', colo: 'SJC', bodyError: new Error('Connection closed') },
+    { status: 502, statusText: 'Bad Gateway', executedFault: '502', colo: 'UNKNOWN', bodyError: new DOMException('Body read timed out', 'TimeoutError') },
+    { status: 403, statusText: '', executedFault: null, colo: null, bodyError: new Error('Connection closed') },
+  ])('preserves HTTP $status and available execution telemetry when the probe body stream fails', async ({ status, statusText, executedFault, colo, bodyError }) => {
+    const userId = `probe-body-failure-${status}`;
+    mockAuth.mockResolvedValueOnce({ user: { id: userId } });
+    mockCheckQuota.mockResolvedValueOnce({ allowed: true });
+    mockRefundQuota.mockClear();
+    if (!executedFault) mockRefundQuota.mockResolvedValueOnce(undefined);
+    const { SignJWT } = await import('jose');
+    const token = await new SignJWT({ userId, fault: 'latency' })
+      .setProtectedHeader({ alg: 'HS256' })
+      .setExpirationTime('5m')
+      .sign(new TextEncoder().encode(String(mockCfEnv.CHAOS_JWT_SECRET)));
+    const partialBody = new TextEncoder().encode('{"partial":');
+    let firstChunkSent = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (firstChunkSent) {
+          controller.error(bodyError);
+          return;
+        }
+        firstChunkSent = true;
+        controller.enqueue(partialBody);
+      },
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(body, {
+      status,
+      statusText,
+      headers: executedFault && colo ? {
+        'x-panic-colo': colo,
+        'x-panic-w1': '-121.9289,37.3639',
+        'x-panic-w3': '-74.1724,40.7357',
+        'x-panic-t2': '120',
+        'x-panic-t3': '40',
+        'X-Chaos-Executed-Fault': executedFault,
+      } : undefined,
+    }));
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    try {
+      const { POST } = await import('../src/app/api/tokens/test/route');
+      const res = await POST(new Request('https://panic.andrewwangdev.com/api/tokens/test', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      }));
+
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        success: false,
+        status,
+        statusText,
+        isAuthError: status === 403,
+        isGatewayError: !executedFault,
+        bodyReadFailed: true,
+        responseBody: '',
+        executedFault,
+        telemetry: executedFault ? {
+          colo,
+          w1: [-121.9289, 37.3639],
+          w3: [-74.1724, 40.7357],
+          t2: 120,
+          t3: 20,
+          executedFault,
+        } : null,
+      });
+      expect(mockRefundQuota).toHaveBeenCalledTimes(executedFault ? 0 : 1);
+    } finally {
+      fetchSpy.mockRestore();
+      consoleSpy.mockRestore();
+    }
+  });
+
   it('does not deadlock or revoke newly created token when historical corrupted tokens exist', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_1' } });
     mockCheckQuota.mockResolvedValueOnce({ allowed: true });
@@ -1225,6 +1300,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
         expect(calledUrl).not.toContain('token=');
         expect((calledInit.headers as Record<string, string>)['X-Chaos-Token']).toBe(data.jwt);
         const testJson = await testRes.json();
+        expect(testJson).toMatchObject({ success: true, status: 200, bodyReadFailed: false, responseBody: 'ok' });
         expect(testJson.executedFault).toBe('MUTATION:Type Poisoning');
         expect(testJson.telemetry.executedFault).toBe('MUTATION:Type Poisoning');
         expect(testJson.telemetry.w1).toBeNull();
