@@ -595,11 +595,13 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                   {isZh ? (
                     <>
-                      按执行故障类型筛选：<code style={codeStyle}>latency</code>、<code style={codeStyle}>502</code>、<code style={codeStyle}>504</code>、<code style={codeStyle}>429</code>、<code style={codeStyle}>444</code>。
+                      精确筛选时，<code style={codeStyle}>fault=DROP_444</code> 只匹配概率丢包命中，<code style={codeStyle}>fault=444</code> 只匹配直接 444 注入。<code style={codeStyle}>502</code>、<code style={codeStyle}>504</code> 和 <code style={codeStyle}>429</code> 也支持精确筛选。
+                      {' '}<code style={codeStyle}>fault=latency</code> 按延迟策略结果分组，涵盖仅延迟（<code style={codeStyle}>latency</code>）、<code style={codeStyle}>DROP_444</code>、三种响应变异结果、<code style={codeStyle}>NO_FAULT_TRIGGERED</code> 和 <code style={codeStyle}>UPSTREAM_ERROR</code>。
                     </>
                   ) : (
                     <>
-                      Filter by injected fault: <code style={codeStyle}>latency</code>, <code style={codeStyle}>502</code>, <code style={codeStyle}>504</code>, <code style={codeStyle}>429</code>, <code style={codeStyle}>444</code>.
+                      For exact matches, use <code style={codeStyle}>fault=DROP_444</code> for probabilistic loss hits or <code style={codeStyle}>fault=444</code> for direct 444 injections. <code style={codeStyle}>502</code>, <code style={codeStyle}>504</code>, and <code style={codeStyle}>429</code> also support exact matches.
+                      {' '}Use <code style={codeStyle}>fault=latency</code> to group latency policy outcomes: delay only (<code style={codeStyle}>latency</code>), <code style={codeStyle}>DROP_444</code>, the three response mutation outcomes, <code style={codeStyle}>NO_FAULT_TRIGGERED</code>, and <code style={codeStyle}>UPSTREAM_ERROR</code>.
                     </>
                   )}
                 </td>
@@ -626,7 +628,12 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
             lineHeight: 1.6,
             overflowX: 'auto'
           }}>
-{`curl -s "https://panic.andrewwangdev.com/api/audit/logs?limit=10&target=api.example.com" \\
+{`# ${isZh ? '仅查询概率丢包命中' : 'Find probabilistic loss hits only'}
+curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=DROP_444&limit=10" \\
+  -H "Authorization: Bearer $PANIC_DESIGN_API_KEY"
+
+# ${isZh ? '查询整组延迟策略结果' : 'Find all latency policy outcomes'}
+curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" \\
   -H "Authorization: Bearer $PANIC_DESIGN_API_KEY"`}
           </pre>
         </div>
