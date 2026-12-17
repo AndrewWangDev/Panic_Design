@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://panic.andrewwangdev.com"><img src="docs/readme/hero.svg" alt="panic.design — Inject faults. Observe. Revoke." width="100%" /></a>
+  <a href="https://panic.andrewwangdev.com"><img src="docs/readme/hero.svg" alt="Panic Design — Inject faults. Observe. Revoke." width="100%" /></a>
   <h1>Reliability starts with a controlled failure.</h1>
   <p><strong>Edge-native chaos engineering for HTTP clients, APIs and AI agents.</strong></p>
   <p>Design an experiment. Route selected requests through the edge. Verify the outcome. Revoke access.</p>
@@ -181,8 +181,8 @@ Configure resources, bindings and secrets; apply D1 migrations. For local develo
 
 | Repository | Verified regression tests | Evidence |
 | :--- | :---: | :--- |
-| Control plane | **180 / 180** | [CI at `6ecf450`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) |
-| Data plane | **56 / 56** | [CI at `76ff96d`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) |
+| Control plane | **189 / 189** | [CI at `9db96cb`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) |
+| Data plane | **56 / 56** | [CI at `abfc7b1`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) |
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 

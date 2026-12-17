@@ -7,13 +7,13 @@ body:
     attributes:
       value: |
         Thank you for reporting an issue!
-        > **Security Warning**: If this report involves a sensitive vulnerability (e.g. secret leakage, authentication bypass, or SSRF vulnerability), please **do not** submit it publicly. Instead, report it privately via [GitHub Security Advisories](https://github.com/AndrewWangDev/panic_design/security/advisories/new) or email `security@andrewwangdev.com`.
+        > **Security Warning**: If this report involves a sensitive vulnerability (e.g. secret leakage, authentication bypass, or SSRF vulnerability), please **do not** submit it publicly. Instead, report it privately via [GitHub Security Advisories](https://github.com/AndrewWangDev/Panic_Design/security/advisories/new) or email `security@andrewwangdev.com`.
 
   - type: dropdown
     id: component
     attributes:
       label: Affected Component
-      description: Which part of panic.design is experiencing this issue?
+      description: Which part of Panic Design is experiencing this issue?
       options:
         - "Control Plane Dashboard / UI"
         - "Dashboard Tokens API (/api/tokens/*)"
@@ -70,7 +70,7 @@ body:
     attributes:
       label: Environment Info
       description: Provide runtime environment details.
-      placeholder: "Node.js v20.18.0, Wrangler v4.95.0, Windows 11 / macOS 15, Chrome 128"
+      placeholder: "Node.js v22.19+, Wrangler v4.x, Windows 11 / macOS 15, Chrome"
     validations:
       required: false
 

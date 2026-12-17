@@ -67,7 +67,7 @@ export default function Docs() {
   }, []);
 
   return (
-    <div style={{ backgroundColor: 'var(--bg)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif', minHeight: '100vh', paddingBottom: '120px' }}>
+    <div className={styles.page} style={{ backgroundColor: 'var(--bg)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif', minHeight: '100vh', paddingBottom: '120px' }}>
 
       {/* 1. Global Hero Section (Aligned with Dashboard) */}
       <div className={styles.hero}>
@@ -107,7 +107,7 @@ export default function Docs() {
         <div style={{ paddingBottom: '120px', minWidth: 0 }}>
 
           <div id="auth" ref={authRef} style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
-            <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid #333', paddingBottom: '12px' }}>
+            <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid var(--docs-border-strong)', paddingBottom: '12px' }}>
               {isZh ? '1. 鉴权与安全' : '1. Authentication & Security'}
             </h2>
             <p style={{ color: 'var(--text-primary)', lineHeight: 1.7, marginBottom: '16px' }}>
@@ -133,7 +133,7 @@ export default function Docs() {
           </div>
 
           <div id="injection" ref={injectionRef} style={{ minHeight: '800px', scrollMarginTop: '100px' }}>
-            <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid #333', paddingBottom: '12px' }}>
+            <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid var(--docs-border-strong)', paddingBottom: '12px' }}>
               {isZh ? '2. 代理数据面集成' : '2. Proxy Data Plane Integration'}
             </h2>
             <p style={{ color: 'var(--text-primary)', lineHeight: 1.7, marginBottom: '24px' }}>
@@ -150,7 +150,7 @@ export default function Docs() {
             </h3>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
               <thead>
-                <tr style={{ borderBottom: '1px solid #333', color: 'var(--text-secondary)' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border-strong)', color: 'var(--text-secondary)' }}>
                   <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '字段' : 'Field'}</th>
                   <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '类型' : 'Type'}</th>
                   <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '属性' : 'Attributes'}</th>
@@ -158,18 +158,18 @@ export default function Docs() {
                 </tr>
               </thead>
               <tbody>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>targetHost</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
-                  <td style={{ padding: '16px 0', color: '#ef4444', fontSize: '0.8rem' }}>{isZh ? '必填' : 'required'}</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-danger)', fontSize: '0.8rem' }}>{isZh ? '必填' : 'required'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? '经授权的上游主机名或公网 IP 地址，可选附加端口。' : 'The authorized upstream hostname or public IP address, with an optional port.'}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>fault</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
-                  <td style={{ padding: '16px 0', color: '#ef4444', fontSize: '0.8rem' }}>{isZh ? '必填' : 'required'}</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-danger)', fontSize: '0.8rem' }}>{isZh ? '必填' : 'required'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? (
                       <>
@@ -182,9 +182,9 @@ export default function Docs() {
                     )}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>scope</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh
@@ -192,25 +192,25 @@ export default function Docs() {
                       : 'Global (default), Cloud ASNs, Cellular, Cross-Region, or Bots Only. A request outside the configured scope can be forwarded without the selected fault after authorization.'}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>latency</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? 'latency 模式下的基础延迟（毫秒），范围 0–10,000，默认 0。' : 'Base delay in milliseconds for latency mode, from 0 to 10,000. Default: 0.'}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>jitter</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? '网络抖动（毫秒），范围 0–10,000，默认 0。在 latency 模式下不可大于基础延迟。' : 'Jitter in milliseconds, from 0 to 10,000. Default: 0. In latency mode it cannot exceed the base delay.'}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>packetLoss</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? (
@@ -224,9 +224,9 @@ export default function Docs() {
                     )}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>distribution</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? (
@@ -240,9 +240,9 @@ export default function Docs() {
                     )}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>mutilationStrategy</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? (
@@ -256,9 +256,9 @@ export default function Docs() {
                     )}
                   </td>
                 </tr>
-                <tr style={{ borderBottom: '1px solid #222' }}>
+                <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                   <td style={{ padding: '16px 0' }}><code style={codeStyle}>customTtl</code></td>
-                  <td style={{ padding: '16px 0', color: '#60a5fa' }}>number</td>
+                  <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>number</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>{isZh ? '可选' : 'optional'}</td>
                   <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                     {isZh ? 'Agent API 令牌有效期（小时），范围 0.05–2，默认 0.25 小时（15 分钟）。' : 'Agent API token TTL in hours, from 0.05 to 2. Default: 0.25 hours (15 minutes).'}
@@ -336,34 +336,34 @@ export default function Docs() {
       <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 40px' }}>
 
         {/* Edge Error Matrix */}
-        <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', marginBottom: '32px' }}>
+        <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '32px' }}>
           {isZh ? '3. 边缘错误矩阵（Edge Error Matrix）' : '3. Edge Error Matrix'}
         </h2>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.95rem', marginBottom: '80px', border: '1px solid #222' }}>
+        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.95rem', marginBottom: '80px', border: '1px solid var(--docs-border)' }}>
           <thead>
-            <tr style={{ background: '#111', borderBottom: '1px solid #333' }}>
-              <th style={{ padding: '16px 24px', fontWeight: 500, color: '#a1a1aa' }}>{isZh ? 'HTTP 状态码' : 'HTTP Status'}</th>
-              <th style={{ padding: '16px 24px', fontWeight: 500, color: '#a1a1aa' }}>{isZh ? '错误原因 / 错误码' : 'Error Reason / Code'}</th>
-              <th style={{ padding: '16px 24px', fontWeight: 500, color: '#a1a1aa' }}>{isZh ? '说明与排查建议' : 'Resolution'}</th>
+            <tr style={{ background: 'var(--docs-table-head-bg)', borderBottom: '1px solid var(--docs-border-strong)' }}>
+              <th style={{ padding: '16px 24px', fontWeight: 500, color: 'var(--docs-muted-text)' }}>{isZh ? 'HTTP 状态码' : 'HTTP Status'}</th>
+              <th style={{ padding: '16px 24px', fontWeight: 500, color: 'var(--docs-muted-text)' }}>{isZh ? '错误原因 / 错误码' : 'Error Reason / Code'}</th>
+              <th style={{ padding: '16px 24px', fontWeight: 500, color: 'var(--docs-muted-text)' }}>{isZh ? '说明与排查建议' : 'Resolution'}</th>
             </tr>
           </thead>
           <tbody>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>400 Bad Request</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>400 Bad Request</td>
               <td style={{ padding: '20px 24px' }}>{isZh ? '纯文本' : 'Plain text'}</td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? '令牌缺少必需声明或格式非法，或目标地址未通过网关安全校验。' : 'The token has missing or malformed claims, or the destination failed the Gateway’s safety checks.'}
               </td>
             </tr>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>401 Unauthorized</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>401 Unauthorized</td>
               <td style={{ padding: '20px 24px' }}>{isZh ? '纯文本' : 'Plain text'}</td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? '实验令牌缺失、无效、已过期或已撤销，或找不到对应的令牌/账户记录。' : 'Missing, invalid, expired, or revoked experiment token, or no matching token or account record.'}
               </td>
             </tr>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#f59e0b', fontWeight: 600 }}>429 Too Many Requests</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-warning)', fontWeight: 600 }}>429 Too Many Requests</td>
               <td style={{ padding: '20px 24px' }}>
                 {isZh ? (
                   <>网关生成的响应为 <code style={codeStyle}>rate_limit_exceeded</code></>
@@ -371,14 +371,14 @@ export default function Docs() {
                   <><code style={codeStyle}>rate_limit_exceeded</code> for Gateway-generated responses</>
                 )}
               </td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh
                   ? '可能是合成限流响应、触发网关单令牌请求速率限制，或上游直接返回的 429。请检查 JSON 策略字段或关联审计事件确认是否为主动注入。'
                   : 'A synthetic rate-limit response, the Gateway’s per-token request limit, or a 429 from the upstream. Check the JSON policy field or correlate with an audit event to identify an injection.'}
               </td>
             </tr>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>502 Bad Gateway</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>502 Bad Gateway</td>
               <td style={{ padding: '20px 24px' }}>
                 {isZh ? (
                   <>网关生成的响应为 <code style={codeStyle}>bad_gateway</code></>
@@ -386,12 +386,12 @@ export default function Docs() {
                   <><code style={codeStyle}>bad_gateway</code> for Gateway-generated responses</>
                 )}
               </td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? '可能是合成 502 故障响应、上游连接失败，或上游透传返回的 502。' : 'A synthetic Bad Gateway response, an upstream fetch failure, or a 502 passed through from the upstream.'}
               </td>
             </tr>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>504 Gateway Timeout</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>504 Gateway Timeout</td>
               <td style={{ padding: '20px 24px' }}>
                 {isZh ? (
                   <>合成响应为 <code style={codeStyle}>gateway_timeout</code></>
@@ -399,21 +399,21 @@ export default function Docs() {
                   <><code style={codeStyle}>gateway_timeout</code> for the synthetic response</>
                 )}
               </td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? '合成 504 策略会等待约两秒后返回超时响应；也可能为上游直接透传的 504。' : 'The synthetic 504 policy waits about two seconds and returns a timeout response. An upstream 504 can also be passed through.'}
               </td>
             </tr>
-            <tr style={{ borderBottom: '1px solid #222' }}>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>503 Service Unavailable</td>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>503 Service Unavailable</td>
               <td style={{ padding: '20px 24px' }}>{isZh ? '纯文本' : 'Plain text'}</td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? '网关无法校验令牌撤销状态且没有可用的缓存记录。' : 'The Gateway could not check revocation state and had no acceptable cached record.'}
               </td>
             </tr>
             <tr>
-              <td style={{ padding: '20px 24px', color: '#ef4444', fontWeight: 600 }}>HTTP 444</td>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>HTTP 444</td>
               <td style={{ padding: '20px 24px' }}><code style={codeStyle}>Empty body</code></td>
-              <td style={{ padding: '20px 24px', color: '#d4d4d8', lineHeight: 1.5 }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
                 {isZh ? (
                   <>
                     网关终止上游转发并主动返回 HTTP 444 作为可观测故障信号，同时附带 <code style={codeStyle}>X-Chaos-Executed-Fault</code> 响应头。写入审计日志时，对应事件包含 <code style={codeStyle}>statusCode=444</code>，直接模式下为 <code style={codeStyle}>injectedFault=444</code>，概率丢包命中时为 <code style={codeStyle}>injectedFault=DROP_444</code>。请结合 <code style={codeStyle}>X-Chaos-Executed-Fault</code> 与网关审计记录确认注入，仅凭超时或无响应不足以定性。
@@ -431,8 +431,8 @@ export default function Docs() {
         {/* 4. AI Agent & Codex Integration */}
         <div id="agent-integration" style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <Terminal size={28} color="#10b981" />
-            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+            <Terminal size={28} color="var(--docs-accent)" />
+            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
               {isZh ? '4. AI 智能体与远程 MCP 集成' : '4. AI Agent & Remote MCP Integration'}
             </h2>
           </div>
@@ -449,12 +449,12 @@ export default function Docs() {
             )}
           </p>
 
-          <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '12px', padding: '24px', marginBottom: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: '#10b981', fontWeight: 600, fontSize: '0.95rem' }}>
+          <div style={{ background: 'var(--docs-card-bg)', border: '1px solid var(--docs-border)', borderRadius: '12px', padding: '24px', marginBottom: '24px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px', color: 'var(--docs-accent)', fontWeight: 600, fontSize: '0.95rem' }}>
               <Code2 size={18} />
               <span>{isZh ? '远程 MCP 服务（无状态 Streamable HTTP）' : 'Remote MCP Server (Stateless Streamable HTTP)'}</span>
             </div>
-            <p style={{ color: '#d4d4d8', lineHeight: 1.7, fontSize: '0.9rem', margin: '0 0 12px 0' }}>
+            <p style={{ color: 'var(--docs-body-text)', lineHeight: 1.7, fontSize: '0.9rem', margin: '0 0 12px 0' }}>
               {isZh ? (
                 <>
                   端点：<code style={codeStyle}>POST https://panic.andrewwangdev.com/api/mcp</code>，需携带请求头 <code style={codeStyle}>Authorization: Bearer $PANIC_DESIGN_API_KEY</code> 与 <code style={codeStyle}>Accept: application/json, text/event-stream</code>（适用于支持鉴权 Streamable HTTP 的客户端）。
@@ -465,7 +465,7 @@ export default function Docs() {
                 </>
               )}
             </p>
-            <ul style={{ color: '#a1a1aa', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
+            <ul style={{ color: 'var(--docs-muted-text)', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               <li><strong>{isZh ? '工具（Tools）' : 'Tools'}</strong>: <code style={codeStyle}>panic_mint_chaos_token</code>, <code style={codeStyle}>panic_list_chaos_tokens</code>, <code style={codeStyle}>panic_revoke_chaos_token</code>, <code style={codeStyle}>panic_revoke_all_chaos_tokens</code>, <code style={codeStyle}>panic_get_quota_status</code>, <code style={codeStyle}>panic_query_audit_logs</code>.</li>
               <li><strong>{isZh ? '资源（Resources）' : 'Resources'}</strong>: <code style={codeStyle}>panic://specs/fault-matrix</code>, <code style={codeStyle}>panic://tokens/active</code>.</li>
               <li><strong>{isZh ? '提示词（Prompt）' : 'Prompt'}</strong>: <code style={codeStyle}>chaos_resilience_experiment</code>.</li>
@@ -480,19 +480,19 @@ export default function Docs() {
             </ul>
           </div>
 
-          <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '12px', padding: '24px', marginBottom: '32px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: '#10b981', fontWeight: 600, fontSize: '0.95rem' }}>
+          <div style={{ background: 'var(--docs-card-bg)', border: '1px solid var(--docs-border)', borderRadius: '12px', padding: '24px', marginBottom: '32px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '16px', color: 'var(--docs-accent)', fontWeight: 600, fontSize: '0.95rem' }}>
               <ShieldCheck size={18} />
               <span>{isZh ? '智能体实验流程' : 'Agent experiment workflow'}</span>
             </div>
-            <ol style={{ color: '#d4d4d8', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
+            <ol style={{ color: 'var(--docs-body-text)', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               {isZh ? (
                 <>
                   <li>在右上角账户菜单生成开发者 API 密钥：<strong>开发者 API 密钥 ➔ 生成密钥</strong>。</li>
                   <li>通过环境变量 <code style={codeStyle}>PANIC_DESIGN_API_KEY</code> 将密钥提供给 AI 智能体运行环境。</li>
                   <li>智能体调用 <code style={codeStyle}>POST /api/v1/chaos/tokens</code> 按目标故障参数签发混沌实验令牌。</li>
                   <li>智能体携带请求头 <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> 请求 <code style={codeStyle}>https://gateway.andrewwangdev.com</code> 以验证上游韧性。</li>
-                  <li>已记录的审计事件可在 <strong style={{ color: '#10b981' }}>审计日志控制台</strong>（<code style={codeStyle}>/logs</code>）中查看。</li>
+                  <li>已记录的审计事件可在 <strong style={{ color: 'var(--docs-accent)' }}>审计日志控制台</strong>（<code style={codeStyle}>/logs</code>）中查看。</li>
                 </>
               ) : (
                 <>
@@ -500,7 +500,7 @@ export default function Docs() {
                   <li>Provide the key to your AI agent environment via the <code style={codeStyle}>PANIC_DESIGN_API_KEY</code> variable.</li>
                   <li>The agent calls <code style={codeStyle}>POST /api/v1/chaos/tokens</code> to mint a chaos token with desired fault parameters.</li>
                   <li>The agent tests upstream resilience by calling <code style={codeStyle}>https://gateway.andrewwangdev.com</code> with header <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code>.</li>
-                  <li>Recorded audit events are available in the <strong style={{ color: '#10b981' }}>Audit Logs Console</strong> (<code style={codeStyle}>/logs</code>).</li>
+                  <li>Recorded audit events are available in the <strong style={{ color: 'var(--docs-accent)' }}>Audit Logs Console</strong> (<code style={codeStyle}>/logs</code>).</li>
                 </>
               )}
             </ol>
@@ -508,12 +508,12 @@ export default function Docs() {
 
           <pre style={{
             background: '#0a0a0a',
-            border: '1px solid #222',
+            border: '1px solid var(--docs-border)',
             padding: '20px',
             borderRadius: '12px',
             fontFamily: 'var(--font-mono), monospace',
             fontSize: '0.85rem',
-            color: '#a1a1aa',
+            color: '#d4d4d8',
             lineHeight: 1.6,
             overflowX: 'auto'
           }}>
@@ -534,8 +534,8 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
         {/* 5. Audit Logs API */}
         <div style={{ marginBottom: '80px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <Activity size={28} color="#10b981" />
-            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+            <Activity size={28} color="var(--docs-accent)" />
+            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
               {isZh ? '5. 审计日志 API（Audit Logs API）' : '5. Audit Logs API'}
             </h2>
           </div>
@@ -547,7 +547,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
           </p>
 
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
-            <span style={{ background: '#1e3a8a', color: '#60a5fa', padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 700, letterSpacing: '1px' }}>GET</span>
+            <span style={{ background: '#1e3a8a', color: '#dbeafe', padding: '4px 8px', borderRadius: '4px', fontSize: '0.8rem', fontWeight: 700, letterSpacing: '1px' }}>GET</span>
             <code style={{ fontFamily: 'var(--font-mono), monospace', color: 'var(--text-primary)', fontSize: '1.1rem' }}>/api/audit/logs</code>
           </div>
 
@@ -556,7 +556,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
           </h3>
           <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem', marginBottom: '32px' }}>
             <thead>
-              <tr style={{ borderBottom: '1px solid #333', color: 'var(--text-secondary)' }}>
+              <tr style={{ borderBottom: '1px solid var(--docs-border-strong)', color: 'var(--text-secondary)' }}>
                 <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '参数' : 'Parameter'}</th>
                 <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '类型' : 'Type'}</th>
                 <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '默认值' : 'Default'}</th>
@@ -564,17 +564,17 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
               </tr>
             </thead>
             <tbody>
-              <tr style={{ borderBottom: '1px solid #222' }}>
+              <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>limit</code></td>
-                <td style={{ padding: '16px 0', color: '#60a5fa' }}>integer</td>
+                <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>integer</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>25</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                   {isZh ? '返回的最大记录数（1–100）。' : 'Max records to return (1-100).'}
                 </td>
               </tr>
-              <tr style={{ borderBottom: '1px solid #222' }}>
+              <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>source</code></td>
-                <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>ALL</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                   {isZh ? (
@@ -588,9 +588,9 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
                   )}
                 </td>
               </tr>
-              <tr style={{ borderBottom: '1px solid #222' }}>
+              <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>fault</code></td>
-                <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>ALL</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                   {isZh ? (
@@ -606,9 +606,9 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
                   )}
                 </td>
               </tr>
-              <tr style={{ borderBottom: '1px solid #222' }}>
+              <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>target</code></td>
-                <td style={{ padding: '16px 0', color: '#60a5fa' }}>string</td>
+                <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>string</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>{isZh ? '可选' : 'optional'}</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
                   {isZh ? '不区分大小写的目标主机子串匹配。' : 'Case-insensitive target host substring search.'}
@@ -619,12 +619,12 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
 
           <pre style={{
             background: '#0a0a0a',
-            border: '1px solid #222',
+            border: '1px solid var(--docs-border)',
             padding: '20px',
             borderRadius: '12px',
             fontFamily: 'var(--font-mono), monospace',
             fontSize: '0.85rem',
-            color: '#a1a1aa',
+            color: '#d4d4d8',
             lineHeight: 1.6,
             overflowX: 'auto'
           }}>
@@ -639,22 +639,22 @@ curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" 
         </div>
 
         {/* Appendix */}
-        <div style={{ background: '#111111', border: '1px solid #222', borderRadius: '16px', padding: '40px' }}>
+        <div style={{ background: 'var(--docs-card-bg)', border: '1px solid var(--docs-border)', borderRadius: '16px', padding: '40px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '32px' }}>
-            <Microscope size={32} color="#fff" />
-            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: '#fff', margin: 0 }}>
+            <Microscope size={32} color="var(--text-primary)" />
+            <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
               {isZh ? '附录：LGPA 路径建模引擎' : 'Appendix: LGPA Engine'}
             </h2>
           </div>
 
-          <p style={{ color: '#a1a1aa', marginBottom: '40px', lineHeight: 1.7, fontSize: '1.05rem' }}>
+          <p style={{ color: 'var(--docs-muted-text)', marginBottom: '40px', lineHeight: 1.7, fontSize: '1.05rem' }}>
             {isZh ? (
               <>
-                <strong style={{ color: '#fff' }}>延迟引导邻近仲裁（LGPA）</strong> 结合入口 PoP 坐标、目标 IP 地理位置以及 15 节点模拟拓扑来建模延迟感知网络路径。RUN 视图会将实测网关遥测与该模型并排呈现，AI 假设推演（AI What-if）则用于探索假设场景的变化。
+                <strong style={{ color: 'var(--text-primary)' }}>延迟引导邻近仲裁（LGPA）</strong> 结合入口 PoP 坐标、目标 IP 地理位置以及 15 节点模拟拓扑来建模延迟感知网络路径。RUN 视图会将实测网关遥测与该模型并排呈现，AI 假设推演（AI What-if）则用于探索假设场景的变化。
               </>
             ) : (
               <>
-                <strong style={{ color: '#fff' }}>Latency-Guided Proximity Arbitration (LGPA)</strong> models latency-aware network paths using ingress PoP geometry, target-IP coordinates, and a 15-node simulation topology. RUN shows measured Gateway telemetry alongside this model. AI What-if explores hypothetical changes.
+                <strong style={{ color: 'var(--text-primary)' }}>Latency-Guided Proximity Arbitration (LGPA)</strong> models latency-aware network paths using ingress PoP geometry, target-IP coordinates, and a 15-node simulation topology. RUN shows measured Gateway telemetry alongside this model. AI What-if explores hypothetical changes.
               </>
             )}
           </p>
@@ -662,10 +662,10 @@ curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" 
           <div style={{ display: 'grid', gap: '24px' }}>
             {lgpaPhases.map((phase, i) => (
               <div key={i} style={{ display: 'flex', gap: '16px', alignItems: 'flex-start' }}>
-                <CheckCircle2 size={24} color="#333" style={{ marginTop: '2px', flexShrink: 0 }} />
+                <CheckCircle2 size={24} color="var(--docs-accent)" style={{ marginTop: '2px', flexShrink: 0 }} />
                 <div>
-                  <div style={{ color: '#fff', fontWeight: 600, marginBottom: '6px', fontSize: '1.1rem' }}>{phase.title}</div>
-                  <div style={{ color: '#888', fontSize: '0.95rem', lineHeight: 1.5 }}>{phase.desc}</div>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: 600, marginBottom: '6px', fontSize: '1.1rem' }}>{phase.title}</div>
+                  <div style={{ color: 'var(--docs-muted-text)', fontSize: '0.95rem', lineHeight: 1.5 }}>{phase.desc}</div>
                 </div>
               </div>
             ))}
@@ -697,8 +697,8 @@ curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" 
 const codeStyle = {
   fontFamily: 'var(--font-mono), monospace',
   fontSize: '0.85rem',
-  background: '#1f2937', // gray-800
+  background: 'var(--docs-code-bg)',
   padding: '4px 8px',
   borderRadius: '4px',
-  color: '#e5e7eb' // gray-200
+  color: 'var(--docs-code-color)'
 };

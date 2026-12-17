@@ -54,7 +54,7 @@ Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds
 
 原生 MCP 使用无状态 Streamable HTTP，POST `/api/mcp`，通过 Bearer Developer API Key 认证，Accept 头需兼容 JSON 和事件流。提供六个工具、两个资源（`panic://specs/fault-matrix`、`panic://tokens/active`）及 `chaos_resilience_experiment` 提示模板。
 
-通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。MCP/REST 令牌携带 `source="AGENT_API"`，Web 控制台令牌携带 `source="WEB_DASHBOARD"`（不含 `source` 的旧版令牌回退记为 `DIRECT_DATA_PLANE`）。检查 `X-Chaos-Executed-Fault` 响应头，并用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。审计汇总将实际执行故障计数 `totalInjections` / `todayInjections`（剔除 `TOKEN_MINTED`、`TOKEN_REVOKED`、`PASSTHROUGH`、`PASSTHROUGH_UPSTREAM_ERROR`、`UPSTREAM_ERROR` 和 `NO_FAULT_TRIGGERED`）与总审计事件数 `totalAuditEvents` 区分；`faultCounts` 在最近 500 条事件窗口内按实际执行故障维度统计（复合延迟+变异同时计入对应变异策略与 `latency`，绝不根据 `Token.config` 推测）。`?fault=latency` 组合筛选覆盖完整 latency 策略族（`latency`、`DROP_444`、`MUTATION:*`、`NO_FAULT_TRIGGERED`、`UPSTREAM_ERROR`）。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
+通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。MCP/REST 令牌携带 `source="AGENT_API"`，Web 控制台令牌携带 `source="WEB_DASHBOARD"`（不含 `source` 的旧版令牌回退记为 `DIRECT_DATA_PLANE`）。检查 `X-Chaos-Executed-Fault` 响应头，并用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。审计汇总将实际执行故障计数 `totalInjections` / `todayInjections`（剔除 `TOKEN_MINTED`、`TOKEN_REVOKED`、`PASSTHROUGH`、`PASSTHROUGH_UPSTREAM_ERROR`、`UPSTREAM_ERROR` 和 `NO_FAULT_TRIGGERED`）与总审计事件数 `totalAuditEvents` 区分；`faultCounts` 在最近 500 条事件窗口内按实际执行故障维度统计（复合延迟+变异同时计入对应变异策略与 `latency`，绝不根据 `Token.config` 推测）。查询筛选支持精确与分组两种口径：`?fault=DROP_444`（概率丢包命中）、`?fault=444`（直接 444 注入）以及 `?fault=502`、`?fault=504`、`?fault=429` 按 `injectedFault` 精确匹配；`?fault=latency` 组合筛选覆盖完整 latency 策略族（`latency`、`DROP_444`、`MUTATION:*`、`NO_FAULT_TRIGGERED`、`UPSTREAM_ERROR`）。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
 
 ## 4. 遥测与 LGPA
 
@@ -143,8 +143,8 @@ npx opennextjs-cloudflare preview
 
 在控制面仓库运行 `npm run lint`、`npm test` 和 `npm run build`。
 
-- 控制面 [`6ecf450` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) 通过了 Lint、17 个文件中的 180 项测试（含 10 项离线 GeoIP 用例）以及生产构建。
-- 数据面 [`76ff96d` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) 通过了类型检查和 3 个文件中的全部 56 项测试。
+- 控制面 [`9db96cb` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) 通过了 Lint、18 个文件中的 189 项测试（含 10 项离线 GeoIP 用例）以及生产构建。
+- 数据面 [`abfc7b1` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) 通过了类型检查和 3 个文件中的全部 56 项测试。
 
 ### GeoIP 与地图验收
 

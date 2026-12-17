@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thank you for suggesting an improvement to **panic.design**! 
+        Thank you for suggesting an improvement to **Panic Design**!
         Please provide as much architectural detail as possible to help the community evaluate and design the feature.
 
   - type: dropdown

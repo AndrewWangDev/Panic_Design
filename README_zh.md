@@ -1,5 +1,5 @@
 <div align="center">
-  <a href="https://panic.andrewwangdev.com"><img src="docs/readme/hero.svg" alt="panic.design — 注入故障，观测结果，撤销实验" width="100%" /></a>
+  <a href="https://panic.andrewwangdev.com"><img src="docs/readme/hero.svg" alt="Panic Design — 注入故障，观测结果，撤销实验" width="100%" /></a>
   <h1>用可控故障，验证系统韧性。</h1>
   <p><strong>面向 HTTP 客户端、API 服务与 AI Agent 的边缘原生混沌工程平台。</strong></p>
   <p>定义实验，将指定请求送入边缘网关，验证故障结果，随时撤销实验令牌。</p>
@@ -181,8 +181,8 @@ cp wrangler.example.toml wrangler.toml
 
 | 仓库 | 已验证回归测试 | 证据 |
 | :--- | :---: | :--- |
-| 控制面 | **180 / 180** | [`6ecf450` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49484379710) |
-| 数据面 | **56 / 56** | [`76ff96d` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49364711211) |
+| 控制面 | **189 / 189** | [`9db96cb` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) |
+| 数据面 | **56 / 56** | [`abfc7b1` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) |
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 

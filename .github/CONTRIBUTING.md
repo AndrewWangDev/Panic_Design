@@ -1,8 +1,8 @@
-# Contributing to panic.design
+# Contributing to Panic Design
 
-Thank you for your interest in contributing to **panic.design**! 
+Thank you for your interest in contributing to **Panic Design**!
 
-panic.design is an open-source platform for controlled HTTP-level resilience experiments, built on Cloudflare Workers, Next.js, OpenNext, and Hono. We welcome contributions ranging from bug fixes and algorithm optimizations to new fault injection patterns and documentation enhancements.
+Panic Design is an open-source platform for controlled HTTP-level resilience experiments, built on Cloudflare Workers, Next.js, OpenNext, and Hono. We welcome contributions ranging from bug fixes and algorithm optimizations to new fault injection patterns and documentation enhancements.
 
 ---
 
@@ -11,16 +11,16 @@ panic.design is an open-source platform for controlled HTTP-level resilience exp
 Before making changes, it is helpful to understand our dual-plane decoupled architecture:
 
 ```text
-[ Client ] ──► [ panic.design Data Plane (Hono) ] ──► [ Target Upstream Host ]
+[ Client ] ──► [ Panic Design Data Plane (Hono) ] ──► [ Target Upstream Host ]
                       ▲ (Shared D1 and chaos signing key)
                       │
-           [ panic.design Control Plane (Next.js) ]
+           [ Panic Design Control Plane (Next.js) ]
            - AI AutoFill and What-if (Workers AI)
            - Quota & Token Management (Prisma D1 + OCC)
            - LGPA Spatial Sandbox & Interactive Console
 ```
 
-* **Control Plane (`panic_design`)**: Next.js App Router running on Cloudflare Workers via OpenNext. Handles developer authentication (NextAuth v5), token minting, quota rate limits, and AI-assisted experiment configuration.
+* **Control Plane (`Panic_Design`)**: Next.js App Router running on Cloudflare Workers via OpenNext. Handles developer authentication (NextAuth v5), token minting, quota rate limits, and AI-assisted experiment configuration.
 * **Data Plane (`Panic_Design_Gateway`)**: Hono Worker that validates signed experiment policies, checks destinations and revocation, and injects the selected fault or proxies the request.
 
 ---
@@ -37,20 +37,28 @@ Before making changes, it is helpful to understand our dual-plane decoupled arch
 ### 1. Clone & Install
 
 ```bash
-git clone https://github.com/AndrewWangDev/panic_design.git
-cd panic_design
+git clone https://github.com/AndrewWangDev/Panic_Design.git
+cd Panic_Design
 npm ci
 ```
 
 ### 2. Configure Environment
 
-Create a `.dev.vars` or `.env.local` file in the root directory:
+Copy the starter configuration templates:
+
+```bash
+cp wrangler.example.toml wrangler.toml
+cp .env.example .dev.vars
+```
+
+Populate `.dev.vars` (or `.env.local` for local Next.js runs) based on [`.env.example`](../.env.example):
 
 ```env
 AUTH_SECRET="your-32-byte-hex-random-secret"
 AUTH_CLIENT_ID="your-github-oauth-client-id"
 AUTH_CLIENT_SECRET="your-github-oauth-client-secret"
 TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA"
+NEXT_PUBLIC_TURNSTILE_SITE_KEY="your-cloudflare-turnstile-site-key"
 CHAOS_JWT_SECRET="your-32-byte-hex-token-signing-secret"
 ```
 

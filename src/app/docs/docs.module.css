@@ -1,3 +1,33 @@
+.page {
+  --docs-body-text: #d4d4d8;
+  --docs-muted-text: #a1a1aa;
+  --docs-type-color: #60a5fa;
+  --docs-accent: #10b981;
+  --docs-danger: #ef4444;
+  --docs-warning: #f59e0b;
+  --docs-code-bg: #1f2937;
+  --docs-code-color: #e5e7eb;
+  --docs-card-bg: #111111;
+  --docs-table-head-bg: #111111;
+  --docs-border: #222222;
+  --docs-border-strong: #333333;
+}
+
+:global([data-theme='light']) .page {
+  --docs-body-text: #27272a;
+  --docs-muted-text: #52525b;
+  --docs-type-color: #1d4ed8;
+  --docs-accent: #047857;
+  --docs-danger: #dc2626;
+  --docs-warning: #b45309;
+  --docs-code-bg: #e4e4e7;
+  --docs-code-color: #18181b;
+  --docs-card-bg: var(--surface);
+  --docs-table-head-bg: var(--surface);
+  --docs-border: rgba(0, 0, 0, 0.1);
+  --docs-border-strong: rgba(0, 0, 0, 0.16);
+}
+
 .hero {
   max-width: 1200px;
   margin: 0 auto;
