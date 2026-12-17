@@ -32,6 +32,28 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     },
     releases: [
       {
+        version: 'v2.3.2 - Next.js 16.5.3 Security Update, Audit Log Polling & Console Reliability',
+        date: 'December 17, 2026',
+        changes: [
+          {
+            type: 'Security',
+            text: 'Upgraded the control plane to Next.js 16.5.3 (incorporating the v16.5.2 security fixes) together with eslint-config-next 16.5.3, @opennextjs/cloudflare 1.21.1, and Cloudflare Wrangler 4.175.0 across both repositories, and resolved the dev-tree semver advisory (GHSA-rfgr-cjwv-66j6) for zero npm audit vulnerabilities.',
+          },
+          {
+            type: 'Bugfix',
+            text: 'Fixed Audit Logs (/logs) 6-second auto-refresh and visibility wakeups aborting slow in-flight or manual requests by switching to post-settlement serial polling, stabilized filter bar layout and opaque dropdown styling, and preserved Gateway status and execution telemetry in Web RUN when response body reads fail.',
+          },
+          {
+            type: 'Bugfix',
+            text: 'Improved AgentSkillModal viewport scrolling and clipboard copy feedback so success is shown only after clipboard writes resolve and stale feedback clears immediately on rapid re-clicks.',
+          },
+          {
+            type: 'Tooling',
+            text: 'Added monthly automated offline DB-IP GeoIP shard updates with bounded decompression checksum verification (SHA-1 and MD5), aligned minimum Node.js engine declarations to >=22.19.0, clarified exact vs. grouped audit fault filter docs, and updated same-major dependencies (React 19.3.1, lucide-react 1.94.0, esbuild 0.28.2, Vite 8.4.4, and @cloudflare/workers-types 5.20261216.1).',
+          },
+        ],
+      },
+      {
         version: 'v2.3.1 - General Availability Polish, Full Bilingual Coverage & Deterministic Tests',
         date: 'December 15, 2026',
         changes: [
@@ -365,6 +387,28 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
       Tooling: '工具',
     },
     releases: [
+      {
+        version: 'v2.3.2 - Next.js 16.5.3 安全更新、审计日志轮询与控制台可靠性改进',
+        date: '2026 年 12 月 17 日',
+        changes: [
+          {
+            type: 'Security',
+            text: '将控制面升级至 Next.js 16.5.3（包含 v16.5.2 安全修复）与 eslint-config-next 16.5.3、@opennextjs/cloudflare 1.21.1，并在双仓库升级 Cloudflare Wrangler 至 4.175.0；同时修复开发依赖树中的 semver 安全公告（GHSA-rfgr-cjwv-66j6），双仓 npm audit 漏洞清零。',
+          },
+          {
+            type: 'Bugfix',
+            text: '修复审计日志页（/logs）6 秒自动刷新与页面切回事件取消慢速在途或手动请求的问题，改为请求完成后串行调度并稳定筛选栏排版与不透明下拉菜单对比度；同时在 Web RUN 读取上游响应体失败时保留真实网关状态码与执行结果遥测。',
+          },
+          {
+            type: 'Bugfix',
+            text: '优化 AgentSkillModal 弹窗视口高度滚动与剪贴板写入校验，仅在剪贴板写入成功后提示已复制，并在快速连点时即时清除旧反馈状态。',
+          },
+          {
+            type: 'Tooling',
+            text: '新增月度离线 DB-IP GeoIP 分片自动更新工作流并在限量解压后校验官方 SHA-1 与 MD5 哈希，统一双仓 Node.js 最低版本声明为 >=22.19.0，补充审计日志精确与分组故障过滤说明，并同步升级同主版本依赖（React 19.3.1、lucide-react 1.94.0、esbuild 0.28.2、Vite 8.4.4 与 @cloudflare/workers-types 5.20261216.1）。',
+          },
+        ],
+      },
       {
         version: 'v2.3.1 - 正式版收口、全站双语覆盖与确定性测试',
         date: '2026 年 12 月 15 日',
