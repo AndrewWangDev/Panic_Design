@@ -3,9 +3,10 @@
 import { LocalizedText, useLanguage } from '@/components/LanguageProvider';
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
-import { Key, Activity, BookOpen, Bug, LogOut, ShieldAlert, UserX, Terminal, Copy, Check } from 'lucide-react';
+import { Key, Activity, BookOpen, Bug, LogOut, ShieldAlert, UserX, Terminal, Copy, Check, AlertCircle } from 'lucide-react';
 import { signOut } from 'next-auth/react';
 import styles from './UserDropdown.module.css';
+import { writeTextToClipboard } from './AgentSkillModal';
 
 interface UserDropdownProps {
   user: {
@@ -41,12 +42,16 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   });
   const [isRevoking, setIsRevoking] = useState(false);
   const [showRevokeModal, setShowRevokeModal] = useState(false);
+  const [revokeAllError, setRevokeAllError] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   
   // Developer API Key Modal states
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const [confirmRevokeKey, setConfirmRevokeKey] = useState(false);
+  const [apiKeyError, setApiKeyError] = useState<string | null>(null);
   const [apiKeyInfo, setApiKeyInfo] = useState<{ hasKey: boolean; prefix: string | null; createdAt: string | null }>({
     hasKey: false,
     prefix: null,
@@ -54,7 +59,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   });
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<string | null>(null);
   const [isKeyLoading, setIsKeyLoading] = useState(false);
-  const [hasCopiedKey, setHasCopiedKey] = useState(false);
+  const [copyKeyStatus, setCopyKeyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -73,58 +78,63 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   const handleOpenApiKeyModal = () => {
     setIsOpen(false);
     setShowApiKeyModal(true);
+    setConfirmRevokeKey(false);
+    setApiKeyError(null);
     setNewlyCreatedKey(null);
-    setHasCopiedKey(false);
+    setCopyKeyStatus('idle');
     fetchApiKeyInfo();
   };
 
   const handleGenerateApiKey = async () => {
     setIsKeyLoading(true);
+    setApiKeyError(null);
+    setConfirmRevokeKey(false);
     try {
       const res = await fetch('/api/user/api-key', { method: 'POST' });
       if (res.ok) {
         const data = await res.json();
         setNewlyCreatedKey(data.apiKey);
+        setCopyKeyStatus('idle');
         setApiKeyInfo({
           hasKey: true,
           prefix: data.prefix,
           createdAt: data.createdAt
         });
       } else {
-        alert(t("Failed to generate API Key."));
+        setApiKeyError(t("Could not generate a Developer API Key. Please refresh your session and try again."));
       }
     } catch (e) {
       console.error(e);
-      alert(t("Error generating API key."));
+      setApiKeyError(t("Could not generate a Developer API Key. Check your connection and try again."));
     }
     setIsKeyLoading(false);
   };
 
   const handleRevokeApiKey = async () => {
-    if (!confirm(t("Revoke this Developer API Key? Agents and scripts will need a valid key for future control-plane requests. Existing experiment tokens have their own revocation controls."))) {
-      return;
-    }
     setIsKeyLoading(true);
+    setApiKeyError(null);
     try {
       const res = await fetch('/api/user/api-key', { method: 'DELETE' });
       if (res.ok) {
         setApiKeyInfo({ hasKey: false, prefix: null, createdAt: null });
         setNewlyCreatedKey(null);
+        setConfirmRevokeKey(false);
       } else {
-        alert(t("Failed to revoke API Key."));
+        setApiKeyError(t("Could not revoke the Developer API Key. Please refresh your session and try again."));
       }
     } catch (e) {
       console.error(e);
-      alert(t("Error revoking API key."));
+      setApiKeyError(t("Could not revoke the Developer API Key. Check your connection and try again."));
     }
     setIsKeyLoading(false);
   };
 
-  const handleCopyKey = () => {
+  const handleCopyKey = async () => {
     if (!newlyCreatedKey) return;
-    navigator.clipboard.writeText(newlyCreatedKey);
-    setHasCopiedKey(true);
-    setTimeout(() => setHasCopiedKey(false), 2000);
+    setCopyKeyStatus('idle');
+    const ok = await writeTextToClipboard(newlyCreatedKey);
+    setCopyKeyStatus(ok ? 'copied' : 'failed');
+    setTimeout(() => setCopyKeyStatus('idle'), ok ? 2000 : 3500);
   };
 
   useEffect(() => {
@@ -137,6 +147,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
       if (event.key === 'Escape') {
         setIsOpen(false);
         setShowApiKeyModal(false);
+        setConfirmRevokeKey(false);
         setShowRevokeModal(false);
         setShowDeleteModal(false);
       }
@@ -174,51 +185,54 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   }, [isOpen]);
 
   const handleRevokeAllClick = () => {
+    setRevokeAllError(null);
     setShowRevokeModal(true);
     setIsOpen(false);
   };
 
   const executeRevokeAll = async () => {
     setIsRevoking(true);
+    setRevokeAllError(null);
     try {
       const res = await fetch('/api/user/revoke-all', { method: 'POST' });
       if (res.ok) {
         setStats(s => ({ ...s, tokens: 0 }));
+        setShowRevokeModal(false);
         if (window.location.pathname === '/dashboard') {
           window.location.reload();
         }
       } else {
-        alert(t("Failed to revoke tokens."));
+        setRevokeAllError(t("Could not revoke active experiment tokens. Please refresh your session and try again."));
       }
     } catch (e) {
       console.error(e);
-      alert(t("Error revoking tokens."));
+      setRevokeAllError(t("Could not revoke active experiment tokens. Check your connection and try again."));
     }
     setIsRevoking(false);
-    setShowRevokeModal(false);
   };
 
   const handleDeleteClick = () => {
+    setDeleteError(null);
     setShowDeleteModal(true);
     setIsOpen(false);
   };
 
   const executeDeleteAccount = async () => {
     setIsDeleting(true);
+    setDeleteError(null);
     try {
       const res = await fetch('/api/user/delete', { method: 'POST' });
       if (res.ok) {
         // Force a hard replacement navigation to purge Next.js App Router cache and session state without backward history.
         window.location.replace('/');
       } else {
-        alert(t("Failed to delete account."));
+        setDeleteError(t("Could not delete your account. Please refresh your session and try again."));
       }
     } catch (e) {
       console.error(e);
-      alert(t("Error deleting account."));
+      setDeleteError(t("Could not delete your account. Check your connection and try again."));
     }
     setIsDeleting(false);
-    setShowDeleteModal(false);
   };
 
   const hourlyPercent = Math.min((stats.hourlyUsage / Math.max(stats.hourlyLimit, 1)) * 100, 100);
@@ -227,9 +241,12 @@ export default function UserDropdown({ user }: UserDropdownProps) {
   return (
     <div className={styles.dropdownContainer} ref={dropdownRef}>
       <button 
+        type="button"
         className={styles.avatarBtn} 
         onClick={() => setIsOpen(!isOpen)}
         aria-label={t("User Menu")}
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={user.avatarUrl} alt={t("Avatar")} className={styles.avatarImg} />
@@ -272,13 +289,13 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               <div className={styles.sectionTitle}>
                 <Terminal size={14} /> {t("Developer API Key")}
               </div>
-              <span className={styles.badge} style={{ background: apiKeyInfo.hasKey ? 'rgba(16, 185, 129, 0.15)' : 'rgba(255, 255, 255, 0.05)', color: apiKeyInfo.hasKey ? '#10b981' : '#94a3b8' }}>
+              <span className={`${styles.badge} ${apiKeyInfo.hasKey ? styles.badgeActive : styles.badgeInactive}`}>
                 {apiKeyInfo.hasKey ? t("Active") : t("None")}
               </span>
             </div>
             <button 
-              className={styles.revokeBtn} 
-              style={{ borderColor: 'rgba(255, 255, 255, 0.1)', color: '#94a3b8' }}
+              type="button"
+              className={styles.secondaryActionBtn}
               onClick={handleOpenApiKeyModal}
             >
               <Key size={14} /> {t("Manage API Key")}
@@ -292,7 +309,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <span className={styles.usageText}>{stats.hourlyUsage} / {stats.hourlyLimit}</span>
-                {stats.nextHourReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>{t("Resets at")} {new Date(stats.nextHourReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
+                {stats.nextHourReset && <span className={styles.resetHint}>{t("Resets at")} {new Date(stats.nextHourReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
               </div>
             </div>
             <div className={styles.progressBarBg}>
@@ -310,7 +327,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
                 <span className={styles.usageText}>{stats.dailyUsage} / {stats.dailyLimit}</span>
-                {stats.nextDayReset && <span style={{ fontSize: '10px', color: '#666', marginTop: '2px' }}>{t("Resets at")} {new Date(stats.nextDayReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
+                {stats.nextDayReset && <span className={styles.resetHint}>{t("Resets at")} {new Date(stats.nextDayReset).toLocaleTimeString(language, {hour: '2-digit', minute:'2-digit'})}</span>}
               </div>
             </div>
             <div className={styles.progressBarBg}>
@@ -331,7 +348,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
             <Link href="/docs" className={styles.menuItem} onClick={() => setIsOpen(false)}>
               <BookOpen size={16} /> {t("API Documentation")}
             </Link>
-            <a href="https://github.com/AndrewWangDev/panic_design/issues" target="_blank" rel="noreferrer" className={styles.menuItem}>
+            <a href="https://github.com/AndrewWangDev/Panic_Design/issues" target="_blank" rel="noreferrer" className={styles.menuItem}>
               <Bug size={16} /> {t("Report an Issue")}
             </a>
           </div>
@@ -352,20 +369,32 @@ export default function UserDropdown({ user }: UserDropdownProps) {
 
       {/* Revoke Modal */}
       {showRevokeModal && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
+        <div
+          className={styles.modalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="revoke-all-modal-title"
+          onClick={() => !isRevoking && setShowRevokeModal(false)}
+        >
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <ShieldAlert size={24} className={styles.modalIcon} />
-              <div className={styles.modalTitle}>{t("Revoke All Tokens")}</div>
+              <ShieldAlert size={24} className={styles.modalIcon} aria-hidden="true" />
+              <div id="revoke-all-modal-title" className={styles.modalTitle}>{t("Revoke All Tokens")}</div>
             </div>
             <div className={styles.modalBody}>
               {t("Revoke all active experiment tokens? The Gateway checks revocation on subsequent requests and can briefly reuse cached results.")}
+              {revokeAllError && (
+                <div className={styles.inlineAlert} role="alert">
+                  <AlertCircle size={15} aria-hidden="true" />
+                  <span>{revokeAllError}</span>
+                </div>
+              )}
             </div>
             <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={() => setShowRevokeModal(false)} disabled={isRevoking}>
+              <button type="button" className={styles.cancelBtn} onClick={() => setShowRevokeModal(false)} disabled={isRevoking}>
                 {t("Cancel")}
               </button>
-              <button className={styles.confirmRevokeBtn} onClick={executeRevokeAll} disabled={isRevoking}>
+              <button type="button" className={styles.confirmRevokeBtn} onClick={executeRevokeAll} disabled={isRevoking}>
                 {isRevoking ? t("Revoking...") : t("Yes, Revoke All")}
               </button>
             </div>
@@ -375,21 +404,33 @@ export default function UserDropdown({ user }: UserDropdownProps) {
 
       {/* Delete Account Modal */}
       {showDeleteModal && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
+        <div
+          className={styles.modalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-account-modal-title"
+          onClick={() => !isDeleting && setShowDeleteModal(false)}
+        >
+          <div className={styles.modalContent} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <UserX size={24} className={styles.modalIconDelete} />
-              <div className={styles.modalTitleDelete}>{t("Delete Account")}</div>
+              <UserX size={24} className={styles.modalIconDelete} aria-hidden="true" />
+              <div id="delete-account-modal-title" className={styles.modalTitleDelete}>{t("Delete Account")}</div>
             </div>
             <div className={styles.modalBody}>
               {t("Delete your account? This removes or replaces the GitHub profile fields in your account record, revokes your Developer API Key, and marks your active experiment tokens as revoked.")}<br /><br />
               {t("Existing audit records remain subject to the retention policy. You will lose access to your remaining quota.")}
+              {deleteError && (
+                <div className={styles.inlineAlert} role="alert">
+                  <AlertCircle size={15} aria-hidden="true" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
             </div>
             <div className={styles.modalActions}>
-              <button className={styles.cancelBtn} onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>
+              <button type="button" className={styles.cancelBtn} onClick={() => setShowDeleteModal(false)} disabled={isDeleting}>
                 {t("Cancel")}
               </button>
-              <button className={styles.confirmDeleteBtn} onClick={executeDeleteAccount} disabled={isDeleting}>
+              <button type="button" className={styles.confirmDeleteBtn} onClick={executeDeleteAccount} disabled={isDeleting}>
                 {isDeleting ? t("Deleting...") : t("Delete My Account")}
               </button>
             </div>
@@ -399,78 +440,135 @@ export default function UserDropdown({ user }: UserDropdownProps) {
 
       {/* Developer API Key Modal */}
       {showApiKeyModal && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent} style={{ maxWidth: '460px' }}>
+        <div
+          className={styles.modalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="api-key-modal-title"
+          onClick={() => !isKeyLoading && setShowApiKeyModal(false)}
+        >
+          <div className={styles.modalContent} style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
             <div className={styles.modalHeader}>
-              <Terminal size={24} className={styles.modalIcon} style={{ color: '#10b981' }} />
-              <div className={styles.modalTitle}>{t("Developer API Key")}</div>
+              <Terminal size={24} className={styles.modalIconKey} aria-hidden="true" />
+              <div id="api-key-modal-title" className={styles.modalTitle}>
+                {confirmRevokeKey ? t("Revoke Developer API Key?") : t("Developer API Key")}
+              </div>
             </div>
-            <div className={styles.modalBody} style={{ fontSize: '13px', lineHeight: '1.6' }}>
-              <LocalizedText
-                message="Use this key with {agents} and {skill} to mint and revoke chaos experiment tokens without the Web UI."
-                slots={{ agents: <strong>{t("AI Agent")} (Codex / Muse / Cursor)</strong>, skill: <code>SKILL.md</code> }}
-              />
-              
-              {newlyCreatedKey ? (
-                <div style={{ marginTop: '16px', background: 'rgba(16, 185, 129, 0.08)', border: '1px solid rgba(16, 185, 129, 0.3)', borderRadius: '8px', padding: '12px' }}>
-                  <div style={{ color: '#10b981', fontWeight: 600, fontSize: '12px', marginBottom: '8px' }}>
-                    {t("⚠️ Copy this key now! It will never be shown again:")}
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'rgba(0,0,0,0.5)', padding: '8px 10px', borderRadius: '6px', fontFamily: 'monospace', fontSize: '11px', color: '#fff', wordBreak: 'break-all' }}>
-                    <span style={{ flex: 1 }}>{newlyCreatedKey}</span>
-                    <button
-                      onClick={handleCopyKey}
-                      style={{ background: '#10b981', border: 'none', borderRadius: '4px', padding: '5px 10px', color: '#000', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '4px' }}
-                    >
-                      {hasCopiedKey ? <><Check size={12} /> {t("Copied")}</> : <><Copy size={12} /> {t("Copy")}</>}
-                    </button>
-                  </div>
-                </div>
-              ) : apiKeyInfo.hasKey ? (
-                <div style={{ marginTop: '16px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '12px' }}>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '12px' }}>{t("Current Active Key Prefix:")}</div>
-                  <div style={{ fontFamily: 'monospace', fontSize: '13px', color: '#10b981', marginTop: '4px' }}>
-                    {apiKeyInfo.prefix}
-                  </div>
-                  {apiKeyInfo.createdAt && (
-                    <div style={{ fontSize: '11px', color: '#666', marginTop: '4px' }}>
-                      {t("Created:")} {new Date(apiKeyInfo.createdAt).toLocaleString(language)}
+
+            {confirmRevokeKey ? (
+              <>
+                <div className={styles.modalBody}>
+                  {t("This immediately invalidates your current API key. Any MCP client, CLI script, or agent using it will receive 401 errors until updated with a new key.")}
+                  {apiKeyError && (
+                    <div className={styles.inlineAlert} role="alert">
+                      <AlertCircle size={15} aria-hidden="true" />
+                      <span>{apiKeyError}</span>
                     </div>
                   )}
                 </div>
-              ) : (
-                <div style={{ marginTop: '14px', color: '#94a3b8' }}>
-                  {t("You do not have an active API Key yet. Generating one allows Codex or CLI scripts to automate chaos engineering tests.")}
-                </div>
-              )}
-            </div>
-            <div className={styles.modalActions} style={{ display: 'flex', justifyContent: 'space-between', width: '100%' }}>
-              <div>
-                {apiKeyInfo.hasKey && !newlyCreatedKey && (
+                <div className={styles.modalActions}>
                   <button
+                    type="button"
                     className={styles.cancelBtn}
-                    style={{ color: '#f87171', borderColor: 'rgba(248, 113, 113, 0.2)' }}
+                    onClick={() => { setConfirmRevokeKey(false); setApiKeyError(null); }}
+                    disabled={isKeyLoading}
+                  >
+                    {t("Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.confirmDeleteBtn}
                     onClick={handleRevokeApiKey}
                     disabled={isKeyLoading}
                   >
-                    {t("Revoke Key")}
+                    {isKeyLoading ? t("Revoking...") : t("Revoke API Key")}
                   </button>
-                )}
-              </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button className={styles.cancelBtn} onClick={() => setShowApiKeyModal(false)}>
-                  {t("Close")}
-                </button>
-                <button
-                  className={styles.confirmRevokeBtn}
-                  style={{ background: '#10b981', color: '#000' }}
-                  onClick={handleGenerateApiKey}
-                  disabled={isKeyLoading}
-                >
-                  {isKeyLoading ? t("Generating...") : apiKeyInfo.hasKey ? t("Rotate Key") : t("Generate Key")}
-                </button>
-              </div>
-            </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className={styles.modalBody} style={{ fontSize: '13px', lineHeight: '1.6' }}>
+                  <LocalizedText
+                    message="Use this key with {agents} and {skill} to mint and revoke chaos experiment tokens without the Web UI."
+                    slots={{ agents: <strong>{t("AI Agent")} (Codex / Muse / Cursor)</strong>, skill: <code>SKILL.md</code> }}
+                  />
+
+                  {apiKeyError && (
+                    <div className={styles.inlineAlert} role="alert">
+                      <AlertCircle size={15} aria-hidden="true" />
+                      <span>{apiKeyError}</span>
+                    </div>
+                  )}
+
+                  {newlyCreatedKey ? (
+                    <div className={styles.newKeyCard}>
+                      <div className={styles.newKeyWarning}>
+                        {t("⚠️ Copy this key now! It will never be shown again:")}
+                      </div>
+                      <div className={styles.newKeyRow}>
+                        <span className={styles.newKeyValue}>{newlyCreatedKey}</span>
+                        <button
+                          type="button"
+                          onClick={handleCopyKey}
+                          className={`${styles.copyKeyBtn} ${copyKeyStatus === 'failed' ? styles.copyKeyFailed : ''}`}
+                        >
+                          {copyKeyStatus === 'copied' ? (
+                            <><Check size={13} aria-hidden="true" /> {t("Copied")}</>
+                          ) : copyKeyStatus === 'failed' ? (
+                            <><AlertCircle size={13} aria-hidden="true" /> {t("Copy failed — copy manually")}</>
+                          ) : (
+                            <><Copy size={13} aria-hidden="true" /> {t("Copy")}</>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  ) : apiKeyInfo.hasKey ? (
+                    <div className={styles.activeKeyCard}>
+                      <div className={styles.activeKeyLabel}>{t("Current Active Key Prefix:")}</div>
+                      <div className={styles.activeKeyPrefix}>
+                        {apiKeyInfo.prefix}
+                      </div>
+                      {apiKeyInfo.createdAt && (
+                        <div className={styles.activeKeyDate}>
+                          {t("Created:")} {new Date(apiKeyInfo.createdAt).toLocaleString(language)}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className={styles.emptyKeyHint}>
+                      {t("You do not have an active API Key yet. Generating one allows Codex or CLI scripts to automate chaos engineering tests.")}
+                    </div>
+                  )}
+                </div>
+                <div className={styles.modalActionsSplit}>
+                  <div>
+                    {apiKeyInfo.hasKey && !newlyCreatedKey && (
+                      <button
+                        type="button"
+                        className={styles.dangerOutlineBtn}
+                        onClick={() => { setApiKeyError(null); setConfirmRevokeKey(true); }}
+                        disabled={isKeyLoading}
+                      >
+                        {t("Revoke Key")}
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.modalActionsGroup}>
+                    <button type="button" className={styles.cancelBtn} onClick={() => setShowApiKeyModal(false)} disabled={isKeyLoading}>
+                      {t("Close")}
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.primaryKeyBtn}
+                      onClick={handleGenerateApiKey}
+                      disabled={isKeyLoading}
+                    >
+                      {isKeyLoading ? t("Generating...") : apiKeyInfo.hasKey ? t("Rotate Key") : t("Generate Key")}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

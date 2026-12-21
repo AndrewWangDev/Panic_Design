@@ -5,22 +5,29 @@ import Link from 'next/link';
 import { ArrowLeft, FileText } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 
+const inlineLinkStyle: React.CSSProperties = {
+  color: 'var(--text-primary)',
+  textDecoration: 'underline',
+  textUnderlineOffset: '3px',
+  fontWeight: 500,
+};
+
 export default function TermsContent() {
   const { language } = useLanguage();
   const isZh = language === 'zh-CN';
 
   return (
     <div style={{ minHeight: '100vh', backgroundColor: 'var(--bg)', color: 'var(--text-primary)', fontFamily: 'Inter, sans-serif' }}>
-      <div style={{ maxWidth: '800px', margin: '0 auto', padding: '64px 24px' }}>
+      <div style={{ maxWidth: '800px', margin: '0 auto', padding: 'clamp(32px, 6vw, 64px) clamp(16px, 4vw, 24px)' }}>
         <Link href="/" className="back-link">
           <ArrowLeft size={16} /> {isZh ? '返回首页' : 'Back to Home'}
         </Link>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '32px' }}>
-          <div style={{ padding: '12px', background: 'var(--surface)', borderRadius: '12px', border: '1px solid var(--surface-border)' }}>
+          <div style={{ padding: '12px', background: 'var(--surface)', borderRadius: '12px', border: '1px solid var(--surface-border)', flexShrink: 0 }}>
             <FileText size={32} color="currentColor" />
           </div>
-          <h1 style={{ fontSize: '2.5rem', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
+          <h1 style={{ fontSize: 'clamp(1.75rem, 5vw, 2.5rem)', fontWeight: 700, margin: 0, letterSpacing: '-0.02em' }}>
             {isZh ? '服务条款' : 'Terms of Service'}
           </h1>
         </div>
@@ -48,7 +55,7 @@ export default function TermsContent() {
                 </li>
                 <li style={{ marginBottom: '8px' }}>
                   <strong>违规处置：</strong>如发现滥用行为，我们可能会限制或暂停访问权限。有关本服务如何处理实验记录，请参阅{' '}
-                  <Link href="/privacy" style={{ color: 'var(--text-secondary)' }}>
+                  <Link href="/privacy" style={inlineLinkStyle}>
                     隐私政策
                   </Link>
                   。
@@ -92,7 +99,7 @@ export default function TermsContent() {
               <p style={{ color: 'var(--text-primary)', marginTop: '12px' }}>You may route experiment traffic and inject faults only against systems you own or have explicit written permission from the owner to test. Keep each experiment within the authorized scope.</p>
               <ul style={{ color: 'var(--text-primary)', paddingLeft: '24px', marginTop: '12px' }}>
                 <li style={{ marginBottom: '8px' }}><strong>Prohibited use.</strong> Do not use the service for denial-of-service attacks, phishing, fraud, unauthorized access, or other abusive activity.</li>
-                <li style={{ marginBottom: '8px' }}><strong>Enforcement.</strong> We may restrict or suspend access in response to misuse. See the <Link href="/privacy" style={{ color: 'var(--text-secondary)' }}>Privacy Policy</Link> for how the service handles experiment records.</li>
+                <li style={{ marginBottom: '8px' }}><strong>Enforcement.</strong> We may restrict or suspend access in response to misuse. See the <Link href="/privacy" style={inlineLinkStyle}>Privacy Policy</Link> for how the service handles experiment records.</li>
               </ul>
             </section>
 

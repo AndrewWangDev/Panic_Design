@@ -53,12 +53,27 @@ function HomeContent() {
 
   const { signInWithTurnstile, isSigningIn } = useTurnstileAuth();
   const [isSkillModalOpen, setIsSkillModalOpen] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [dismissedLimitModal, setDismissedLimitModal] = useState(false);
   const showLimitModal = (searchParams?.get('error') === 'EnrollmentFull') && !dismissedLimitModal;
   const [dismissedTurnstileModal, setDismissedTurnstileModal] = useState(false);
   const showTurnstileModal = (searchParams?.get('error') === 'TurnstileRequired') && !dismissedTurnstileModal;
   const [activeMetricTip, setActiveMetricTip] = useState<'edge' | 'auth' | null>(null);
   const metricsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showLimitModal && !showTurnstileModal) return;
+    const handleModalEsc = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (showLimitModal) setDismissedLimitModal(true);
+      if (showTurnstileModal) {
+        setDismissedTurnstileModal(true);
+        router.replace('/');
+      }
+    };
+    window.addEventListener('keydown', handleModalEsc);
+    return () => window.removeEventListener('keydown', handleModalEsc);
+  }, [showLimitModal, showTurnstileModal, router]);
 
   useEffect(() => {
     if (!activeMetricTip) return;
@@ -81,9 +96,14 @@ function HomeContent() {
   }, [activeMetricTip]);
 
   const handleLogin = async () => {
+    setLoginError(null);
     const res = await signInWithTurnstile('/dashboard');
-    if (!res.ok && res.error) {
-      alert(localizeText(t, res.error));
+    if (!res.ok) {
+      setLoginError(
+        res.error
+          ? localizeText(t, res.error)
+          : t("Security verification could not complete, so GitHub sign-in did not start. Please try again.")
+      );
     }
   };
 
@@ -114,19 +134,25 @@ function HomeContent() {
   return (
     <div className={styles.main}>
       {showLimitModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(255,59,48,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ff3b30', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <ShieldAlert size={24} /> {t("🛑 ACCOUNT CAPACITY REACHED")}
+        <div
+          className={styles.modalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="limit-modal-title"
+          onClick={() => setDismissedLimitModal(true)}
+        >
+          <div className={styles.modalCard} onClick={(e) => e.stopPropagation()}>
+            <h2 id="limit-modal-title" className={styles.modalTitleDanger}>
+              <ShieldAlert size={24} aria-hidden="true" /> {t("🛑 ACCOUNT CAPACITY REACHED")}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p className={styles.modalDesc}>
               {t("The hosted service is currently at its 100-account capacity.")}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => setDismissedLimitModal(true)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}>
+            <div className={styles.modalActions}>
+              <button type="button" onClick={() => setDismissedLimitModal(true)} className={styles.modalDismissBtn}>
                 {t("DISMISS")}
               </button>
-              <a href="mailto:support@andrewwangdev.com?subject=Panic Design Access Request" style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,59,48,0.1)', color: '#ff3b30', border: '1px solid rgba(255,59,48,0.3)', textDecoration: 'none', fontWeight: 600, display: 'inline-block' }}>
+              <a href="mailto:support@andrewwangdev.com?subject=Panic Design Access Request" className={styles.modalDangerLink}>
                 {t("CONTACT ADMINISTRATOR")}
               </a>
             </div>
@@ -135,31 +161,42 @@ function HomeContent() {
       )}
 
       {showTurnstileModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(245,158,11,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#f59e0b', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
-              <ShieldAlert size={24} /> {t("SECURITY VERIFICATION REQUIRED")}
+        <div
+          className={styles.modalOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="turnstile-modal-title"
+          onClick={() => {
+            setDismissedTurnstileModal(true);
+            router.replace('/');
+          }}
+        >
+          <div className={`${styles.modalCard} ${styles.modalCardWarning}`} onClick={(e) => e.stopPropagation()}>
+            <h2 id="turnstile-modal-title" className={styles.modalTitleWarning}>
+              <ShieldAlert size={24} aria-hidden="true" /> {t("SECURITY VERIFICATION REQUIRED")}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p className={styles.modalDesc}>
               {t("Your anti-bot verification session expired (5-minute window exceeded during GitHub authorization) or the verification cookie was blocked by browser privacy settings. Please retry sign-in to complete Turnstile verification.")}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
+            <div className={styles.modalActions}>
               <button
+                type="button"
                 onClick={() => {
                   setDismissedTurnstileModal(true);
                   router.replace('/');
                 }}
-                style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#a1a1aa', border: 'none', cursor: 'pointer', fontWeight: 500 }}
+                className={styles.modalDismissBtn}
               >
                 {t("DISMISS")}
               </button>
               <button
+                type="button"
                 onClick={() => {
                   setDismissedTurnstileModal(true);
                   router.replace('/');
                   handleLogin();
                 }}
-                style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(245,158,11,0.12)', color: '#f59e0b', border: '1px solid rgba(245,158,11,0.35)', cursor: 'pointer', fontWeight: 600 }}
+                className={styles.modalWarningBtn}
               >
                 {t("RETRY SIGN IN")}
               </button>
@@ -221,6 +258,11 @@ function HomeContent() {
                 </>
               )}
             </div>
+            {loginError && (
+              <div className={styles.heroAuthError} role="alert">
+                <span>{loginError}</span>
+              </div>
+            )}
           </div>
           
           <div className={styles.heroRight}>
@@ -438,7 +480,7 @@ function HomeContent() {
         <footer className={styles.footer}>
           <div className={styles.footerLinks}>
             <span className={styles.footerLink}>© 2026 Panic Design</span>
-            <a href="https://github.com/AndrewWangDev/panic_design" className={styles.footerLink}>GitHub</a>
+            <a href="https://github.com/AndrewWangDev/Panic_Design" className={styles.footerLink}>GitHub</a>
             <Link href="/changelog" className={styles.footerLink}>{t("Changelog")}</Link>
             <Link href="/privacy" className={styles.footerLink}>{t("Privacy Policy")}</Link>
             <Link href="/terms" className={styles.footerLink}>{t("Terms of Service")}</Link>

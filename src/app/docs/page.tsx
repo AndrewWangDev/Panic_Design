@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity, ArrowRight, Globe, Route, Server } from 'lucide-react';
+import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity, Globe, Route, Server } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
 import styles from './docs.module.css';
 
@@ -16,6 +16,25 @@ const TOPOLOGY_NODES = {
     { id: 'W2', icon: Route, title: '代理阶段', detail: 'LGPA 负责建模该中转跳的位置。' },
     { id: 'W3', icon: Server, title: '目标主机', detail: '你的后端服务接收网关转发的请求。' },
   ],
+} as const;
+
+const TOPOLOGY_COPY = {
+  en: {
+    caption: 'Experiment topology',
+    legendAria: 'Traffic flow directions',
+    request: 'Request',
+    response: 'Response',
+    requestRoute: 'W1 → W3',
+    responseRoute: 'W3 → W1',
+  },
+  'zh-CN': {
+    caption: '实验拓扑',
+    legendAria: '流量方向图例',
+    request: '请求',
+    response: '响应',
+    requestRoute: 'W1 → W3',
+    responseRoute: 'W3 → W1',
+  },
 } as const;
 
 const LGPA_PHASES = {
@@ -39,6 +58,7 @@ export default function Docs() {
   const { language } = useLanguage();
   const isZh = language === 'zh-CN';
   const topologyNodes = TOPOLOGY_NODES[language];
+  const topologyCopy = TOPOLOGY_COPY[language];
   const lgpaPhases = LGPA_PHASES[language];
 
   const [activeSection, setActiveSection] = useState('auth');
@@ -71,7 +91,7 @@ export default function Docs() {
 
       {/* 1. Global Hero Section (Aligned with Dashboard) */}
       <div className={styles.hero}>
-        <h1 style={{ fontSize: '3rem', fontWeight: 800, color: 'var(--text-primary)', letterSpacing: '-1px', margin: '0 0 12px 0' }}>
+        <h1 className={styles.heroTitle}>
           {isZh ? 'API 文档' : 'API Documentation'}
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', margin: '0 0 40px 0', maxWidth: '600px' }}>
@@ -79,32 +99,88 @@ export default function Docs() {
         </p>
 
         <figure className={styles.topology} aria-labelledby="experiment-topology">
-          <figcaption id="experiment-topology" className={styles.topologyCaption}>
-            {isZh ? '实验拓扑' : 'Experiment topology'}
-          </figcaption>
-          <ol className={styles.topologyTrack}>
+          <div className={styles.topologyHeader}>
+            <figcaption id="experiment-topology" className={styles.topologyCaption}>
+              {topologyCopy.caption}
+            </figcaption>
+            <div className={styles.topologyLegend} aria-label={topologyCopy.legendAria}>
+              <span className={styles.legendItem} data-direction="request">
+                <span className={styles.legendSwatch} aria-hidden="true" />
+                <span>{topologyCopy.request}</span>
+                <span className={styles.legendRoute}>{topologyCopy.requestRoute}</span>
+              </span>
+              <span className={styles.legendItem} data-direction="response">
+                <span className={styles.legendSwatch} aria-hidden="true" />
+                <span>{topologyCopy.response}</span>
+                <span className={styles.legendRoute}>{topologyCopy.responseRoute}</span>
+              </span>
+            </div>
+          </div>
+
+          <div className={styles.topologyTrack} role="list">
             {topologyNodes.map(({ id, icon: Icon, title, detail }, index) => (
-              <li key={id} className={styles.topologyNode} data-node={id}>
-                <div className={styles.nodeHeader}>
-                  <span className={styles.nodeIcon} aria-hidden="true"><Icon size={20} strokeWidth={1.65} /></span>
-                  <span className={styles.nodeId}>{id}</span>
+              <React.Fragment key={id}>
+                <div className={styles.topologyNode} data-node={id} role="listitem">
+                  <div className={styles.nodeHeader}>
+                    <span className={styles.nodeIcon} aria-hidden="true"><Icon size={20} strokeWidth={1.65} /></span>
+                    <span className={styles.nodeId}>{id}</span>
+                  </div>
+                  <div className={styles.nodeTitle}>{title}</div>
+                  <p className={styles.nodeDetail}>{detail}</p>
                 </div>
-                <div className={styles.nodeTitle}>{title}</div>
-                <p className={styles.nodeDetail}>{detail}</p>
+
                 {index < topologyNodes.length - 1 && (
-                  <span className={styles.connector} aria-hidden="true"><ArrowRight size={14} /></span>
+                  <div
+                    className={styles.topologyConnector}
+                    data-segment={index === 0 ? 'w1-w2' : 'w2-w3'}
+                    aria-hidden="true"
+                  >
+                    <div className={styles.flowLane} data-direction="request">
+                      <span className={styles.flowLabel}>{topologyCopy.request}</span>
+                      <span className={styles.flowRail}>
+                        <span className={styles.flowTrack} />
+                        <svg className={styles.flowArrow} width="10" height="10" viewBox="0 0 10 10">
+                          <path
+                            d="M2.5 1.5L7.5 5L2.5 8.5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      </span>
+                    </div>
+
+                    <div className={styles.flowLane} data-direction="response">
+                      <span className={styles.flowRail}>
+                        <svg className={styles.flowArrow} width="10" height="10" viewBox="0 0 10 10">
+                          <path
+                            d="M7.5 1.5L2.5 5L7.5 8.5"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.75"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                        <span className={styles.flowTrack} />
+                      </span>
+                      <span className={styles.flowLabel}>{topologyCopy.response}</span>
+                    </div>
+                  </div>
                 )}
-              </li>
+              </React.Fragment>
             ))}
-          </ol>
+          </div>
         </figure>
       </div>
 
       {/* 2. Split-Pane Layout */}
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 40px', display: 'grid', gridTemplateColumns: '7fr 5fr', gap: '64px', position: 'relative' }}>
+      <div className={styles.splitGrid}>
 
         {/* Left Column (Prose & Tables) */}
-        <div style={{ paddingBottom: '120px', minWidth: 0 }}>
+        <div className={styles.splitLeft}>
 
           <div id="auth" ref={authRef} style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
             <h2 style={{ marginTop: 0, fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '24px', borderBottom: '1px solid var(--docs-border-strong)', paddingBottom: '12px' }}>
@@ -148,7 +224,8 @@ export default function Docs() {
             <h3 style={{ fontSize: '1.2rem', color: 'var(--text-primary)', marginBottom: '16px' }}>
               {isZh ? '请求体结构（Request Body Schema）' : 'Request Body Schema'}
             </h3>
-            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem' }}>
+            <div className={styles.tableScrollWrap}>
+            <table className={styles.docsTable}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--docs-border-strong)', color: 'var(--text-secondary)' }}>
                   <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '字段' : 'Field'}</th>
@@ -266,29 +343,22 @@ export default function Docs() {
                 </tr>
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 
         {/* Right Column (Code Snippets) */}
-        <div style={{ position: 'relative', minWidth: 0 }}>
-          <div style={{
-            position: 'sticky',
-            top: '100px',
-            background: '#000000',
-            borderRadius: '16px',
-            border: '1px solid rgba(255,255,255,0.08)',
-            boxShadow: '0 0 30px rgba(0,255,204,0.03)',
-            overflow: 'hidden'
-          }}>
-            <div style={{ background: '#111', padding: '12px 20px', borderBottom: '1px solid #222', display: 'flex', gap: '8px' }}>
+        <div className={styles.splitRight}>
+          <div className={styles.stickyCodeCard}>
+            <div className={styles.stickyCodeHeader}>
               <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#ff5f56' }} />
               <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#ffbd2e' }} />
               <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: '#27c93f' }} />
             </div>
 
-            <div style={{ padding: '24px', fontFamily: 'var(--font-mono), monospace', fontSize: '0.85rem', color: '#d4d4d8', minHeight: '340px' }}>
+            <div className={styles.stickyCodeBody}>
               {activeSection === 'auth' && (
-                <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
+                <div className={styles.codeFade}>
                   <span style={{ color: '#38bdf8' }}>X-Chaos-Token</span>: <span style={{ color: '#4ade80' }}>$PANIC_TOKEN</span>
 
                   <div style={{ color: '#6b7280', marginTop: '16px' }}>
@@ -298,7 +368,7 @@ export default function Docs() {
               )}
 
               {activeSection === 'injection' && (
-                <div style={{ animation: 'fadeIn 0.3s ease-out' }}>
+                <div className={styles.codeFade}>
                   <div style={{ lineHeight: 1.6 }}>
                     <span style={{ color: '#a78bfa' }}>payload</span> = {'{'}<br/>
                     &nbsp;&nbsp;<span style={{ color: '#38bdf8' }}>&quot;targetHost&quot;</span>: <span style={{ color: '#a3e635' }}>&quot;api.yourbackend.com&quot;</span>,<br/>
@@ -333,13 +403,14 @@ export default function Docs() {
       </div>
 
       {/* 3. Full-width Section */}
-      <div style={{ maxWidth: '1200px', margin: '0 auto', padding: '0 40px' }}>
+      <div className={styles.sectionWrap}>
 
         {/* Edge Error Matrix */}
         <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', marginBottom: '32px' }}>
           {isZh ? '3. 边缘错误矩阵（Edge Error Matrix）' : '3. Edge Error Matrix'}
         </h2>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.95rem', marginBottom: '80px', border: '1px solid var(--docs-border)' }}>
+        <div className={`${styles.tableScrollWrap} ${styles.tableScrollMatrix}`}>
+        <table className={styles.matrixTable}>
           <thead>
             <tr style={{ background: 'var(--docs-table-head-bg)', borderBottom: '1px solid var(--docs-border-strong)' }}>
               <th style={{ padding: '16px 24px', fontWeight: 500, color: 'var(--docs-muted-text)' }}>{isZh ? 'HTTP 状态码' : 'HTTP Status'}</th>
@@ -427,6 +498,7 @@ export default function Docs() {
             </tr>
           </tbody>
         </table>
+        </div>
 
         {/* 4. AI Agent & Codex Integration */}
         <div id="agent-integration" style={{ marginBottom: '80px', scrollMarginTop: '100px' }}>
@@ -554,7 +626,8 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
           <h3 style={{ fontSize: '1.2rem', color: 'var(--text-primary)', marginBottom: '16px' }}>
             {isZh ? '查询参数（Query Parameters）' : 'Query Parameters'}
           </h3>
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.9rem', marginBottom: '32px' }}>
+          <div className={`${styles.tableScrollWrap} ${styles.tableScrollParams}`}>
+          <table className={styles.docsTable}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--docs-border-strong)', color: 'var(--text-secondary)' }}>
                 <th style={{ padding: '12px 0', fontWeight: 500 }}>{isZh ? '参数' : 'Parameter'}</th>
@@ -616,6 +689,7 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
               </tr>
             </tbody>
           </table>
+          </div>
 
           <pre style={{
             background: '#0a0a0a',
@@ -639,7 +713,7 @@ curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" 
         </div>
 
         {/* Appendix */}
-        <div style={{ background: 'var(--docs-card-bg)', border: '1px solid var(--docs-border)', borderRadius: '16px', padding: '40px' }}>
+        <div className={styles.appendixCard}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', marginBottom: '32px' }}>
             <Microscope size={32} color="var(--text-primary)" />
             <h2 style={{ fontSize: '1.8rem', fontWeight: 700, color: 'var(--text-primary)', margin: 0 }}>
@@ -673,23 +747,6 @@ curl -s "https://panic.andrewwangdev.com/api/audit/logs?fault=latency&limit=10" 
         </div>
 
       </div>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(5px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @media (max-width: 900px) {
-          div[style*="grid-template-columns: 7fr 5fr"] {
-            grid-template-columns: 1fr !important;
-          }
-          div[style*="position: sticky"] {
-            position: relative !important;
-            top: 0 !important;
-            margin-top: 0 !important;
-          }
-        }
-      `}} />
     </div>
   );
 }

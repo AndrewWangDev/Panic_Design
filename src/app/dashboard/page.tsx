@@ -14,6 +14,7 @@ import WorldMap from '@/components/WorldMap';
 import type { AIOpsResponse } from '@/lib/ai-schema';
 import { isWhatIfOutputError } from '@/lib/what-if-scenario';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
+import { writeTextToClipboard } from '@/components/AgentSkillModal';
 import {
   aiMinutesToWebTtlState,
   applyWebRunOutcomeToPostMortem,
@@ -796,14 +797,15 @@ export default function Dashboard() {
   ];
 
   const [generatedToken, setGeneratedToken] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [showTokenModal] = useState(false);
-  const [modalCopied, setModalCopied] = useState(false);
+  const [modalCopyStatus, setModalCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [showModal, setShowModal] = useState(false);
   const [latestFullToken, setLatestFullToken] = useState('');
   const [mintedModalContext, setMintedModalContext] = useState<{ stale: boolean; targetHost: string; fault: string } | null>(null);
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
+  const [revokeError, setRevokeError] = useState<string | null>(null);
 
   const formConfigVersionRef = useRef(0);
 
@@ -1279,24 +1281,27 @@ export default function Dashboard() {
     });
   };
 
-  const handleCopy = (text: string, isModal: boolean = false) => {
-    navigator.clipboard.writeText(text);
+  const handleCopy = async (text: string, isModal: boolean = false) => {
+    const ok = await writeTextToClipboard(text);
+    const nextStatus = ok ? 'copied' : 'failed';
     if (isModal) {
-      setModalCopied(true);
-      setTimeout(() => setModalCopied(false), 1000);
+      setModalCopyStatus(nextStatus);
+      setTimeout(() => setModalCopyStatus('idle'), ok ? 1500 : 2500);
     } else {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1000);
+      setCopyStatus(nextStatus);
+      setTimeout(() => setCopyStatus('idle'), ok ? 1500 : 2500);
     }
   };
 
-  const handleCopyTarget = (id: string, text: string) => {
-    navigator.clipboard.writeText(text);
+  const handleCopyTarget = async (id: string, text: string) => {
+    const ok = await writeTextToClipboard(text);
+    if (!ok) return;
     setCopiedTargetId(id);
-    setTimeout(() => setCopiedTargetId(null), 1000);
+    setTimeout(() => setCopiedTargetId(null), 1500);
   };
 
   const handleRevoke = async (id: string) => {
+    setRevokeError(null);
     setActiveTokens(activeTokens.map(t => t.id === id ? { ...t, isRevoked: true } : t));
     
     try {
@@ -1306,14 +1311,43 @@ export default function Dashboard() {
         body: JSON.stringify({ id })
       });
       if (!res.ok) {
+        setRevokeError("Could not revoke the experiment token. Please try again.");
         fetchTokens();
       }
     } catch (err) {
       console.error('Failed to revoke token:', err);
+      setRevokeError("Could not revoke the experiment token. Please try again.");
       // Revert on failure
       fetchTokens();
     }
   };
+
+  useEffect(() => {
+    const hasDialogOpen = Boolean(
+      quotaError || globalError || showConcurrentModal || showAuthModal || showMobileWarning || showModal
+    );
+    if (!hasDialogOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (showModal) {
+        setShowModal(false);
+      } else if (showAuthModal) {
+        setShowAuthModal(false);
+        setAuthLoginError(null);
+      } else if (showConcurrentModal) {
+        setShowConcurrentModal(false);
+      } else if (globalError) {
+        setGlobalError(null);
+      } else if (quotaError) {
+        setQuotaError(null);
+      } else if (showMobileWarning) {
+        localStorage.setItem('panic-mobile-warning-dismissed', 'true');
+        setShowMobileWarning(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [quotaError, globalError, showConcurrentModal, showAuthModal, showMobileWarning, showModal]);
 
   const filteredTokens = activeTokens.filter(t => {
     const q = (searchQuery || '').toLowerCase();
@@ -1332,17 +1366,26 @@ export default function Dashboard() {
   return (
     <div className={styles.dashboard}>
       {quotaError && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setQuotaError(null)}
+        >
+          <div
+            className={`${styles.dialogCard} ${styles.dialogCardWarn}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="quota-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="quota-modal-title" className={`${styles.dialogTitle} ${styles.dialogTitleWarn}`}>
               {t("⚠️ QUOTA EXCEEDED")}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p className={styles.dialogBody}>
               {t("Your Edge Compute Quota has been exhausted. To prevent abuse, the free tier has been restricted.")}<br/><br/>
               {t("Reason:")} {localizeText(t, quotaError)}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => setQuotaError(null)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
+            <div className={styles.dialogActions}>
+              <button type="button" onClick={() => setQuotaError(null)} className={styles.dialogBtnWarn}>
                 {t("DISMISS")}
               </button>
             </div>
@@ -1351,18 +1394,27 @@ export default function Dashboard() {
       )}
 
       {globalError && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setGlobalError(null)}
+        >
+          <div
+            className={`${styles.dialogCard} ${styles.dialogCardWarn}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="global-error-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="global-error-modal-title" className={`${styles.dialogTitle} ${styles.dialogTitleWarn}`}>
               ⚠️ {localizeText(t, globalError.title)}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p className={styles.dialogBody}>
               {globalError.tokenError
                 ? t("Failed to generate token: {error}", { error: localizeText(t, globalError.tokenError) })
                 : localizeText(t, globalError.message)}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => setGlobalError(null)} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
+            <div className={styles.dialogActions}>
+              <button type="button" onClick={() => setGlobalError(null)} className={styles.dialogBtnWarn}>
                 {t("DISMISS")}
               </button>
             </div>
@@ -1371,19 +1423,32 @@ export default function Dashboard() {
       )}
 
       {showConcurrentModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(255,165,0,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#ffa500', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => setShowConcurrentModal(false)}
+        >
+          <div
+            className={`${styles.dialogCard} ${styles.dialogCardWarn}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="concurrent-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="concurrent-modal-title" className={`${styles.dialogTitle} ${styles.dialogTitleWarn}`}>
               {t("⚠️ CONCURRENT TOKEN CAP EXCEEDED")}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            <p className={styles.dialogBody}>
               {t("Each developer account can hold up to 5 active experiment tokens. Revoke an unused token before creating another.")}
             </p>
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => {
-                setShowConcurrentModal(false);
-                activeTokensRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-              }} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(255,165,0,0.1)', color: '#ffa500', border: '1px solid rgba(255,165,0,0.3)', cursor: 'pointer', fontWeight: 600 }}>
+            <div className={styles.dialogActions}>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowConcurrentModal(false);
+                  activeTokensRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }}
+                className={styles.dialogBtnWarn}
+              >
                 {t("MANAGE ACTIVE TOKENS")}
               </button>
             </div>
@@ -1391,24 +1456,43 @@ export default function Dashboard() {
         </div>
       )}
       {showAuthModal && (
-        <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(10px)' }}>
-          <div style={{ background: '#111', border: '1px solid rgba(56,189,248,0.5)', borderRadius: '16px', padding: '32px', maxWidth: '500px', width: '90%', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' }}>
-            <h2 style={{ display: 'flex', alignItems: 'center', gap: '12px', color: '#38bdf8', fontSize: '1.25rem', margin: '0 0 16px 0' }}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => { setShowAuthModal(false); setAuthLoginError(null); }}
+        >
+          <div
+            className={`${styles.dialogCard} ${styles.dialogCardInfo}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="auth-modal-title" className={`${styles.dialogTitle} ${styles.dialogTitleInfo}`}>
               <Lock size={20} /> {t("Authentication Required")}
             </h2>
-            <p style={{ color: '#a1a1aa', fontSize: '0.95rem', lineHeight: 1.6, marginBottom: authLoginError ? '12px' : '24px' }}>
+            <p className={styles.dialogBody} style={{ marginBottom: authLoginError ? '12px' : undefined }}>
               {t("You are viewing the read-only sandbox. Sign in via GitHub to mint experiment tokens and run authorized HTTP tests.")}
             </p>
             {authLoginError && (
-              <p style={{ color: '#f87171', fontSize: '0.85rem', marginBottom: '16px' }}>
+              <p role="alert" className={styles.dialogInlineError}>
                 {localizeText(t, authLoginError)}
               </p>
             )}
-            <div style={{ display: 'flex', gap: '12px', justifyContent: 'flex-end' }}>
-              <button onClick={() => { setShowAuthModal(false); setAuthLoginError(null); }} style={{ padding: '10px 16px', borderRadius: '8px', background: 'transparent', color: '#94a3b8', border: '1px solid #333', cursor: 'pointer', fontWeight: 600 }}>
+            <div className={styles.dialogActions}>
+              <button
+                type="button"
+                onClick={() => { setShowAuthModal(false); setAuthLoginError(null); }}
+                className={styles.dialogBtnSecondary}
+              >
                 {t("Cancel")}
               </button>
-              <button onClick={handleDashboardLogin} disabled={isSigningIn} style={{ padding: '10px 16px', borderRadius: '8px', background: 'rgba(56,189,248,0.1)', color: '#38bdf8', border: '1px solid rgba(56,189,248,0.3)', cursor: isSigningIn ? 'wait' : 'pointer', fontWeight: 600, opacity: isSigningIn ? 0.7 : 1 }}>
+              <button
+                type="button"
+                onClick={handleDashboardLogin}
+                disabled={isSigningIn}
+                className={styles.dialogBtnInfo}
+                style={{ cursor: isSigningIn ? 'wait' : 'pointer', opacity: isSigningIn ? 0.7 : 1 }}
+              >
                 {isSigningIn ? t("Verifying Security...") : t("Continue with GitHub")}
               </button>
             </div>
@@ -1418,32 +1502,34 @@ export default function Dashboard() {
 
       {/* Main Grid Layout */}
       {showMobileWarning && (
-        <div style={{
-          position: 'fixed', top: 0, left: 0, width: '100vw', height: '100vh',
-          background: 'rgba(0,0,0,0.85)', backdropFilter: 'blur(12px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999, padding: '24px'
-        }}>
-          <div style={{
-            background: 'rgba(15, 23, 42, 0.8)', border: '1px solid rgba(255, 255, 255, 0.1)',
-            borderRadius: '16px', padding: '32px', textAlign: 'center', maxWidth: '400px',
-            boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
-          }}>
-            <MonitorSmartphone size={48} color="#94a3b8" style={{ margin: '0 auto 16px auto' }} />
-            <h2 style={{ margin: '0 0 12px 0', fontSize: '20px', letterSpacing: '1px', textTransform: 'uppercase' }}>{t("Desktop Recommended")}</h2>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.6, marginBottom: '24px' }}>
+        <div
+          className={styles.modalOverlay}
+          onClick={() => {
+            localStorage.setItem('panic-mobile-warning-dismissed', 'true');
+            setShowMobileWarning(false);
+          }}
+        >
+          <div
+            className={`${styles.dialogCard} ${styles.dialogCardCentered}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mobile-warning-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <MonitorSmartphone size={44} style={{ margin: '0 auto 14px auto', color: 'var(--text-secondary)' }} />
+            <h2 id="mobile-warning-title" className={styles.dialogTitle} style={{ justifyContent: 'center', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
+              {t("Desktop Recommended")}
+            </h2>
+            <p className={styles.dialogBody}>
               {t("The console is optimized for desktop displays. Advanced configuration panels have less space on mobile devices.")}
             </p>
-            <button 
+            <button
+              type="button"
               onClick={() => {
                 localStorage.setItem('panic-mobile-warning-dismissed', 'true');
                 setShowMobileWarning(false);
               }}
-              style={{
-                background: '#1e293b', color: '#e2e8f0', border: '1px solid rgba(255,255,255,0.1)',
-                padding: '12px 24px', borderRadius: '8px', fontWeight: 600, width: '100%',
-                cursor: 'pointer', transition: 'all 0.2s', textTransform: 'uppercase', letterSpacing: '1px'
-              }}
+              className={styles.dialogBtnPrimary}
             >
               {t("Continue Anyway")}
             </button>
@@ -1468,15 +1554,15 @@ export default function Dashboard() {
             className={`${styles.card} ${styles.controlPlaneCard} ${isSimulating ? styles.controlPlaneCardSimulating : ''}`}
             style={highlightAutofill ? { boxShadow: '0 0 20px 4px rgba(16, 185, 129, 0.6)', transition: 'box-shadow 0.3s ease-in-out' } : { transition: 'box-shadow 0.5s ease-in-out' }}
           >
-            <div className={styles.cardHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div className={styles.cardHeader}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                 {t("Control Plane")} <div className={styles.blinkDot} />
               </div>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <button className={styles.quickDemoBtn} onClick={() => setIsAiAutofillOpen(true)}>
+              <div className={styles.cardHeaderActions}>
+                <button type="button" className={styles.quickDemoBtn} onClick={() => setIsAiAutofillOpen(true)}>
                   <Sparkles size={14} fill="currentColor" /> {t("AI-assisted editing")}
                 </button>
-                <button className={styles.quickDemoBtn} onClick={handleQuickDemo}>
+                <button type="button" className={styles.quickDemoBtn} onClick={handleQuickDemo}>
                   <Zap size={14} fill="currentColor" /> {t("Quick Demo")}
                 </button>
               </div>
@@ -1507,6 +1593,7 @@ export default function Dashboard() {
                       className={styles.prefixSelect}
                       size="large"
                       iconOnlyTrigger={true}
+                      ariaLabel={t("Target Scope")}
                     />
                     <input 
                       type="text" 
@@ -1541,10 +1628,11 @@ export default function Dashboard() {
                         }}
                         className={isFlashing ? styles.inputFlash : ''}
                         size="large"
+                        ariaLabel={t("Token TTL")}
                       >
                         {ttl === 'custom' && (
-                          <div style={{ padding: '12px 16px', borderTop: '1px solid var(--dash-input-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'rgba(255,255,255,0.04)' }}>
-                            <span style={{ fontSize: '0.85rem', color: '#cbd5e1', fontWeight: 500 }}>
+                          <div style={{ padding: '12px 16px', borderTop: '1px solid var(--dash-input-border)', display: 'flex', alignItems: 'center', gap: '12px', background: 'var(--dash-input-bg)' }}>
+                            <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
                               {customTtlSeconds !== null ? t("Hours (~{minutes}m):", { minutes: Math.round(customTtlSeconds / 60) }) : t("Hours:")}
                             </span>
                             <input 
@@ -1634,34 +1722,39 @@ export default function Dashboard() {
                       <div className={styles.latencyCol}>
                         <div className={styles.latencyTitle}>{t("Algorithm & Parameters")}</div>
                         <div style={{ maxWidth: '650px', display: 'flex', flexDirection: 'column', gap: '20px', marginTop: '4px' }}>
-                          <div className={styles.latencyControlRow} style={{ alignItems: 'center' }}>
-                          <div className={styles.latencyLabel} style={{ minWidth: '85px' }}>{t("Distribution")}</div>
-                          <div style={{ width: '110px' }}>
-                            <CustomSelect 
-                              options={distOptions}
-                              value={distribution}
-                              onChange={(val) => { clearGeneratedToken(); setDistribution(val as 'Uniform' | 'Normal' | 'Spikes'); }}
-                              className={isFlashing ? styles.inputFlash : ''}
-                            />
+                          <div className={styles.latencyControlRow}>
+                          <div className={styles.latencyPairGroup}>
+                            <div className={styles.latencyLabel}>{t("Distribution")}</div>
+                            <div style={{ width: '120px' }}>
+                              <CustomSelect
+                                options={distOptions}
+                                value={distribution}
+                                onChange={(val) => { clearGeneratedToken(); setDistribution(val as 'Uniform' | 'Normal' | 'Spikes'); }}
+                                className={isFlashing ? styles.inputFlash : ''}
+                                ariaLabel={t("Distribution")}
+                              />
+                            </div>
                           </div>
 
-                          <div style={{ flex: 1 }} />
+                          <div className={styles.latencyRowSpacer} />
 
-                          <div className={styles.latencyLabel} style={{ minWidth: 'auto', whiteSpace: 'nowrap', marginRight: '8px' }}>{t("Packet Loss")}</div>
-                          <div className={styles.inputWithUnit}>
-                            <input 
-                              type="number" 
-                              min="0" max="100"
-                              value={packetLoss}
-                              onChange={(e) => {
-                                clearGeneratedToken();
-                                const val = e.target.value;
-                                setPacketLoss(val === '' ? '' : Number(val));
-                              }}
-                              className={`${styles.latencyInput} ${isFlashing ? styles.inputFlash : ''}`}
-                              style={{ width: '110px', textAlign: 'left', borderColor: (packetLoss !== '' && (!Number.isInteger(Number(packetLoss)) || Number(packetLoss) < 0 || Number(packetLoss) > 100)) ? '#ef4444' : undefined }}
-                            />
-                            <span className={styles.unitLabel} style={{ display: 'inline-block', width: '20px' }}>%</span>
+                          <div className={styles.latencyPairGroup}>
+                            <div className={styles.latencyLabel} style={{ minWidth: 'auto', whiteSpace: 'nowrap' }}>{t("Packet Loss")}</div>
+                            <div className={styles.inputWithUnit}>
+                              <input
+                                type="number"
+                                min="0" max="100"
+                                value={packetLoss}
+                                onChange={(e) => {
+                                  clearGeneratedToken();
+                                  const val = e.target.value;
+                                  setPacketLoss(val === '' ? '' : Number(val));
+                                }}
+                                className={`${styles.latencyInput} ${isFlashing ? styles.inputFlash : ''}`}
+                                style={{ width: '110px', textAlign: 'left', borderColor: (packetLoss !== '' && (!Number.isInteger(Number(packetLoss)) || Number(packetLoss) < 0 || Number(packetLoss) > 100)) ? '#ef4444' : undefined }}
+                              />
+                              <span className={styles.unitLabel} style={{ display: 'inline-block', width: '20px' }}>%</span>
+                            </div>
                           </div>
                         </div>
 
@@ -1690,7 +1783,7 @@ export default function Dashboard() {
 
                         <div className={styles.latencyControlRow}>
                           <div className={styles.latencyLabel}>{t("Network Jitter")}</div>
-                          <div style={{flex: 1}} />
+                          <div className={styles.latencyRowSpacer} />
                           <div className={styles.inputWithUnit} style={{ flexDirection: 'column', alignItems: 'flex-end' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                               <input 
@@ -1797,19 +1890,7 @@ export default function Dashboard() {
                 <Link
                   href="/logs"
                   title={t("View Full Audit Logs")}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '4px',
-                    fontSize: '11px',
-                    fontWeight: 500,
-                    color: 'var(--text-secondary, #94a3b8)',
-                    textDecoration: 'none',
-                    padding: '3px 8px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    background: 'rgba(255, 255, 255, 0.03)'
-                  }}
+                  className={styles.auditConsoleLink}
                 >
                   <Activity size={12} />
                   <span>{t("Audit Console ↗")}</span>
@@ -1849,8 +1930,18 @@ export default function Dashboard() {
               <div className={`${styles.terminalContainer} ${isSimulating ? styles.terminalContainerSimulating : styles.terminalContainerNormal}`}>
                 <div className={styles.codeBlock} style={{ overflowY: generatedToken ? 'auto' : 'hidden', color: nxDomainTriggered ? '#f87171' : '#94a3b8' }}>
                   {generatedToken && (
-                    <button className={`${styles.copyBtn} ${copied ? styles.copied : ''}`} onClick={() => handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"`)}>
-                      {copied ? <><Check size={14} /> {t("Copied")}</> : <><Copy size={14} /> {t("Copy")}</>}
+                    <button
+                      type="button"
+                      className={`${styles.copyBtn} ${copyStatus === 'copied' ? styles.copied : ''}`}
+                      onClick={() => void handleCopy(`export PANIC_TOKEN="${generatedToken}"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"`)}
+                    >
+                      {copyStatus === 'copied' ? (
+                        <><Check size={14} /> {t("Copied")}</>
+                      ) : copyStatus === 'failed' ? (
+                        <>{t("Copy failed")}</>
+                      ) : (
+                        <><Copy size={14} /> {t("Copy")}</>
+                      )}
                     </button>
                   )}
                   
@@ -1937,7 +2028,7 @@ export default function Dashboard() {
 
             {/* AIOps Sandbox UI */}
             <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid var(--dash-card-border)' }}>
-              <div style={{ display: 'flex', gap: '40px', alignItems: 'flex-start' }}>
+              <div className={styles.aiopsLayout}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: '11px', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600, marginBottom: '16px' }}>
                     {t("AIOps What-If Simulation")}
@@ -2157,7 +2248,7 @@ export default function Dashboard() {
 
                 {/* Post Mortem Panel */}
                 {isSimulating && (
-                  <div style={{ width: '400px', flexShrink: 0 }}>
+                  <div className={styles.postMortemWrap}>
                     <PostMortemPanel stats={postMortemStats} onClear={() => setPostMortemStats({
                       fastFailCount: 0,
                       mutilationCount: 0,
@@ -2186,7 +2277,7 @@ export default function Dashboard() {
         {!isSimulating && (
           <div className={styles.gridBottom} ref={activeTokensRef}>
             <div className={styles.card}>
-              <div className={styles.cardHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div className={styles.cardHeader}>
                 <span>{t("Active Edge Tokens")}</span>
                 <div className={styles.searchBox}>
                   <Search size={14} className={styles.searchIcon} />
@@ -2202,6 +2293,19 @@ export default function Dashboard() {
                   />
                 </div>
               </div>
+
+              {revokeError && (
+                <div role="alert" className={styles.revokeAlertBanner}>
+                  <span>{localizeText(t, revokeError)}</span>
+                  <button
+                    type="button"
+                    className={styles.revokeAlertDismiss}
+                    onClick={() => setRevokeError(null)}
+                  >
+                    {t("Dismiss")}
+                  </button>
+                </div>
+              )}
               
               {filteredTokens.length > 0 ? (
                 <div className={styles.tableContainer}>
@@ -2223,13 +2327,20 @@ export default function Dashboard() {
                         <td className={styles.tokenCell}>
                           {token.tokenHint}
                         </td>
-                        <td className={styles.tokenCell} style={{ cursor: 'pointer' }} onClick={() => handleCopyTarget(token.id, token.target)} title={t("Click to copy target")}>
-                          {token.target}
-                          {copiedTargetId === token.id ? (
-                            <Check size={12} color="#10b981" style={{ marginLeft: '6px' }} />
-                          ) : (
-                            <Copy size={12} style={{ opacity: 0.5, marginLeft: '6px' }} />
-                          )}
+                        <td className={styles.tokenCell}>
+                          <button
+                            type="button"
+                            className={styles.copyTargetBtn}
+                            onClick={() => void handleCopyTarget(token.id, token.target)}
+                            title={t("Click to copy target")}
+                          >
+                            <span>{token.target}</span>
+                            {copiedTargetId === token.id ? (
+                              <Check size={12} color="#10b981" />
+                            ) : (
+                              <Copy size={12} style={{ opacity: 0.5 }} />
+                            )}
+                          </button>
                         </td>
                         <td className={styles.faultCell}>{renderFaultBadges(token.fault, isInactive, t)}</td>
                         <td title={t("Last used: {time}", { time: token.issuedAtFull })}>{token.issuedAt}</td>
@@ -2304,11 +2415,17 @@ export default function Dashboard() {
 
       {/* Show Once Modal */}
       {showModal && (
-        <div className={styles.modalOverlay}>
-          <div className={styles.modalContent}>
-            <div className={styles.modalTitle}>{t("Critical Payload")}</div>
+        <div className={styles.modalOverlay} onClick={() => setShowModal(false)}>
+          <div
+            className={styles.modalContent}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="show-once-modal-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 id="show-once-modal-title" className={styles.modalTitle}>{t("Critical Payload")}</h2>
             <div className={styles.modalWarning}>
-              {t("Make sure to copy your personal access token now.")}<br/>
+              {t("Make sure to copy your experiment token now.")}<br/>
               <strong>{t("You won't be able to see it again!")}</strong>
               {mintedModalContext?.stale && (
                 <div style={{ marginTop: '8px', color: '#f59e0b', fontSize: '0.85rem' }}>
@@ -2318,12 +2435,22 @@ export default function Dashboard() {
             </div>
             
             <div className={styles.modalTokenBox}>
-              <button className={`${styles.copyBtn} ${modalCopied ? styles.copied : ''}`} onClick={() => handleCopy(latestFullToken, true)}>
-                {modalCopied ? <><Check size={14} /> {t("Copied")}</> : <><Copy size={14} /> {t("Copy")}</>}
+              <button
+                type="button"
+                className={`${styles.copyBtn} ${modalCopyStatus === 'copied' ? styles.copied : ''}`}
+                onClick={() => void handleCopy(latestFullToken, true)}
+              >
+                {modalCopyStatus === 'copied' ? (
+                  <><Check size={14} /> {t("Copied")}</>
+                ) : modalCopyStatus === 'failed' ? (
+                  <>{t("Copy failed")}</>
+                ) : (
+                  <><Copy size={14} /> {t("Copy")}</>
+                )}
               </button>{latestFullToken}
             </div>
 
-            <button className={styles.modalClose} onClick={() => setShowModal(false)}>
+            <button type="button" className={styles.modalClose} onClick={() => setShowModal(false)}>
               {t("I have copied it safely")}
             </button>
           </div>

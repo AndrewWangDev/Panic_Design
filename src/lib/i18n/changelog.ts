@@ -31,6 +31,30 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     typeLabels: {"Feature":"Feature","Bugfix":"Bugfix","Security":"Security","Tooling":"Tooling"},
     releases: [
       {
+        version: "v2.3.4",
+        title: "Animated topology diagram and responsive UI polish",
+        date: "December 22, 2026",
+        changes: [
+          {
+            type: "Feature",
+            text: "API Docs animate request and response flow across the W1 → W2 → W3 experiment topology and adapt tables and split panels cleanly to tablets and phones.",
+            reference: { label: "API Docs", href: "/docs" },
+          },
+          {
+            type: "Feature",
+            text: "Custom dropdowns, navigation menus, and modal dialogs support full keyboard navigation, visible focus rings, Escape dismissal, and clearer light-mode contrast across the console.",
+          },
+          {
+            type: "Bugfix",
+            text: "Replaced browser alert and confirm popups with inline error banners and a two-step confirmation before revoking a Developer API Key. Clipboard actions report failures instead of falsely showing copied.",
+          },
+          {
+            type: "Bugfix",
+            text: "Audit Logs separate fetch failures from empty states with an inline retry action, unify source labels across filters and rows, and allow clicking any Ray ID to copy the full value.",
+          },
+        ],
+      },
+      {
         version: "v2.3.3",
         title: "What-if and AI-assisted editing",
         date: "December 21, 2026",
@@ -276,6 +300,30 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     viewSource: "查看源码",
     typeLabels: {"Feature":"功能","Bugfix":"修复","Security":"安全","Tooling":"工具"},
     releases: [
+      {
+        version: "v2.3.4",
+        title: "动态拓扑图与多端界面优化",
+        date: "2026 年 12 月 22 日",
+        changes: [
+          {
+            type: "Feature",
+            text: "API 文档中的 W1 → W2 → W3 实验拓扑图以动态流向区分请求与响应，表格和双栏布局同步适配平板与手机窄屏。",
+            reference: { label: "API 文档", href: "/docs" },
+          },
+          {
+            type: "Feature",
+            text: "全站自定义下拉框、导航菜单和弹窗支持完整键盘导航、清晰焦点轮廓、Escape 关闭，并全面提升亮色模式对比度。",
+          },
+          {
+            type: "Bugfix",
+            text: "将浏览器原生弹窗替换为页内错误提示与开发者 API 密钥撤销二次确认；剪贴板复制失败时如实提示，不再误报已复制。",
+          },
+          {
+            type: "Bugfix",
+            text: "审计日志区分加载失败与空状态并提供页内重试，统一筛选与列表中的来源文案，支持点击复制完整 Ray ID。",
+          },
+        ],
+      },
       {
         version: "v2.3.3",
         title: "What-if 与 AI 辅助编辑",

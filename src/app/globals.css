@@ -30,20 +30,28 @@
 :root, [data-theme='dark'] {
   --bg: var(--color-bg-dark);
   --surface: var(--color-surface-dark);
+  --surface-hover: rgba(255, 255, 255, 0.1);
   --surface-border: var(--color-surface-border-dark);
+  --modal-bg: #111114;
+  --modal-overlay: rgba(0, 0, 0, 0.72);
   --text-primary: var(--color-text-primary-dark);
   --text-secondary: var(--color-text-secondary-dark);
   --navbar-bg: rgba(10, 10, 12, 0.95);
+  --focus-ring: #ff5c52;
   color-scheme: dark;
 }
 
 [data-theme='light'] {
   --bg: var(--color-bg-light);
   --surface: var(--color-surface-light);
-  --surface-border: rgba(0, 0, 0, 0.1);
+  --surface-hover: rgba(0, 0, 0, 0.06);
+  --surface-border: rgba(0, 0, 0, 0.12);
+  --modal-bg: #ffffff;
+  --modal-overlay: rgba(15, 23, 42, 0.5);
   --text-primary: var(--color-text-primary-light);
   --text-secondary: var(--color-text-secondary-light);
   --navbar-bg: rgba(255, 255, 255, 0.95);
+  --focus-ring: #dc2626;
   color-scheme: light;
 }
 
@@ -87,6 +95,17 @@ button {
   cursor: pointer;
   font-family: inherit;
   color: inherit;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:not([tabindex="-1"]):focus-visible {
+  outline: 2px solid var(--focus-ring, var(--color-primary));
+  outline-offset: 2px;
 }
 
 ul {
@@ -138,7 +157,7 @@ ul {
 }
 
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-hover);
 }
 
 .back-link {

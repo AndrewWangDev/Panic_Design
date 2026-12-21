@@ -4,9 +4,10 @@ import { useLanguage } from '@/components/LanguageProvider';
 import { localizeText, type MessageKey, type Translate } from '@/lib/i18n';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X } from 'lucide-react';
+import { Activity, RefreshCw, Filter, Search, Terminal, Shield, X, Copy, Check, AlertCircle } from 'lucide-react';
 import CustomSelect from '@/app/dashboard/CustomSelect';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
+import { writeTextToClipboard } from '@/components/AgentSkillModal';
 import { createAuditLogsPoller, type AuditLogsPoller } from '@/lib/auditLogsPoller';
 import styles from './logs.module.css';
 
@@ -46,9 +47,9 @@ interface AuditSummary {
 
 const SOURCE_OPTIONS = [
   { value: 'ALL', label: 'All Sources' },
-  { value: 'WEB_DASHBOARD', label: 'Web Console' },
-  { value: 'AGENT_API', label: 'AI Agent (Codex/API)' },
-  { value: 'DIRECT_DATA_PLANE', label: 'Edge Ingress Gateway' },
+  { value: 'WEB_DASHBOARD', label: 'Web Dashboard' },
+  { value: 'AGENT_API', label: 'AI Agent (API/MCP)' },
+  { value: 'DIRECT_DATA_PLANE', label: 'Edge Gateway' },
 ] satisfies { value: string; label: MessageKey }[];
 
 const FAULT_OPTIONS = [
@@ -209,6 +210,8 @@ export default function AuditLogsPage() {
   const [logs, setLogs] = useState<LogItem[]>([]);
   const [summary, setSummary] = useState<AuditSummary | null>(null);
   const [hasLoadedLogs, setHasLoadedLogs] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [copiedRayId, setCopiedRayId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const isLoading = status === 'loading' || (isLoggedIn && !hasLoadedLogs);
@@ -226,14 +229,22 @@ export default function AuditLogsPage() {
     const poller = createAuditLogsPoller<LogItem, AuditSummary>({
       fetchLogs: async (url, signal) => {
         const res = await fetch(url, { signal });
-        if (!res.ok) return null;
-        return (await res.json()) as {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const payload = (await res.json()) as {
           success?: boolean;
+          error?: string;
           logs?: LogItem[];
           summary?: AuditSummary | null;
         };
+        if (!payload.success) {
+          throw new Error(payload.error || 'Failed to load audit logs');
+        }
+        return payload;
       },
       onData: ({ logs: nextLogs, summary: nextSummary }) => {
+        setFetchError(null);
         setLogs(nextLogs);
         setSummary(nextSummary);
       },
@@ -245,10 +256,12 @@ export default function AuditLogsPage() {
       },
       onError: (err) => {
         console.error('Failed to fetch audit logs:', err);
+        setFetchError("Could not load audit logs");
       },
       onReset: () => {
         setLogs([]);
         setSummary(null);
+        setFetchError(null);
         setHasLoadedLogs(false);
         setIsRefreshing(false);
       },
@@ -290,6 +303,15 @@ export default function AuditLogsPage() {
     if (!isLoggedIn) return;
     void pollerRef.current?.refreshManual();
   }, [isLoggedIn]);
+
+  const handleCopyRayId = useCallback(async (rayId: string) => {
+    const ok = await writeTextToClipboard(rayId);
+    if (!ok) return;
+    setCopiedRayId(rayId);
+    setTimeout(() => {
+      setCopiedRayId((prev) => (prev === rayId ? null : prev));
+    }, 1500);
+  }, []);
 
   if (status === 'loading' || (isLoading && isLoggedIn)) {
     return (
@@ -335,8 +357,9 @@ export default function AuditLogsPage() {
             </p>
           )}
           <button
-            className="btn-primary"
-            style={{ padding: '10px 24px', fontSize: '14px', cursor: isSigningIn ? 'wait' : 'pointer', opacity: isSigningIn ? 0.7 : 1 }}
+            type="button"
+            className={`btn-primary ${styles.signInGateBtn}`}
+            style={{ cursor: isSigningIn ? 'wait' : 'pointer', opacity: isSigningIn ? 0.7 : 1 }}
             disabled={isSigningIn}
             onClick={() => void signInWithTurnstile('/logs')}
           >
@@ -347,7 +370,7 @@ export default function AuditLogsPage() {
     );
   }
 
-  const topHost = summary?.topTargets?.[0]?.target || 'N/A';
+  const topHost = summary?.topTargets?.[0]?.target || '—';
   const topHostCount = summary?.topTargets?.[0]?.count || 0;
 
   return (
@@ -460,6 +483,7 @@ export default function AuditLogsPage() {
             options={SOURCE_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
             value={sourceFilter}
             onChange={(val) => setSourceFilter(val)}
+            ariaLabel={t("Source")}
           />
         </div>
 
@@ -468,6 +492,7 @@ export default function AuditLogsPage() {
             options={FAULT_OPTIONS.map(({ value, label }) => ({ value, label: t(label) }))}
             value={faultFilter}
             onChange={(val) => setFaultFilter(val)}
+            ariaLabel={t("Injected Fault Policy")}
           />
         </div>
 
@@ -494,10 +519,34 @@ export default function AuditLogsPage() {
         </div>
       </div>
 
+      {/* Stale-data refresh error banner */}
+      {fetchError && logs.length > 0 && (
+        <div role="alert" className={styles.errorBanner}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+            <AlertCircle size={15} />
+            {t("Could not refresh audit logs. Showing the last loaded records.")}
+          </span>
+          <button type="button" className={styles.retryBtn} onClick={handleManualRefresh} disabled={isRefreshing}>
+            <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
+            <span>{t("Retry")}</span>
+          </button>
+        </div>
+      )}
+
       {/* Logs Table */}
       <div className={styles.tableCard}>
         <div className={styles.tableContainer}>
-          {logs.length === 0 ? (
+          {fetchError && logs.length === 0 ? (
+            <div role="alert" className={styles.errorState}>
+              <AlertCircle size={36} style={{ margin: '0 auto 12px', color: '#ef4444' }} />
+              <h3>{t("Could not load audit logs")}</h3>
+              <p>{t("Check your connection or try refreshing. Your filters are preserved.")}</p>
+              <button type="button" className={styles.retryBtn} onClick={handleManualRefresh} disabled={isRefreshing}>
+                <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
+                <span>{t("Retry")}</span>
+              </button>
+            </div>
+          ) : logs.length === 0 ? (
             <div className={styles.emptyState}>
               <Terminal size={36} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
               <h3>{t("No matching audit logs found")}</h3>
@@ -546,7 +595,7 @@ export default function AuditLogsPage() {
                       </td>
                       <td>
                         <span className={`${styles.badgeSource} ${sourceClass}`}>
-                          {log.source === 'AGENT_API' ? t("AI Agent") : log.source === 'WEB_DASHBOARD' ? t("Web UI") : t("Edge Ingress")}
+                          {log.source === 'AGENT_API' ? t("AI Agent") : log.source === 'WEB_DASHBOARD' ? t("Web Dashboard") : t("Edge Gateway")}
                         </span>
                       </td>
                       <td className={styles.targetCol} title={log.targetUrl}>
@@ -566,10 +615,25 @@ export default function AuditLogsPage() {
                         )}
                       </td>
                       <td style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-secondary)' }}>
-                        {log.tokenHint || '-'}
+                        {log.tokenHint || '—'}
                       </td>
-                      <td style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: '#64748b' }}>
-                        {log.rayId ? (log.rayId.includes('-') ? log.rayId.split('-')[0].slice(0, 10) + '...' : log.rayId.slice(0, 10) + '...') : '-'}
+                      <td>
+                        {log.rayId ? (
+                          <button
+                            type="button"
+                            className={`${styles.rayIdBtn} ${copiedRayId === log.rayId ? styles.rayIdCopied : ''}`}
+                            onClick={() => void handleCopyRayId(log.rayId!)}
+                            title={`${t("Click to copy full Ray ID")}: ${log.rayId}`}
+                            aria-label={`${t("Click to copy full Ray ID")}: ${log.rayId}`}
+                          >
+                            <span>
+                              {log.rayId.includes('-') ? `${log.rayId.split('-')[0].slice(0, 10)}...` : `${log.rayId.slice(0, 10)}...`}
+                            </span>
+                            {copiedRayId === log.rayId ? <Check size={12} /> : <Copy size={11} style={{ opacity: 0.6 }} />}
+                          </button>
+                        ) : (
+                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: 'var(--text-secondary)' }}>—</span>
+                        )}
                       </td>
                     </tr>
                   );

@@ -104,8 +104,8 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 8px;
   color: #a1a1aa;
-  width: 32px;
-  height: 32px;
+  width: 40px;
+  height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -251,7 +251,8 @@
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 6px;
   color: #e4e4e7;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 7px 12px;
   font-size: 0.78rem;
   font-weight: 600;
   display: inline-flex;
@@ -354,12 +355,24 @@
   }
 
   .tabs {
-    padding: 6px 12px 0;
+    padding: 8px 12px;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
   }
 
   .tab {
-    padding: 9px 10px;
-    font-size: 0.8rem;
+    padding: 8px 10px;
+    min-height: 36px;
+    font-size: 0.78rem;
+    border-radius: 6px;
+    border-bottom: none;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .activeTab {
+    border-color: rgba(16, 185, 129, 0.55);
+    background: rgba(16, 185, 129, 0.12);
   }
 
   .body {
@@ -375,9 +388,164 @@
 
   .copyBtn {
     align-self: flex-end;
+    min-height: 40px;
   }
 
   .footer {
     padding: 12px 16px;
+  }
+}
+
+/* Light theme overrides */
+:global([data-theme='light']) .overlay {
+  background: rgba(15, 23, 42, 0.5);
+}
+
+:global([data-theme='light']) .modal {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 25px 60px rgba(15, 23, 42, 0.2);
+  color: #18181b;
+}
+
+:global([data-theme='light']) .header {
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+:global([data-theme='light']) .badge {
+  color: #047857;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(5, 150, 105, 0.25);
+}
+
+:global([data-theme='light']) .title {
+  color: #18181b;
+}
+
+:global([data-theme='light']) .subtitle {
+  color: #52525b;
+}
+
+:global([data-theme='light']) .closeBtn {
+  background: #f4f4f5;
+  border-color: rgba(15, 23, 42, 0.12);
+  color: #3f3f46;
+}
+
+:global([data-theme='light']) .closeBtn:hover {
+  background: #e4e4e7;
+  color: #09090b;
+}
+
+:global([data-theme='light']) .tabs {
+  background: #f8fafc;
+  border-bottom-color: rgba(15, 23, 42, 0.08);
+}
+
+:global([data-theme='light']) .tab {
+  color: #52525b;
+}
+
+:global([data-theme='light']) .tab:hover {
+  color: #18181b;
+}
+
+:global([data-theme='light']) .activeTab {
+  color: #09090b;
+  border-bottom-color: #059669;
+}
+
+:global([data-theme='light']) .body {
+  background: #ffffff;
+}
+
+:global([data-theme='light']) .body code,
+:global([data-theme='light']) .footer code {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+:global([data-theme='light']) .tabDesc {
+  color: #3f3f46;
+}
+
+:global([data-theme='light']) .codeLabel {
+  color: #52525b;
+}
+
+:global([data-theme='light']) .codeBox {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+:global([data-theme='light']) .codeBox:hover {
+  border-color: rgba(15, 23, 42, 0.24);
+}
+
+:global([data-theme='light']) .codeText {
+  color: #0369a1;
+}
+
+:global([data-theme='light']) .copyBtn {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #18181b;
+}
+
+:global([data-theme='light']) .copyBtn:hover {
+  background: #f4f4f5;
+  color: #09090b;
+  border-color: rgba(15, 23, 42, 0.28);
+}
+
+:global([data-theme='light']) .copiedBtn {
+  background: #ecfdf5 !important;
+  color: #047857 !important;
+  border-color: #6ee7b7 !important;
+}
+
+:global([data-theme='light']) .copyFailedBtn {
+  background: #fffbeb !important;
+  color: #b45309 !important;
+  border-color: #fcd34d !important;
+}
+
+:global([data-theme='light']) .tipBox {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.16);
+  color: #52525b;
+}
+
+:global([data-theme='light']) .tipBox strong {
+  color: #18181b;
+}
+
+:global([data-theme='light']) .footer {
+  background: #f8fafc;
+  border-top-color: rgba(15, 23, 42, 0.08);
+}
+
+:global([data-theme='light']) .footerNote {
+  color: #52525b;
+}
+
+:global([data-theme='light']) .docsLink {
+  color: #1d4ed8;
+}
+
+:global([data-theme='light']) .docsLink:hover {
+  color: #1e40af;
+}
+
+@media (max-width: 640px) {
+  :global([data-theme='light']) .tab {
+    border-color: rgba(15, 23, 42, 0.12);
+    background: #ffffff;
+  }
+
+  :global([data-theme='light']) .activeTab {
+    border-color: #059669;
+    background: #ecfdf5;
+    color: #065f46;
   }
 }
