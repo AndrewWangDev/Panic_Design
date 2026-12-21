@@ -5,6 +5,7 @@ import { auth } from '@/auth';
 import { validateAIOpsResponse } from '@/lib/ai-schema';
 import { validateSameOrigin } from '@/lib/security';
 import { getWhatIfRelocations, preserveWhatIfRunCoordinates } from '@/lib/what-if-relocation';
+import { INVALID_WHAT_IF_JSON } from '@/lib/what-if-scenario';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,7 +111,8 @@ export async function POST(req: Request) {
 
     timing.start('prompt');
     const allowedNodes = getWhatIfRelocations(instruction);
-    const narrativeLanguage = getAiNarrativeLanguage(req, instruction) === 'zh-CN'
+    const locale = getAiNarrativeLanguage(req, instruction);
+    const narrativeLanguage = locale === 'zh-CN'
       ? 'Use Simplified Chinese for explanations, labels, analysis, and recommendations. 示例：超时增多可能降低请求成功率。保留 JSON 字段、枚举和标识符。'
       : 'Use English for explanations, labels, analysis, and recommendations. Example: More timeouts may reduce the request success rate. Keep JSON keys, enums, and identifiers unchanged.';
     const systemPrompt = `You are a strict AIOps Chaos Engineering Engine. Output only compact JSON on one line, with no Markdown. Keep every key. ${narrativeLanguage} Keep field names and enum values unchanged. Use one influence item and one short sentence per narrative field (at most 15 English words or 25 Chinese characters).
@@ -123,10 +125,10 @@ RULES:
 
 5. MAP_DATA LOGIC (CRITICAL):
 - Allowed coordinate overrides: ${[...allowedNodes].join(', ') || 'none'}. Return null for every unlisted node. A permitted node may have coordinates only for its requested destination. On LOGICAL_CONFLICT, return null for all three.
-- T1, T2, T3: T1 is latency from Client Ingress PoP (W1) to Edge (W2). T2 is Edge execution latency. A stated target latency ("set gateway latency to 120 ms", "网关延迟为 120 毫秒") means T2=120. Add milliseconds to baseline T2 only when the instruction explicitly asks for an increase by that amount ("add 120 ms", "额外增加 120 毫秒"). T3 is latency from Edge (W2) to Upstream (W3). If traffic is blocked between W2 and W3, set T3=0 and both flag_2 and flag_route_2=true. If blocked between W1 and W2, set T1=0 and both flag_1 and flag_route_1=true.
+- T1, T2, T3: T1 and T3 are segment RTTs. Use baseline t1_rtt and t3_rtt for unchanged routes, or null if unknown. Baseline telemetry.t1 and telemetry.t3 are one-way estimates. T2 is Edge execution latency. "Set gateway latency to 120 ms" or "网关延迟为 120 毫秒" means T2=120. "Add 120 ms" or "额外增加 120 毫秒" means baseline T2 plus 120 ms. If traffic is blocked between W2 and W3, set T3=0 and both flag_2 and flag_route_2=true. If blocked between W1 and W2, set T1=0 and both flag_1 and flag_route_1=true, with no later gateway block. A missing or zero measurement alone is insufficient to infer a block.
 - flags:
-  * flag_1: Traffic terminates at Client Ingress PoP (W1). Generally false, unless explicitly mentioned as a client fault or T1=0.
-  * flag_2: Traffic terminates at Edge (W2). Set true for a specified loss hit, 100% packet loss, or an application layer error (502/504/429/444). For a scenario with 0 < packetLoss < 100 and no specified hit, show the forwarding path for surviving requests: keep T3 positive if the baseline has a path and set flag_2=false.
+  * flag_1: Traffic terminates at Client Ingress PoP (W1). Set true only when the scenario blocks this hop.
+  * flag_2: Traffic terminates at Edge (W2). Set true for a specified loss hit, 100% packet loss, or an application layer error (502/504/429/444). These early responses skip injected delay, so use T2=0. For 0 < packetLoss < 100 and no specified hit, show the forwarding path for surviving requests: keep T3 positive if the baseline has a path and set flag_2=false.
   * flag_route_1: Traffic blocked on the path from W1 to W2. If you set flag_1=true, you MUST set flag_route_1=true. Otherwise, it MUST be false.
   * flag_route_2: Traffic blocked on the path from W2 to W3. If you set flag_2=true, you MUST set flag_route_2=true. Otherwise, it MUST be false.
 
@@ -145,9 +147,9 @@ JSON SCHEMA (ONLY OUTPUT THIS EXACT STRUCTURE):
   "warning_code": "LOGICAL_CONFLICT" | "CORRECTION_WARNING" | null,
   "warning_message": string | null,
   "map_data": {
-    "T1": number,
-    "T2": number,
-    "T3": number,
+    "T1": number | null,
+    "T2": number | null,
+    "T3": number | null,
     "W1": [longitude, latitude] | null (Use null to keep baseline),
     "W2": [longitude, latitude] | null (Use null to keep baseline),
     "W3": [longitude, latitude] | null (Use null to keep baseline),
@@ -165,7 +167,7 @@ JSON SCHEMA (ONLY OUTPUT THIS EXACT STRUCTURE):
     "w1Colo": string (New colo if W1 moved, otherwise empty),
     "w2Colo": string (New colo if W2 moved, otherwise empty),
     "w3Ip": string (New IP if W3 moved, otherwise empty),
-    "packetLoss": string (ONLY the AFTER value. e.g. "50%"),
+    "packetLoss": string (Configured simulated loss probability, e.g. "50%", or empty if unknown or inapplicable),
     "influence": [
       {
         "object": string,
@@ -246,7 +248,7 @@ ${narrativeLanguage}
       console.info('[AIOps] Model output lacked valid JSON, classified as OUT_OF_SCOPE');
       parsedJson = {
         error_code: "OUT_OF_SCOPE",
-        error_message: "The Engine rejected a malformed or conversational response.",
+        error_message: INVALID_WHAT_IF_JSON,
         warning_code: null,
         warning_message: null,
         map_data: null,
@@ -255,7 +257,9 @@ ${narrativeLanguage}
     }
 
     timing.start('validate');
-    const validatedResponse = preserveWhatIfRunCoordinates(validateAIOpsResponse(parsedJson), allowedNodes);
+    const validatedResponse = preserveWhatIfRunCoordinates(
+      validateAIOpsResponse(parsedJson, { baseline, instruction, locale }), allowedNodes,
+    );
     return timing.json(validatedResponse);
 
   } catch (error: unknown) {

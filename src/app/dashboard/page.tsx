@@ -9,8 +9,10 @@ import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
 import AiFormEditor from './AiFormEditor';
 import type { AiFormState } from './ai-form';
-import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from './what-if';
-import WorldMap, { type AiMapData } from '@/components/WorldMap';
+import { createWhatIfRunSnapshot, getWhatIfErrorMessage, type WhatIfRunSnapshot } from './what-if';
+import WorldMap from '@/components/WorldMap';
+import type { AIOpsResponse } from '@/lib/ai-schema';
+import { isWhatIfOutputError } from '@/lib/what-if-scenario';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 import {
   aiMinutesToWebTtlState,
@@ -79,32 +81,11 @@ interface TelemetryMetrics {
   status?: number;
   isNxDomain?: boolean;
   isAuthError?: boolean;
+  bodyReadFailed?: boolean;
   [key: string]: unknown;
 }
 
 type TestLogEntry = string | { type: 'payload'; content: string };
-
-interface AiOpsInsight {
-  sloBudgetImpact?: string;
-  w1Colo?: string;
-  w2Colo?: string;
-  w3Ip?: string;
-  packetLoss?: string;
-  secondaryRisks?: string;
-  suggestion?: string;
-  influence?: Array<{ object?: string; severity?: string; content?: string }>;
-  [key: string]: unknown;
-}
-
-interface AiOpsResult {
-  error?: string;
-  error_code?: string;
-  error_message?: string;
-  warning_code?: string | null;
-  warning_message?: string | null;
-  map_data?: AiMapData | null;
-  insight?: AiOpsInsight | null;
-}
 
 const syntaxHighlight = (json: string) => {
   const sanitized = json
@@ -216,7 +197,7 @@ const LoadingCycleText = () => {
   return <span>{t(steps[stepIdx])}</span>;
 };
 
-const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: (isFirst: boolean) => void, onTelemetryReceived?: (data: TelemetryMetrics) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: () => number, onTelemetryReceived: (runId: number, data: TelemetryMetrics | null) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
   const { t } = useLanguage();
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
@@ -279,7 +260,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
     const testId = Date.now();
     activeTestIdRef.current = testId;
 
-    onSimulationStart(isFirst);
+    const runId = onSimulationStart();
     setTestState('testing');
     setTestLogs([
       '> Initiating TLS handshake with gateway.andrewwangdev.com...',
@@ -348,42 +329,33 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
       const isGatewayRejection = !!data.isAuthError;
       const isGatewayOffline = !!data.isGatewayError && !data.isAuthError && !isNxDomain;
 
-      if (isGatewayRejection || isGatewayOffline) {
-        if (onTelemetryReceived) {
-          onTelemetryReceived({
-            w1: null,
-            w1Source: 'missing',
-            w2: null,
-            w3: null,
-            w1_colo: 'UNKNOWN',
-            status: data.status,
-            isAuthError: isGatewayRejection,
-            isNxDomain: false
-          });
-        }
-      } else if (onTelemetryReceived && data.telemetry) {
-        const resolvedExecutedFault =
-          typeof data.executedFault === 'string'
-            ? data.executedFault
-            : (typeof data.telemetry.executedFault === 'string' ? data.telemetry.executedFault : null);
-        onTelemetryReceived({
+      if (!isGatewayRejection && !isGatewayOffline && data.telemetry) {
+        onTelemetryReceived(runId, {
           ...data.telemetry,
-          executedFault: resolvedExecutedFault,
+          executedFault: typeof data.executedFault === 'string' ? data.executedFault : data.telemetry.executedFault,
           totalLatency: data.totalLatency,
           status: data.status,
           responseBody: data.responseBody,
           chaosReason: data.chaosReason,
-          isNxDomain
+          resolvedIp: data.resolvedIp,
+          mutilatedStrategy: typeof data.mutilatedStrategy === 'string' ? data.mutilatedStrategy : data.telemetry.mutilatedStrategy,
+          bodyReadFailed,
+          isNxDomain,
         });
-      } else if (onTelemetryReceived && isNxDomain) {
-        onTelemetryReceived({
+      } else if (isGatewayRejection || isGatewayOffline || isNxDomain) {
+        onTelemetryReceived(runId, {
           w1: null,
           w1Source: 'missing',
           w2: null,
           w3: null,
           w1_colo: 'UNKNOWN',
-          isNxDomain: true
+          status: data.status,
+          bodyReadFailed,
+          isAuthError: isGatewayRejection,
+          isNxDomain,
         });
+      } else {
+        onTelemetryReceived(runId, null);
       }
       
       const t1_latency = Math.round((realTelemetry.t1 ?? 0) * 2);
@@ -556,6 +528,7 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
     } catch (e: unknown) {
       if (activeTestIdRef.current === testId) {
         const errMsg = e instanceof Error ? e.message : String(e);
+        onTelemetryReceived(runId, null);
         setTestLogs(prev => [...prev, `< Error: ${errMsg}`, `[System] Test Failed.`]);
         setTestState('done');
       }
@@ -829,7 +802,6 @@ export default function Dashboard() {
   const [showModal, setShowModal] = useState(false);
   const [latestFullToken, setLatestFullToken] = useState('');
   const [mintedModalContext, setMintedModalContext] = useState<{ stale: boolean; targetHost: string; fault: string } | null>(null);
-  const [nxDomainTriggered, setNxDomainTriggered] = useState(false);
   const [isFlashing, setIsFlashing] = useState(false);
   const [copiedTargetId, setCopiedTargetId] = useState<string | null>(null);
 
@@ -907,7 +879,9 @@ export default function Dashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const pageSize = 5;
 
-  const [telemetryData, setTelemetryData] = useState<TelemetryMetrics | null>(null);
+  const [runSnapshot, setRunSnapshot] = useState<WhatIfRunSnapshot | null>(null);
+  const runIdRef = useRef(0);
+  const nxDomainTriggered = runSnapshot?.isNxDomain === true;
   const [postMortemStats, setPostMortemStats] = useState({
     fastFailCount: 0,
     mutilationCount: 0,
@@ -950,99 +924,69 @@ export default function Dashboard() {
   const [aiState, setAiState] = useState<{
     isLoading: boolean;
     isTurnstile?: boolean;
-    data: AiOpsResult | null;
-    baseline?: TelemetryMetrics;
+    data: AIOpsResponse | null;
+    runId?: number;
   }>({ isLoading: false, isTurnstile: false, data: null });
+  const aiRequestRef = useRef<AbortController | null>(null);
+  const canSubmitWhatIf = isLoggedIn && isSimulating && !isTestPending && !!runSnapshot?.usable;
+  const aiResult = isLoggedIn && aiState.runId === runSnapshot?.id ? aiState.data : null;
+  const baseline = runSnapshot?.baseline;
+
+  useEffect(() => () => aiRequestRef.current?.abort(), []);
+
+  function invalidateWhatIf() {
+    aiRequestRef.current?.abort();
+    aiRequestRef.current = null;
+    setShowAiOutput(false);
+    setAiState({ isLoading: false, data: null });
+  }
 
   const handleAiSubmit = async () => {
-    if (!aiInputValue.trim() || !isSimulating || aiState.isLoading) return;
-    
+    if (!aiInputValue.trim() || !canSubmitWhatIf || !runSnapshot || aiRequestRef.current) return;
+    if (runIdRef.current !== runSnapshot.id) return;
+    const controller = new AbortController();
+    const { id: runId, baseline } = runSnapshot;
+    const isCurrent = () => aiRequestRef.current === controller && runIdRef.current === runId && !controller.signal.aborted;
+    aiRequestRef.current = controller;
     setShowAiOutput(true);
-    setAiState(prev => ({ ...prev, isLoading: true, isTurnstile: true, data: null }));
-
-    // Yield to allow React to paint the static UI before Turnstile blocks the GPU thread
-    requestAnimationFrame(() => {
-      setTimeout(async () => {
-        // Use theoretical UI values for the Baseline to prevent issues when Post-Mortem is cleared
-        const theoreticalPacketLoss = Number(packetLoss) || 0;
-        const actualPacketLossRate = theoreticalPacketLoss.toFixed(2) + '%';
-
-        let statusCodeBreakdown = '';
-        if (fault === '502') {
-          statusCodeBreakdown = `502: 100%`;
-        } else if (fault === '504') {
-          statusCodeBreakdown = `504: 100%`;
-        } else if (fault === '429') {
-          statusCodeBreakdown = `429: 100%`;
-        } else if (theoreticalPacketLoss > 0) {
-          statusCodeBreakdown = `200: ${(100 - theoreticalPacketLoss).toFixed(0)}%, 444: ${theoreticalPacketLoss.toFixed(0)}%`;
-        } else {
-          statusCodeBreakdown = `200: 100%`;
-        }
-
-        const baseline = {
-          targetHost,
-          fault,
-          latency,
-          jitter,
-          distribution,
-          packetLoss,
-          actualPacketLossRate,
-          statusCodeBreakdown,
-          resolvedIp: telemetryData?.resolvedIp && telemetryData.resolvedIp !== 'Unknown IP' ? telemetryData.resolvedIp : targetHost,
-          telemetry: selectWhatIfRunTelemetry(telemetryData),
-          w1_colo: telemetryData?.w1_colo || 'UNKNOWN',
-          w2_colo: telemetryData?.w2_colo || telemetryData?.colo || 'UNKNOWN',
-          t1_rtt: telemetryData?.t1 ? Math.round(telemetryData.t1 * 2) : 0,
-          t2: fault === 'latency' ? latency : 0,
-          t3_rtt: telemetryData?.t3 ? Math.round(telemetryData.t3 * 2) : 0,
-          w1: telemetryData?.w1,
-          w2: telemetryData?.w2,
-          w3: telemetryData?.w3
-        };
-
+    setAiState({ isLoading: true, isTurnstile: true, data: null, runId });
+    try {
+      let currentToken: string | null = null;
+      if (process.env.NODE_ENV !== 'development') {
         try {
-          let currentToken: string | null = null;
-          if (process.env.NODE_ENV !== 'development') {
-            try {
-              currentToken = await requestTurnstileToken();
-            } catch {
-              alert(t("Security verification failed. Please try again."));
-              setAiState({ isLoading: false, isTurnstile: false, data: null, baseline });
-              return;
-            }
-          }
-          
-          setAiState(prev => ({ ...prev, isTurnstile: false }));
-
-          const res = await fetch('/api/aiops', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
-            body: JSON.stringify({
-              instruction: aiInputValue,
-              baseline,
-              turnstileToken: currentToken
-            })
-          });
-
-          const data: unknown = await res.json().catch(() => null);
-          if (res.status === 429) {
-            setQuotaError(getWhatIfErrorMessage(data) ?? 'Rate limit exceeded');
-            setAiState(prev => ({ ...prev, isLoading: false, data: null }));
-            return;
-          }
-
-          if (!res.ok || !data || typeof data !== 'object' || Array.isArray(data)) {
-            throw new Error(getWhatIfErrorMessage(data) ?? t('Simulation failed (HTTP {status}).', { status: res.status }));
-          }
-
-          setAiState(prev => ({ ...prev, isLoading: false, data: data as AiOpsResult }));
-        } catch (e: unknown) {
-          setAiState({ isLoading: false, isTurnstile: false, data: null });
-          setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
+          currentToken = await requestTurnstileToken();
+        } catch {
+          if (isCurrent()) setGlobalError({ title: 'AIOps Error', message: 'Security verification failed. Please try again.' });
+          return;
         }
-      }, 50);
-    });
+      }
+      if (!isCurrent()) return;
+      setAiState({ isLoading: true, data: null, runId });
+      const res = await fetch('/api/aiops', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
+        body: JSON.stringify({ instruction: aiInputValue, baseline, turnstileToken: currentToken }),
+        signal: controller.signal,
+      });
+      const data: unknown = await res.json().catch(() => null);
+      if (!isCurrent()) return;
+      if (res.status === 429) {
+        setQuotaError(getWhatIfErrorMessage(data) ?? 'Rate limit exceeded');
+        return;
+      }
+      if (!res.ok || !data || typeof data !== 'object' ||
+          !('error_code' in data && 'map_data' in data && 'insight' in data)) {
+        throw new Error(getWhatIfErrorMessage(data) ?? t('Simulation failed (HTTP {status}).', { status: res.status }));
+      }
+      setAiState({ isLoading: false, data: data as AIOpsResponse, runId });
+    } catch (e: unknown) {
+      if (isCurrent()) setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
+    } finally {
+      if (isCurrent()) {
+        aiRequestRef.current = null;
+        setAiState(prev => ({ ...prev, isLoading: false, isTurnstile: false }));
+      }
+    }
   };
 
   // Load state from localStorage on initial render asynchronously after commit
@@ -1839,11 +1783,13 @@ export default function Dashboard() {
               </div>
               {isSimulating ? (
                 <button className={styles.cancelBtn} onClick={() => {
+                  runIdRef.current += 1;
+                  invalidateWhatIf();
                   setIsSimulating(false);
+                  setIsTestPending(false);
+                  setRunSnapshot(null);
                   setSimulationEpoch(e => e + 1);
                   setAiDraft('');
-                  setShowAiOutput(false);
-                  setNxDomainTriggered(false);
                 }}>
                   {t("Cancel Test")}
                 </button>
@@ -1878,25 +1824,21 @@ export default function Dashboard() {
                   {isSimulating && (
                       <WorldMap 
                         animKey={simulationKey}
-                        isPending={isTestPending || !telemetryData}
-                        w1={telemetryData ? telemetryData.w1 : [-122.3933, 37.7697]}
-                        w1Source={telemetryData?.w1Source}
-                        w2={telemetryData ? telemetryData.w2 : null}
-                        w3={telemetryData ? telemetryData.w3 : null}
-                        t1={['429', '502'].includes(fault || '') && !telemetryData?.chaosReason ? Math.round(telemetryData?.totalLatency || 0) : Math.round((telemetryData?.t1 || 0) * 2)}
-                        t2={telemetryData ? telemetryData.t2 : 0}
-                        t3={telemetryData?.t3 ? Math.round(telemetryData.t3 * 2) : 0}
-                        colo={aiState.data?.insight?.w2Colo || (telemetryData ? (telemetryData.w2_colo || telemetryData.colo) : 'UNKNOWN')}
-                        w1Colo={aiState.data?.insight?.w1Colo || (telemetryData ? telemetryData.w1_colo : 'UNKNOWN')}
-                        fault={
-                          telemetryData?.executedFault === 'DROP_444' || telemetryData?.executedFault === '444'
-                            ? '444'
-                            : (telemetryData?.chaosReason ? 'latency' : (fault || 'latency'))
-                        }
-                        targetHost={targetHost}
-                        latencyParams={{ base: latency, jitter: jitter, distribution: distribution }}
-                        mutilationStrategy={mutilationStrategy}
-                        aiMapData={aiState.data?.map_data ?? undefined}
+                        isPending={isTestPending}
+                        w1={baseline ? baseline.w1 : [-122.3933, 37.7697]}
+                        w1Source={runSnapshot?.w1Source}
+                        w2={baseline?.w2}
+                        w3={baseline?.w3}
+                        t1={runSnapshot?.runDisplayT1}
+                        t2={baseline?.t2}
+                        t3={baseline?.t3_rtt ?? baseline?.telemetry?.t3}
+                        colo={aiResult?.insight?.w2Colo || baseline?.w2_colo}
+                        w1Colo={aiResult?.insight?.w1Colo || baseline?.w1_colo}
+                        fault={runSnapshot?.mapFault ?? fault ?? 'latency'}
+                        targetHost={baseline?.targetHost ?? targetHost}
+                        latencyParams={baseline ? { base: baseline.latency, jitter: baseline.jitter, distribution: baseline.distribution } : undefined}
+                        mutilationStrategy={baseline?.mutilationStrategy}
+                        aiMapData={aiResult?.map_data ?? undefined}
                         isNxDomain={nxDomainTriggered}
                     />
                   )}
@@ -1919,24 +1861,31 @@ export default function Dashboard() {
                       targetHost={targetHost} 
                       isInvalid={jitter < 0 || jitter > latency}
                       onSimulationStart={() => {
+                        const runId = ++runIdRef.current;
+                        invalidateWhatIf();
+                        setRunSnapshot(null);
                         setIsSimulating(true);
                         setIsTestPending(true);
                         setSimulationKey(prev => prev + 1);
-                        setAiState({ isLoading: false, data: null });
                         setPostMortemStats(prev => ({ ...prev, sentCount: prev.sentCount + 1 }));
+                        return runId;
                       }}
-                      onTelemetryReceived={(data) => {
-                        setTelemetryData(data);
+                      onTelemetryReceived={(runId, data) => {
+                        if (runIdRef.current !== runId) return;
+                        setRunSnapshot(createWhatIfRunSnapshot(runId, {
+                          targetHost, fault, latency, jitter, distribution, packetLoss, mutilationStrategy,
+                        }, data ?? {}));
                         setIsTestPending(false);
-                        setNxDomainTriggered(data.isNxDomain || false);
                         setSimulationKey(prev => prev + 1);
 
-                        setPostMortemStats(prev => applyWebRunOutcomeToPostMortem(prev, {
-                          executedFault: data.executedFault,
-                          t1: data.t1,
-                          t3: data.t3,
-                          totalLatency: data.totalLatency,
-                        }));
+                        if (data) {
+                          setPostMortemStats(prev => applyWebRunOutcomeToPostMortem(prev, {
+                            executedFault: data.executedFault,
+                            t1: data.t1,
+                            t3: data.t3,
+                            totalLatency: data.totalLatency,
+                          }));
+                        }
                       }}
                       fault={fault || 'latency'}
                       t1={24}
@@ -1996,15 +1945,16 @@ export default function Dashboard() {
 
                   {/* AI Instruction Input */}
                   <div className={styles.tooltipWrapper} style={{ width: '100%' }}>
-                    <div className={`${styles.aiInputWrapper} ${!isSimulating ? styles.disabled : ''}`} style={nxDomainTriggered ? { filter: 'grayscale(1)', opacity: 0.5, pointerEvents: 'none', width: '100%', boxSizing: 'border-box' } : { width: '100%', boxSizing: 'border-box' }}>
+                    <div className={`${styles.aiInputWrapper} ${!canSubmitWhatIf ? styles.disabled : ''}`} style={{ width: '100%', boxSizing: 'border-box' }}>
                       <Sparkles size={16} color="var(--color-cyan, #06b6d4)" />
                       <textarea 
                         ref={aiInputRef}
                         className={styles.aiInput} 
                         placeholder={t("Describe a disaster scenario, e.g., Drop 20% traffic from Asia...")}
-                        disabled={!isSimulating || aiState.isLoading}
+                        disabled={!canSubmitWhatIf || aiState.isLoading}
                         value={aiInputValue}
                         rows={1}
+                        maxLength={2000}
                         onChange={(e) => setAiDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
@@ -2017,7 +1967,7 @@ export default function Dashboard() {
                       <button 
                         className={styles.aiSendBtn} 
                         aria-label={t("Submit scenario")}
-                        disabled={!isSimulating || aiInputValue.trim().length === 0 || aiState.isLoading}
+                        disabled={!canSubmitWhatIf || aiInputValue.trim().length === 0 || aiState.isLoading}
                         onClick={handleAiSubmit}
                       >
                         <Send size={16} />
@@ -2028,19 +1978,19 @@ export default function Dashboard() {
                         {t("Run Cloud Injection First")}
                       </div>
                     )}
-                    {nxDomainTriggered && (
-                      <div className={styles.tooltipContent} style={{ width: '250px', zIndex: 10, whiteSpace: 'normal' }}>
-                        <strong style={{ display: 'block', marginBottom: '4px' }}>{t("STRICT MODE")}</strong>
-                        {t("Invalid FQDN structure. Production target required.")}
-                      </div>
-                    )}
                   </div>
+                  {isSimulating && (isTestPending || !runSnapshot?.usable || runSnapshot.incomplete) && (
+                    <p role="status" style={{ margin: '8px 0 12px', color: 'var(--text-secondary)' }}>
+                      {isTestPending ? t('Waiting for this RUN to finish.') : runSnapshot?.usable
+                        ? t('RUN baseline is incomplete. The response body could not be read.')
+                        : t('This RUN has insufficient telemetry for What-if. Run the experiment again.')}
+                    </p>
+                  )}
                   <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipBgp}`}
-                        disabled={!isSimulating || aiState.isLoading}
-                        style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
+                        disabled={!canSubmitWhatIf || aiState.isLoading}
                         onClick={() => handleAiopsClick("Simulate a BGP route leak with 50% packet loss per eligible request worldwide.")}
                       >
                         {t("BGP Route Leak")}
@@ -2054,8 +2004,7 @@ export default function Dashboard() {
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipEdge}`}
-                        disabled={!isSimulating || aiState.isLoading}
-                        style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
+                        disabled={!canSubmitWhatIf || aiState.isLoading}
                         onClick={() => handleAiopsClick("Simulate an edge outage. Return HTTP 502 and apply Empty Shell to the response.")}
                       >
                         {t("Edge Node Outage")}
@@ -2069,8 +2018,7 @@ export default function Dashboard() {
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipCable}`}
-                        disabled={!isSimulating || aiState.isLoading}
-                        style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
+                        disabled={!canSubmitWhatIf || aiState.isLoading}
                         onClick={() => handleAiopsClick("Simulate trans-Pacific congestion with 1000 ms of base latency, 3 ms of jitter, and Type Poisoning.")}
                       >
                         {t("Trans-Pacific Congestion")}
@@ -2101,8 +2049,8 @@ export default function Dashboard() {
                         padding: '16px', 
                         background: 'var(--dash-code-bg)', 
                         borderRadius: '12px', 
-                        border: `1px solid ${aiState.data?.error_code === 'INCOMPLETE_PARAM' ? '#f59e0b' : aiState.data?.error_code === 'SECURITY_VIOLATION' ? '#ef4444' : aiState.data?.error_code === 'OUT_OF_SCOPE' ? '#64748b' : 'var(--dash-code-border)'}`,
-                        animation: aiState.data?.error_code === 'SECURITY_VIOLATION' ? 'shakeCritical 0.4s ease-in-out' : 'none'
+                        border: `1px solid ${aiResult?.error_code === 'INCOMPLETE_PARAM' ? '#f59e0b' : aiResult?.error_code === 'SECURITY_VIOLATION' ? '#ef4444' : aiResult?.error_code === 'OUT_OF_SCOPE' ? '#64748b' : 'var(--dash-code-border)'}`,
+                        animation: aiResult?.error_code === 'SECURITY_VIOLATION' ? 'shakeCritical 0.4s ease-in-out' : 'none'
                       }}
                     >
                       <div style={{ fontSize: '11px', color: 'var(--color-cyan, #06b6d4)', textTransform: 'uppercase', letterSpacing: '1px', fontWeight: 600, marginBottom: '8px', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2121,76 +2069,78 @@ export default function Dashboard() {
                               <LoadingCycleText />
                             </div>
                           )
-                        ) : aiState.data ? (
+                        ) : aiResult ? (
                           <div style={{ lineHeight: 1.5 }}>
-                            {aiState.data.error ? (
-                              <span style={{ color: '#ef4444' }}>{aiState.data.error}</span>
-                            ) : aiState.data.error_code ? (
+                            {isWhatIfOutputError(aiResult.error_message) ? (
+                              <p role="alert">{t('The AI did not produce a usable simulation. Try again.')}</p>
+                            ) : aiResult.error_code ? (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontFamily: 'var(--font-sans)', fontSize: '0.85rem' }}>
-                                {aiState.data.error_code === 'INCOMPLETE_PARAM' && (
+                                {aiResult.error_code === 'INCOMPLETE_PARAM' && (
                                   <>
                                     <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem' }}>{t("⚠️ PARAMETER MISSING")}</div>
                                     <div style={{ color: '#e2e8f0' }}>{t("The hypothetical scenario needs more details to model the requested fault.")}</div>
-                                    <div style={{ color: '#f87171' }}>{t("Missing Entity: [ {entity} ]", { entity: aiState.data.error_message ?? '' })}</div>
+                                    <div style={{ color: '#f87171' }}>{t("Missing Entity: [ {entity} ]", { entity: aiResult.error_message ?? '' })}</div>
                                     <div style={{ color: '#94a3b8' }}>{t("The engine refuses to execute blind faults. Please specify the exact blast radius or injection target.")}</div>
                                   </>
                                 )}
-                                {aiState.data.error_code === 'SECURITY_VIOLATION' && (
+                                {aiResult.error_code === 'SECURITY_VIOLATION' && (
                                   <>
                                     <div style={{ color: '#ef4444', fontWeight: 600, fontSize: '0.95rem' }}>{t("🛑 SECURITY OVERRIDE ENGAGED")}</div>
                                     <div style={{ color: '#f87171' }}>{t("FATAL: Outbound attack or unauthorized escalation detected.")}</div>
-                                    <div style={{ color: '#94a3b8' }}>{aiState.data.error_message}</div>
+                                    <div style={{ color: '#94a3b8' }}>{aiResult.error_message}</div>
                                     <div style={{ color: '#94a3b8' }}>{t("The Panic Design engine is strictly constrained to internal resilience testing within the authorized topology.")}</div>
                                   </>
                                 )}
-                                {aiState.data.error_code === 'OUT_OF_SCOPE' && (
+                                {aiResult.error_code === 'OUT_OF_SCOPE' && (
                                   <>
                                     <div style={{ color: '#94a3b8', fontWeight: 600, fontSize: '0.95rem' }}>{t("⏸️ UNKNOWN DIRECTIVE")}</div>
                                     <div style={{ color: '#e2e8f0' }}>{t("Input exceeds the semantic boundaries of L4-L7 chaos network orchestration.")}</div>
-                                    <div style={{ color: '#64748b' }}>{aiState.data.error_message}</div>
+                                    <div style={{ color: '#64748b' }}>{aiResult.error_message}</div>
                                     <div style={{ color: '#64748b' }}>{t("The Edge Copilot rejects general conversational queries, coding requests, or non-topological commands. Please input a valid network blackhole, routing leak, or application-layer degradation directive.")}</div>
                                   </>
                                 )}
                               </div>
                             ) : (
                               <>
-                                {aiState.data.warning_code === 'LOGICAL_CONFLICT' && (
-                                  <div style={{ marginBottom: '16px', paddingBottom: '16px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
-                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>{t("⚡ LOGIC RECALIBRATED")}</div>
-                                    <div style={{ color: '#e2e8f0', marginBottom: '4px' }}>{t("OSI model layer conflict detected.")}</div>
-                                    <div style={{ color: '#94a3b8' }}>{aiState.data.warning_message}</div>
-                                    <div style={{ color: '#94a3b8', marginTop: '4px' }}>{t("This hypothetical scenario models a transport-style failure. Application responses are unavailable in the model.")}</div>
+                                {aiResult.warning_code && (
+                                  <div role="status" style={{ marginBottom: '16px', paddingBottom: '16px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
+                                    <div style={{ color: '#f59e0b', fontWeight: 600, fontSize: '0.95rem', marginBottom: '4px' }}>
+                                      {aiResult.warning_code === 'LOGICAL_CONFLICT' ? t('Scenario conflicts with the RUN geography') : t('Scenario parameters adjusted')}
+                                    </div>
+                                    <div style={{ color: '#94a3b8' }}>{aiResult.warning_message}</div>
                                   </div>
                                 )}
-                                {typeof aiState.data.insight === 'object' && aiState.data.insight !== null ? (
+                                {aiResult.insight ? (
                                   <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', fontFamily: 'var(--font-mono)', fontSize: '0.8rem' }}>
-                                    <div style={{ color: '#f87171', marginBottom: '4px', paddingBottom: '4px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
-                                      <span style={{ color: '#94a3b8', fontWeight: 'bold' }}>{t("SLO Budget Impact:")}</span> {aiState.data.insight.sloBudgetImpact}
-                                    </div>
+                                    {aiResult.insight.sloBudgetImpact && <div style={{ color: '#f87171', marginBottom: '4px', paddingBottom: '4px', borderBottom: '1px dashed rgba(255,255,255,0.1)' }}>
+                                      <span style={{ color: '#94a3b8', fontWeight: 'bold' }}>{t("SLO Budget Impact:")}</span> {aiResult.insight.sloBudgetImpact}
+                                    </div>}
                                     <div style={{ color: '#38bdf8', marginBottom: '4px' }}>
-                                      {aiState.data.insight.w1Colo || (aiState.baseline?.w1_colo !== 'UNKNOWN' ? aiState.baseline?.w1_colo : null) || t("Client (Pending)")} ➔ {aiState.data.insight.w2Colo || (aiState.baseline?.w2_colo !== 'UNKNOWN' ? aiState.baseline?.w2_colo : null) || t("Gateway (Pending)")} ➔ {aiState.data.insight.w3Ip || aiState.baseline?.resolvedIp || t("Target Host")}
+                                      {aiResult.insight.w1Colo || (baseline?.w1_colo !== 'UNKNOWN' ? baseline?.w1_colo : null) || t("Unknown")} ➔ {aiResult.insight.w2Colo || (baseline?.w2_colo !== 'UNKNOWN' ? baseline?.w2_colo : null) || t("Unknown")} ➔ {aiResult.insight.w3Ip || baseline?.resolvedIp || baseline?.targetHost || t("Unknown")}
                                     </div>
                                     
-                                    <div><span style={{ color: '#94a3b8' }}>{t("Packet Loss Rate:")}</span> {aiState.baseline?.actualPacketLossRate || '0.00%'} ➔ {aiState.data.insight.packetLoss}</div>
+                                    <div>{t('Observed RUN loss rate: {rate}', { rate: baseline?.actualPacketLossRate || t('Unknown') })}</div>
+                                    {baseline?.fault === 'latency' && <div>{t('Configured RUN loss probability: {rate}', { rate: `${Number(baseline.packetLoss)}%` })}</div>}
+                                    {aiResult.insight.packetLoss && <div>{t('Simulated loss probability: {rate}', { rate: aiResult.insight.packetLoss })}</div>}
                                     
                                     <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
                                       <div style={{ color: '#f59e0b', fontWeight: 600, marginBottom: '4px' }}>{t("Influence:")}</div>
-                                      {aiState.data.insight.influence?.map((inf, idx: number) => (
+                                      {aiResult.insight.influence.map((inf, idx: number) => (
                                         <div key={idx} style={{ paddingLeft: '8px', marginBottom: '4px' }}>
                                           ► <span style={{ color: '#cbd5e1' }}>{inf.object}:</span> {inf.severity} {inf.content}
                                         </div>
                                       ))}
                                     </div>
 
-                                    {aiState.data.insight.secondaryRisks && (
+                                    {aiResult.insight.secondaryRisks && (
                                       <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
-                                        <span style={{ color: '#ec4899', fontWeight: 600 }}>{t("Secondary Risks:")}</span> {aiState.data.insight.secondaryRisks}
+                                        <span style={{ color: '#ec4899', fontWeight: 600 }}>{t("Secondary Risks:")}</span> {aiResult.insight.secondaryRisks}
                                       </div>
                                     )}
 
-                                    {aiState.data.insight.suggestion && (
+                                    {aiResult.insight.suggestion && (
                                       <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px dashed rgba(255,255,255,0.1)', fontFamily: 'var(--font-sans)', fontSize: '0.85rem', color: '#e2e8f0' }}>
-                                        <span style={{ color: '#10b981', fontWeight: 600 }}>{t("Suggestion:")}</span> {aiState.data.insight.suggestion}
+                                        <span style={{ color: '#10b981', fontWeight: 600 }}>{t("Suggestion:")}</span> {aiResult.insight.suggestion}
                                       </div>
                                     )}
                                   </div>

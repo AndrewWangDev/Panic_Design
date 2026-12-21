@@ -3,7 +3,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { LanguageProvider } from '../src/components/LanguageProvider';
 import WorldMap, { type AiMapData } from '../src/components/WorldMap';
-import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
+import { createWhatIfRunSnapshot, getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
+import { isWhatIfOutputError } from '../src/lib/what-if-scenario';
 import {
   aiMinutesToWebTtlState,
   applyWebRunOutcomeToPostMortem,
@@ -379,11 +380,120 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     expect((await response.json()).map_data).toMatchObject({ W1: null, W2: null, W3: expectedW3 });
   });
 
+  it('keeps RUN segment RTTs and positions when a geography warning rules out relocation', async () => {
+    mockAiRun.mockResolvedValueOnce({ response: { warning_code: 'LOGICAL_CONFLICT', warning_message: 'The RUN nodes are in the same region.',
+      map_data: { ...suggestedPositions, T1: 12, T2: 250, T3: 20 } } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest('Simulate trans-Pacific congestion.', { t1_rtt: 24, t3_rtt: 40 }));
+    expect(await response.json()).toMatchObject({ warning_code: 'LOGICAL_CONFLICT',
+      map_data: { T1: 24, T2: 250, T3: 40, W1: null, W2: null, W3: null } });
+  });
+
   it('uses only readable What-if error fields in the modal', () => {
     expect(getWhatIfErrorMessage({ error_message: 'Instruction required', error: 'Bad Request' })).toBe('Instruction required');
     expect(getWhatIfErrorMessage({ error: 'Unauthorized', raw: 'upstream-only content' })).toBe('Unauthorized');
     expect(getWhatIfErrorMessage({ error_message: {}, error: ' ' })).toBeUndefined();
     expect(getWhatIfErrorMessage(null)).toBeUndefined();
+  });
+
+  it('captures the observed 444 and incomplete body independently of later form edits', () => {
+    const form = { targetHost: 'api.example.com', fault: '444', latency: 250, jitter: 5,
+      distribution: 'Uniform', packetLoss: 50, mutilationStrategy: 'None' };
+    const observations = {
+      w3: [-74.2, 40.7] as [number, number], t1: 12, t2: 0, t3: 0,
+      status: 444, executedFault: '444', bodyReadFailed: true, responseBody: 'not sent',
+    };
+    const snapshot = createWhatIfRunSnapshot(2, form, observations);
+    form.targetHost = 'new.example.com';
+    observations.w3[0] = 120;
+    expect(snapshot).toMatchObject({ id: 2, usable: true, incomplete: true, baseline: {
+      targetHost: 'api.example.com', statusCodeBreakdown: '444', t1_rtt: 24, t2: 0,
+      w3: [-74.2, 40.7], telemetry: { status: 444, executedFault: '444', bodyReadFailed: true },
+    } });
+    expect(snapshot.baseline.actualPacketLossRate).toBeUndefined();
+    expect(snapshot.baseline.t3_rtt).toBeUndefined();
+    expect(snapshot.baseline.telemetry).not.toHaveProperty('responseBody');
+    expect(createWhatIfRunSnapshot(3, form, { status: 403, isAuthError: true }).usable).toBe(false);
+    expect(createWhatIfRunSnapshot(4, form, { status: 503 }).usable).toBe(false);
+  });
+
+  it.each([
+    ['Set the gateway execution latency to 250 ms.', 250],
+    ['Add 250 ms of gateway latency.', 300],
+    ['将网关执行延迟设为 250 毫秒。', 250],
+    ['网关额外增加 250 毫秒延迟。', 300],
+  ])('keeps RUN RTTs when the model echoes one-way values for %s', async (instruction, T2) => {
+    mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 12, T2: 999, T3: 20 }, insight: { suggestion: 'Review timeouts.' } } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest(instruction, { t1_rtt: 24, t2: 50, t3_rtt: 40 }));
+    expect(response.status).toBe(200);
+    expect((await response.json()).map_data).toMatchObject({ T1: 24, T2, T3: 40, flag_1: false, flag_2: false });
+  });
+
+  it.each([
+    ['Set packet loss to 0%.', '0%', false, 40],
+    ['Simulate 5% packet loss per eligible request.', '5%', false, 40],
+    ['模拟 100% 丢包。', '100%', true, 0],
+    ['Return HTTP 444.', '', true, 0],
+  ])('distinguishes the forwarding path and direct HTTP faults for %s', async (instruction, loss, blocked, T3) => {
+    mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 24, T2: 50, T3: 0, flag_2: true, W2_label: 'drop' },
+      insight: { packetLoss: '100%', suggestion: 'Review retries.' } } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest(instruction, { t1_rtt: 24, t2: 50, t3_rtt: 40 }));
+    const result = await response.json();
+    expect(result.error_code).toBeNull();
+    expect(result.map_data).toMatchObject({ T2: blocked ? 0 : 50, T3, flag_2: blocked, flag_route_2: blocked });
+    expect(result.insight.packetLoss).toBe(loss);
+    if (!blocked) expect(result.map_data.W2_label).toBe('');
+  });
+
+  it.each([
+    ['Return HTTP 502 and apply Empty Shell.', 'zh-CN', 'skips traffic degradation and response mutation'],
+    ['模拟边缘节点中断，返回 HTTP 502，并对响应应用空壳（Empty Shell）变异。', 'en', '忽略流量降级和响应正文变异'],
+  ])('returns a localized correction warning while keeping the direct status for %s', async (instruction, locale, message) => {
+    mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 24, T2: 250, T3: 40 }, insight: { suggestion: 'Review retries.' } } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const result = await (await POST(whatIfRequest(instruction, {}, locale))).json();
+    expect(result.warning_code).toBe('CORRECTION_WARNING');
+    expect(result.warning_message).toContain(message);
+    expect(result.map_data).toMatchObject({ T2: 0, T3: 0, flag_2: true, flag_route_2: true, W2_label: '502 Bad Gateway' });
+  });
+
+  it.each([
+    [{}, true],
+    ['not JSON', true],
+    [{ map_data: { T1: 24, T2: 50, T3: 40, flag_route_2: true } }, true],
+    [{ error_code: 'OUT_OF_SCOPE', error_message: 'This concerns an unrelated task.' }, false],
+  ])('classifies unusable output separately from rejected intent while retaining the response envelope', async (fixture, modelError) => {
+    mockAiRun.mockResolvedValueOnce({ response: fixture });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest('Simulate a scenario with current parameters.'));
+    expect(response.status).toBe(200);
+    expect(mockCheckQuota).toHaveBeenCalledTimes(1);
+    const result = await response.json();
+    expect(result).toMatchObject({ error_code: 'OUT_OF_SCOPE', map_data: null, insight: null });
+    expect(isWhatIfOutputError(result.error_message)).toBe(modelError);
+  });
+
+  it('uses simulated route colors and labels independently of a failed RUN', () => {
+    const render = (forecast: AiMapData) => renderToStaticMarkup(createElement(LanguageProvider, null,
+      createElement(WorldMap, {
+        w1: [-122.4, 37.8], w2: [-118.2, 34.1], w3: [-74.2, 40.7],
+        t1: 12, t2: 0, t3: 0, fault: '502', aiMapData: forecast,
+      })));
+    const recovering = render({ T1: 200, T2: 250, T3: 0, flag_1: false, flag_2: false, W2_label: '+200 ms' });
+    expect(recovering).toMatch(/id="route-1"[^>]+stroke="#ef4444"/);
+    expect(recovering).toMatch(/id="route-2"[^>]+stroke="#cbd5e1"/);
+    expect(recovering).toContain('Upstream Target');
+    expect(recovering).toContain('Latency +250ms');
+    expect(recovering).not.toContain('+200 ms');
+    expect(recovering).not.toContain('502 Bad Gateway');
+    expect(recovering).not.toContain('Bad Gateway (502)');
+    const blocked = render({ T1: 24, T2: 0, T3: 0, flag_2: true, flag_route_2: true, W2_label: '502 Bad Gateway' });
+    expect(blocked).toContain('id="route-1"');
+    expect(blocked).toContain('id="route-abort-2"');
+    expect(blocked).not.toContain('id="route-2"');
+    expect(blocked).toContain('502 Bad Gateway');
   });
 
   it('formats 444 accurately, matches DP latency distribution formulas, and builds schema-honest JWT previews', () => {

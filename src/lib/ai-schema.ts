@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { getWhatIfScenario, INVALID_WHAT_IF_RESULT } from '@/lib/what-if-scenario';
 import {
   DEFAULT_JITTER_MS,
   DEFAULT_LATENCY_MS,
@@ -50,7 +51,7 @@ export const AIOpsInsightSchema = z.object({
   w1Colo: z.string().default(''),
   w2Colo: z.string().default(''),
   w3Ip: z.string().default(''),
-  packetLoss: z.string().default('0%'),
+  packetLoss: z.string().default(''),
   influence: z.array(AIOpsInfluenceItemSchema).default([]),
   secondaryRisks: z.string().default(''),
   suggestion: z.string().default('')
@@ -66,6 +67,21 @@ export const AIOpsResponseSchema = z.object({
 });
 
 export type AIOpsResponse = z.infer<typeof AIOpsResponseSchema>;
+
+// Keep the wire shape while preserving omissions until the RUN fallback is applied.
+const AIOpsModelSchema = AIOpsResponseSchema.extend({
+  map_data: AIOpsMapDataSchema.extend({
+    T1: z.number().finite().nonnegative().nullable().optional(),
+    T2: z.number().finite().nonnegative().nullable().optional(),
+    T3: z.number().finite().nonnegative().nullable().optional(),
+  }).nullable().default(null),
+});
+const nonnegative = z.number().finite().nonnegative().optional().catch(undefined);
+const WhatIfBaselineTimingsSchema = z.object({
+  t1_rtt: nonnegative,
+  t2: nonnegative,
+  t3_rtt: nonnegative,
+});
 
 export const AutoFillDataSchema = z.object({
   targetHostname: z.string().default(''),
@@ -135,19 +151,84 @@ export type AutoFillResponse = z.infer<typeof AutoFillResponseSchema>;
 /**
  * Validates and sanitizes AIOps Engine LLM outputs.
  */
-export function validateAIOpsResponse(raw: unknown): AIOpsResponse {
-  const result = AIOpsResponseSchema.safeParse(raw);
-  if (result.success) {
-    return result.data;
-  }
-  console.warn('[AI Schema Guard] AIOps response failed schema validation:', result.error.format());
+function invalidWhatIfResult(): AIOpsResponse {
   return {
     error_code: 'OUT_OF_SCOPE',
-    error_message: 'The Engine response failed strict schema validation guardrails.',
+    error_message: INVALID_WHAT_IF_RESULT,
     warning_code: null,
     warning_message: null,
     map_data: null,
     insight: null
+  };
+}
+
+export function validateAIOpsResponse(raw: unknown, context?: {
+  instruction: string;
+  locale: 'en' | 'zh-CN';
+  baseline: unknown;
+}): AIOpsResponse {
+  const parsed = AIOpsModelSchema.safeParse(raw);
+  if (!parsed.success) return invalidWhatIfResult();
+  const result = parsed.data;
+  if (result.error_code) {
+    return { ...result, warning_code: null, warning_message: null, map_data: null, insight: null };
+  }
+
+  const insight = result.insight;
+  const hasAnalysis = !!(insight && (insight.sloBudgetImpact.trim() || insight.secondaryRisks.trim() ||
+    insight.suggestion.trim() || insight.influence.some(item => item.content.trim())));
+  const map = result.map_data;
+  if (!map || !([map.T1, map.T2, map.T3, map.W1, map.W2, map.W3].some(value => value != null) ||
+      map.flag_1 || map.flag_2 || map.flag_route_1 || map.flag_route_2)) {
+    return hasAnalysis || (result.warning_code && result.warning_message?.trim())
+      ? { ...result, map_data: null } : invalidWhatIfResult();
+  }
+  // Legacy callers still receive numeric timings. In the forecast renderer the flags, not
+  // the numeric placeholder for an unknown timing, determine whether a path is blocked.
+  const baseline = WhatIfBaselineTimingsSchema.safeParse(context?.baseline);
+  const timings = baseline.success ? baseline.data : undefined;
+  const scenario = context && getWhatIfScenario(context.instruction, timings?.t2);
+  const httpFault = scenario?.httpFault;
+  const probability = scenario?.packetLoss;
+  const lossHit = scenario?.lossHit || probability === 100;
+  const forwardsWithLossPolicy = probability !== undefined && !lossHit;
+  const blocked1 = map.flag_1 || map.flag_route_1;
+  const blocked2 = !!httpFault || (!blocked1 && (lossHit ||
+    (!forwardsWithLossPolicy && (map.flag_2 || map.flag_route_2))));
+
+  if (context && ((blocked1 && (blocked2 || (map.T1 ?? 0) > 0)) ||
+      (blocked2 && !httpFault && !lossHit && (map.T3 ?? 0) > 0))) {
+    return invalidWhatIfResult();
+  }
+
+  const correction = !!(httpFault && scenario.correction);
+  const correctionMessage = context?.locale === 'zh-CN'
+    ? `HTTP ${httpFault} 会提前结束请求。推演保留该状态码，忽略流量降级和响应正文变异。`
+    : `HTTP ${httpFault} ends the request early. This scenario keeps the status and skips traffic degradation and response mutation.`;
+  const preserveSegmentRtts = !!(context && timings && (result.warning_code === 'LOGICAL_CONFLICT' ||
+    (scenario && (httpFault || scenario.t2 !== undefined || probability !== undefined) &&
+      !/\b(?:W[123]|ingress|upstream|route|backbone|link|relocate|move)\b|入口|源站|上游|链路|路由|迁移|移到/i.test(context.instruction))));
+
+  return {
+    ...result,
+    warning_code: correction ? 'CORRECTION_WARNING' : result.warning_code,
+    warning_message: correction ? correctionMessage : result.warning_message,
+    map_data: {
+      ...map,
+      T1: blocked1 ? 0 : (preserveSegmentRtts ? timings?.t1_rtt : map.T1 ?? timings?.t1_rtt) ?? 0,
+      T2: httpFault || lossHit || blocked1 ? 0 : scenario?.t2 ?? map.T2 ?? timings?.t2 ?? 0,
+      T3: blocked1 || blocked2 ? 0 : (preserveSegmentRtts ? timings?.t3_rtt
+        : (forwardsWithLossPolicy && map.T3 === 0 ? undefined : map.T3) ?? timings?.t3_rtt) ?? 0,
+      flag_1: blocked1,
+      flag_route_1: blocked1,
+      flag_2: blocked2,
+      flag_route_2: blocked2,
+      W2_label: scenario?.httpLabel ?? (lossHit ? 'Packet Loss' : forwardsWithLossPolicy && map.flag_2 ? '' : map.W2_label),
+    },
+    insight: insight && {
+      ...insight,
+      packetLoss: httpFault ? '' : probability === undefined ? insight.packetLoss : `${probability}%`,
+    },
   };
 }
 

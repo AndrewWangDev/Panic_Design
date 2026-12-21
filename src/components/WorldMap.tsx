@@ -60,7 +60,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
 
   // t3 === 0 when Packet Loss triggers for a 'latency' fault
   const isPacketLoss = fault === 'latency' && t3 === 0 && !isPending;
-  const isAbort = fault === '502' || fault === '504' || fault === '429' || fault === '444' || isPacketLoss;
+  const runAbortsAtGateway = fault === '502' || fault === '504' || fault === '429' || fault === '444' || isPacketLoss;
 
 
 
@@ -180,7 +180,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
     );
   };
 
-  const renderCurveLabel = (start: [number, number], end: [number, number], ms: number, color: string, dy: number = -8, isDetour?: boolean) => {
+  const renderCurveLabel = (start: [number, number], end: [number, number], ms: number | null, color: string, dy: number = -8, isDetour?: boolean) => {
     const params = getBezierParams(start, end, isDetour);
     if (!params) return null;
     const { p1, p2, cx, cy, nx, ny } = params;
@@ -193,7 +193,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
     const labelOffsetX = nx !== undefined ? nx * 16 : 0;
     const labelOffsetY = ny !== undefined ? ny * 16 : dy;
 
-    const text = `${ms} ms`;
+    const text = ms === null ? t('Unknown') : `${ms} ms`;
     const width = text.length * 7.5 + 16;
     const height = 20;
 
@@ -308,8 +308,9 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   const effT2 = (aiMapData?.T2 !== undefined ? aiMapData.T2 : t2) ?? 0;
   const effT3 = (aiMapData?.T3 !== undefined ? aiMapData.T3 : t3) ?? 0;
 
-  const flag_1 = aiMapData?.flag_1 || effT1 === 0 || false;
-  const flag_2 = aiMapData ? (aiMapData.flag_2 || effT3 === 0) : (fault === '502' || fault === '504' || fault === '429' || fault === '444' || isPacketLoss || effT3 === 0);
+  const flag_1 = aiMapData ? !!(aiMapData.flag_1 || aiMapData.flag_route_1) : effT1 === 0;
+  const flag_2 = aiMapData ? !!(aiMapData.flag_2 || aiMapData.flag_route_2) : (runAbortsAtGateway || effT3 === 0);
+  const canForward = !flag_2 && !(aiMapData && flag_1);
 
   // Dynamic visual timings scaled by actual latency with reasonable caps
   const baseScale = 4; // 1ms real = 4ms animation
@@ -325,22 +326,22 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   const p2Start = Number(((dur1 + dur2) / totalCycle).toFixed(4));
   const p2End = Number(((dur1 + dur2 + Math.max(dur3, 10)) / totalCycle).toFixed(4));
 
-  const t1Color = isPending ? "#cbd5e1" : getLatencyColor(t1 || 0);
-  const t3Color = getLatencyColor(t3 || 0);
+  const t1Color = isPending || (aiMapData && effT1 === 0) ? "#cbd5e1" : getLatencyColor(effT1);
+  const t3Color = aiMapData && effT3 === 0 ? "#cbd5e1" : getLatencyColor(effT3);
   const pinColor = "#cbd5e1"; // Neutral slate-300
-  const flag_route_1 = Boolean(aiMapData?.flag_route_1 || effT1 === 0);
-  const flag_route_2 = Boolean(aiMapData?.flag_route_2 || effT3 === 0);
+  const flag_route_1 = aiMapData ? flag_1 : effT1 === 0;
+  const flag_route_2 = aiMapData ? flag_2 : effT3 === 0;
 
   const w1LabelOverride = aiMapData?.W1_label;
   
   let defaultW2Label: string | undefined = undefined;
-  if (fault === '502') defaultW2Label = t("502 Bad Gateway");
-  else if (fault === '504') defaultW2Label = t("504 Gateway Timeout");
-  else if (fault === '429') defaultW2Label = t("429 Too Many Requests");
-  else if (isPacketLoss) defaultW2Label = t("Packet Loss");
-  else if (effT2 > 0) defaultW2Label = t("Latency +{time}ms", { time: effT2 });
+  if (!aiMapData && fault === '502') defaultW2Label = t("502 Bad Gateway");
+  else if (!aiMapData && fault === '504') defaultW2Label = t("504 Gateway Timeout");
+  else if (!aiMapData && fault === '429') defaultW2Label = t("429 Too Many Requests");
+  else if (!aiMapData && isPacketLoss) defaultW2Label = t("Packet Loss");
+  else if (effT2 > 0 && (!aiMapData || !flag_2)) defaultW2Label = t("Latency +{time}ms", { time: effT2 });
   
-  const w2LabelOverride = aiMapData?.W2_label || defaultW2Label;
+  const w2LabelOverride = defaultW2Label ?? (aiMapData?.W2_label ? localizeText(t, aiMapData.W2_label) : undefined);
   const w3LabelOverride = aiMapData?.W3_label;
   const ingressSuffix = w1Colo === 'UNKNOWN' ? '' : ` (${w1Colo})`;
   const runnerLabel = t(aiMapData ? "Simulated Ingress" : "Cloud Runner") + ingressSuffix;
@@ -373,7 +374,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)', wordBreak: 'break-all' }}>{targetHost || 'N/A'}</div>
           </div>
           
-          {fault === 'latency' && latencyParams && (
+          {!aiMapData && fault === 'latency' && latencyParams && (
             <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto' }}>
               <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("PARAMS")}</div>
               <div style={{ fontSize: '14px', fontWeight: 'bold', color: 'var(--text-primary, #fff)', fontFamily: 'var(--font-mono)' }}>
@@ -385,7 +386,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         </div>
 
         {/* Right Column */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
+        {!aiMapData && <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', alignItems: 'flex-start' }}>
           <div style={{ display: 'flex', flexDirection: 'column', flex: '0 0 auto', alignItems: 'flex-start' }}>
             <div style={{ fontSize: '10px', color: 'var(--text-secondary)', whiteSpace: 'nowrap', marginBottom: '4px' }}>{t("CHAOS POLICY")}</div>
             <div style={{ fontSize: '14px', fontWeight: 'bold', color: '#f59e0b', fontFamily: 'var(--font-mono)' }}>
@@ -401,7 +402,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
               </div>
             </div>
           )}
-        </div>
+        </div>}
 
       </div>
 
@@ -460,7 +461,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           )}
 
           {/* Modeled RUN segment W2 to W3 */}
-          {!isPending && effW2 && effW3 && !flag_2 && renderCurve(effW2, effW3, t3Color, "route-2", false, flag_route_2)}
+          {!isPending && effW2 && effW3 && canForward && renderCurve(effW2, effW3, t3Color, "route-2", false, flag_route_2)}
           {/* Abort Wall Route 2 */}
           {!isPending && effW2 && effW3 && flag_2 && abort2Data && (
             <g>
@@ -485,8 +486,8 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
         </g>
 
         <g className="labels" key={`labels-${animKey}`}>
-          {!isPending && effW1 && effW2 && effT1 !== undefined && renderCurveLabel(effW1, effW2, effT1, t1Color, -16, flag_route_1)}
-          {!isPending && effW2 && effW3 && effT3 !== undefined && !flag_2 && renderCurveLabel(effW2, effW3, effT3, t3Color, -16, flag_route_2)}
+          {!isPending && effW1 && effW2 && (!aiMapData || !flag_1) && renderCurveLabel(effW1, effW2, aiMapData && !effT1 ? null : effT1, t1Color, -16, flag_route_1)}
+          {!isPending && effW2 && effW3 && canForward && renderCurveLabel(effW2, effW3, aiMapData && !effT3 ? null : effT3, t3Color, -16, flag_route_2)}
         </g>
 
         {/* Packets and W2 Pulse */}
@@ -524,7 +525,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           )}
 
           {/* Packet 2 */}
-          {!isPending && effW2 && effW3 && !flag_2 && effT3 > 0 && (
+          {!isPending && effW2 && effW3 && canForward && effT3 > 0 && (
             <g>
               <circle r={3} fill="#fff" filter={`drop-shadow(0 0 6px ${t3Color})`} style={{ transform: `scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
                 <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes={`0;${p2Start};${p2End};1`} calcMode="linear">
@@ -627,7 +628,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
                 {/* Removed visual jitter offsets to prevent map lines and pins from detaching */}
                 {!isPending && !isNxDomain && effW1 && renderPin(effW1, runnerLabel, t1Color, false, w1LabelOverride, anchorW1)}
                 {!isPending && !isNxDomain && effW2 && renderPin(effW2, gatewayLabel, pinColor, false, w2LabelOverride, anchorW2)}
-                {!isPending && !isNxDomain && effW3 && renderPin(effW3, t("Upstream Target"), (flag_2 || isAbort) ? "#444" : pinColor, (flag_2 || isAbort), w3LabelOverride, anchorW3)}
+                {!isPending && !isNxDomain && effW3 && renderPin(effW3, t("Upstream Target"), canForward ? pinColor : "#444", !canForward, w3LabelOverride, anchorW3)}
 
                 {isNxDomain && effW1 && renderPin(effW1, t("Cloud Runner") + ingressSuffix, "#ef4444", false, t("[ NULL DESTINATION ]"), anchorW1, true)}
               </>
