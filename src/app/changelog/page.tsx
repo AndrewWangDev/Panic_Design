@@ -2,7 +2,7 @@
 
 import { ArrowUpRight } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
-import { CHANGELOG_CONTENT, CHANGELOG_SOURCE_URL } from '@/lib/i18n/changelog';
+import { CHANGELOG_CONTENT, CHANGELOG_ISSUES_URL, CHANGELOG_SOURCE_URL } from '@/lib/i18n/changelog';
 import styles from './changelog.module.css';
 
 export default function Changelog() {
@@ -37,11 +37,26 @@ export default function Changelog() {
               <div className={styles.releaseHeader}>
                 <h2 id={headingId}>{release.title}</h2>
                 {latest && (
-                  <a className={styles.sourceLink} href={CHANGELOG_SOURCE_URL}>
-
-                    {content.viewSource}
-                    <ArrowUpRight size={13} aria-hidden="true" />
-                  </a>
+                  <div className={styles.releaseActions}>
+                    <a
+                      className={styles.sourceLink}
+                      href={CHANGELOG_SOURCE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {content.viewSource}
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </a>
+                    <a
+                      className={styles.sourceLink}
+                      href={CHANGELOG_ISSUES_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {content.reportIssue}
+                      <ArrowUpRight size={13} aria-hidden="true" />
+                    </a>
+                  </div>
                 )}
               </div>
               <ul className={styles.changes}>

@@ -18,16 +18,19 @@ interface ChangelogRelease {
 interface ChangelogLocaleData {
   title: string;
   viewSource: string;
+  reportIssue: string;
   typeLabels: Readonly<Record<ChangeType, string>>;
   releases: readonly ChangelogRelease[];
 }
 
 export const CHANGELOG_SOURCE_URL = "https://github.com/AndrewWangDev/Panic_Design";
+export const CHANGELOG_ISSUES_URL = "https://github.com/AndrewWangDev/Panic_Design/issues";
 
 export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> = {
   en: {
     title: "Changelog",
     viewSource: "View source",
+    reportIssue: "Report issue",
     typeLabels: {"Feature":"Feature","Bugfix":"Bugfix","Security":"Security","Tooling":"Tooling"},
     releases: [
       {
@@ -298,6 +301,7 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
   'zh-CN': {
     title: "更新日志",
     viewSource: "查看源码",
+    reportIssue: "报告问题",
     typeLabels: {"Feature":"功能","Bugfix":"修复","Security":"安全","Tooling":"工具"},
     releases: [
       {
