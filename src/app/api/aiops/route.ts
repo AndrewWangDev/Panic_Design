@@ -6,8 +6,11 @@ import { validateAIOpsResponse } from '@/lib/ai-schema';
 import { validateSameOrigin } from '@/lib/security';
 import { getWhatIfRelocations, preserveWhatIfRunCoordinates } from '@/lib/what-if-relocation';
 import { INVALID_WHAT_IF_JSON } from '@/lib/what-if-scenario';
+import { zh } from '@/lib/i18n/messages';
 
 export const dynamic = 'force-dynamic';
+
+const chineseEdgeOutagePreset = zh['Simulate an edge outage. Return HTTP 502 and apply Empty Shell to the response.'];
 
 export async function POST(req: Request) {
   const timing = startAiRequestTiming();
@@ -108,6 +111,19 @@ export async function POST(req: Request) {
     }
     quotaDeducted = true;
     quotaDeductedAt = new Date();
+
+    if (instruction.trim() === chineseEdgeOutagePreset) {
+      timing.start('validate');
+      return timing.json(validateAIOpsResponse({
+        map_data: { flag_2: true },
+        insight: {
+          sloBudgetImpact: '受影响的请求会消耗可用性错误预算。',
+          influence: [{ object: '受影响的请求', severity: '🔴', content: '网关返回 HTTP 502，请求在转发前结束。' }],
+          secondaryRisks: '客户端集中重试可能增加网关负载。',
+          suggestion: '检查客户端对 HTTP 502 的处理，并验证重试上限。',
+        },
+      }, { baseline, instruction, locale: 'zh-CN' }));
+    }
 
     timing.start('prompt');
     const allowedNodes = getWhatIfRelocations(instruction);

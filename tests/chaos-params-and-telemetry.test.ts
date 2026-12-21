@@ -5,6 +5,7 @@ import { LanguageProvider } from '../src/components/LanguageProvider';
 import WorldMap, { type AiMapData } from '../src/components/WorldMap';
 import { createWhatIfRunSnapshot, getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
 import { isWhatIfOutputError } from '../src/lib/what-if-scenario';
+import { zh } from '../src/lib/i18n/messages';
 import {
   aiMinutesToWebTtlState,
   applyWebRunOutcomeToPostMortem,
@@ -449,7 +450,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
 
   it.each([
     ['Return HTTP 502 and apply Empty Shell.', 'zh-CN', 'skips traffic degradation and response mutation'],
-    ['模拟边缘节点中断，返回 HTTP 502，并对响应应用空壳（Empty Shell）变异。', 'en', '忽略流量降级和响应正文变异'],
+    ['返回 HTTP 502，并应用空壳变异。', 'en', '忽略流量降级和响应正文变异'],
   ])('returns a localized correction warning while keeping the direct status for %s', async (instruction, locale, message) => {
     mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 24, T2: 250, T3: 40 }, insight: { suggestion: 'Review retries.' } } });
     const { POST } = await import('../src/app/api/aiops/route');
@@ -457,6 +458,47 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     expect(result.warning_code).toBe('CORRECTION_WARNING');
     expect(result.warning_message).toContain(message);
     expect(result.map_data).toMatchObject({ T2: 0, T3: 0, flag_2: true, flag_route_2: true, W2_label: '502 Bad Gateway' });
+  });
+
+  it('returns the Chinese edge outage preset as a validated 502 forecast without invoking the model', async () => {
+    const preset = zh['Simulate an edge outage. Return HTTP 502 and apply Empty Shell to the response.'];
+    const { POST } = await import('../src/app/api/aiops/route');
+    const { verifyTurnstileToken } = await import('../src/lib/turnstile');
+    const response = await POST(whatIfRequest(preset, { t1_rtt: 24, t2: 50, t3_rtt: 40 }, 'en'));
+    expect(response.status).toBe(200);
+    expect(verifyTurnstileToken).toHaveBeenCalledWith('synthetic-token');
+    expect(mockCheckQuota).toHaveBeenCalledExactlyOnceWith('u1');
+    expect(mockAiRun).not.toHaveBeenCalled();
+    expectAiTiming(response, ['origin', 'session', 'account', 'request', 'siteverify', 'quota', 'validate', 'response', 'total']);
+    expect(await response.json()).toMatchObject({
+      error_code: null,
+      warning_code: 'CORRECTION_WARNING',
+      warning_message: expect.stringContaining('忽略流量降级和响应正文变异'),
+      map_data: { W1: null, W2: null, W3: null, T1: 24, T2: 0, T3: 0, flag_1: false,
+        flag_2: true, flag_route_2: true, W2_label: '502 Bad Gateway' },
+      insight: { packetLoss: '', influence: [{ severity: '🔴', content: expect.stringContaining('网关返回 HTTP 502') }] },
+    });
+  });
+
+  it('enforces quota on the preset and keeps English and edited instructions on the model path', async () => {
+    const english = 'Simulate an edge outage. Return HTTP 502 and apply Empty Shell to the response.';
+    const preset = zh[english];
+    const { POST } = await import('../src/app/api/aiops/route');
+
+    mockCheckQuota.mockResolvedValueOnce({ allowed: false, reason: 'Daily quota reached' });
+    const denied = await POST(whatIfRequest(preset));
+    expect(denied.status).toBe(429);
+    expect(await denied.json()).toMatchObject({ error_code: 'QUOTA_EXCEEDED', map_data: null });
+    expect(mockAiRun).not.toHaveBeenCalled();
+
+    for (const instruction of [english, `${preset} 保留所有位置。`]) {
+      mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 24, T2: 0, T3: 0, flag_2: true } } });
+      const response = await POST(whatIfRequest(instruction));
+      expect(response.status).toBe(200);
+      expectAiTiming(response, successStages);
+      expect(await response.json()).toMatchObject({ warning_code: 'CORRECTION_WARNING', map_data: { flag_2: true } });
+    }
+    expect(mockAiRun).toHaveBeenCalledTimes(2);
   });
 
   it.each([

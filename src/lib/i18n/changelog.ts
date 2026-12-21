@@ -32,6 +32,24 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     },
     releases: [
       {
+        version: 'v2.3.3 - What-if Reliability and Chinese Preset Fix',
+        date: 'December 21, 2026',
+        changes: [
+          {
+            type: 'Bugfix',
+            text: 'What-if uses the latest eligible RUN snapshot. Form edits preserve that baseline, and late responses are discarded after a new RUN or cancellation. If the response body could not be read, the Dashboard flags the incomplete RUN and retains available telemetry.',
+          },
+          {
+            type: 'Bugfix',
+            text: 'What-if validates forecasts before updating the map, preserves RUN coordinates for unchanged nodes, and distinguishes missing timings, blocked routes, and packet-loss probabilities. Geography and parameter conflicts appear alongside the forecast.',
+          },
+          {
+            type: 'Bugfix',
+            text: 'The Simplified Chinese Edge Node Outage preset now returns a validated HTTP 502 forecast directly. It explains in Chinese that the early gateway response skips the Empty Shell mutation.',
+          },
+        ],
+      },
+      {
         version: 'v2.3.2 - Next.js 16.5.3 Security Update, Audit Log Polling & Console Reliability',
         date: 'December 17, 2026',
         changes: [
@@ -387,6 +405,24 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
       Tooling: '工具',
     },
     releases: [
+      {
+        version: 'v2.3.3 - What-if 可靠性与中文预设修复',
+        date: '2026 年 12 月 21 日',
+        changes: [
+          {
+            type: 'Bugfix',
+            text: 'What-if 使用最近一次可用的 RUN 快照。修改表单会保留该基线，新 RUN 或取消后到达的旧结果会被丢弃。若响应正文无法读取，仪表盘会提示 RUN 不完整，并保留可用遥测。',
+          },
+          {
+            type: 'Bugfix',
+            text: 'What-if 在更新地图前校验推演结果，保留未迁移节点的 RUN 坐标，并区分时延缺失、链路中断和丢包概率。地理冲突与参数冲突会随推演结果显示。',
+          },
+          {
+            type: 'Bugfix',
+            text: '简体中文「边缘节点中断」预设现在直接返回经过校验的 HTTP 502 推演结果，并用中文说明网关提前响应时会跳过空壳变异。',
+          },
+        ],
+      },
       {
         version: 'v2.3.2 - Next.js 16.5.3 安全更新、审计日志轮询与控制台可靠性改进',
         date: '2026 年 12 月 17 日',
