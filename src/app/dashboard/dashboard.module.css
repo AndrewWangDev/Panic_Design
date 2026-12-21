@@ -433,6 +433,18 @@
   gap: 8px;
 }
 
+.aiEditorStatus .spinner {
+  flex: 0 0 auto;
+  border-color: var(--dash-card-border);
+  border-top-color: var(--color-cyan);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aiEditorStatus .spinner {
+    animation: none;
+  }
+}
+
 .aiEditorNotice {
   display: grid;
   gap: 4px;

@@ -1,5 +1,6 @@
 import { startAiRequestTiming } from '@/lib/ai-request-timing';
 import { getAiNarrativeLanguage } from '@/lib/ai-narrative-language';
+import { getExplicitTrafficEdit } from '@/lib/ai-form-edit';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { auth } from '@/auth';
 import { validateAutoFillResponse } from '@/lib/ai-schema';
@@ -96,11 +97,23 @@ export async function POST(req: Request) {
 
     timing.start('prompt');
     const locale = getAiNarrativeLanguage(req, instruction);
+    const explicitEdit = getExplicitTrafficEdit(instruction, currentFormState);
+    if (explicitEdit) {
+      timing.start('validate');
+      const response = explicitEdit.requiresJitterChange
+        ? { status: 'error', error_message: locale === 'zh-CN'
+          ? '当前抖动超过修改后的基础延迟。请在修改需求中指定一个不超过基础延迟的抖动值。'
+          : 'The current jitter exceeds the requested base latency. Include a jitter value no higher than the new base latency.',
+          data: null }
+        : { status: 'success', data: explicitEdit.data };
+      return timing.json(validateAutoFillResponse(response));
+    }
     const outputLanguage = locale === 'zh-CN'
       ? 'Write the explanations in Simplified Chinese. 保留 JSON 字段、枚举、主机名和错误码前缀。'
       : 'Write the explanations in English. Preserve JSON keys, enums, hostnames, and error code prefixes.';
     const systemPrompt = `You are a strict Chaos Engineering Form AutoFill Engine. 
 Use the current form values as the starting point. Apply the requested changes and carry forward compatible settings the user did not ask to change. Return the full configuration.
+The new instruction takes precedence over the current fault mode. A request to set latency, jitter, distribution, packet loss, or a payload mutation implies faultType="latency" unless the new instruction itself also requests a direct HTTP fault. An HTTP code in the current form is existing state, not a new request for that code. Keep unchanged numeric settings exactly when compatible; do not invent a new jitter value.
 Apply this language to conflict_reason, resolution, and the explanation in error_message. ${outputLanguage}
 
 SECURITY AND INTENT VALIDATION (CRITICAL):

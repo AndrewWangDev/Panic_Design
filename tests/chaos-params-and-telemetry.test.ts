@@ -6,6 +6,7 @@ import WorldMap, { type AiMapData } from '../src/components/WorldMap';
 import { createWhatIfRunSnapshot, getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
 import { isWhatIfOutputError } from '../src/lib/what-if-scenario';
 import { zh } from '../src/lib/i18n/messages';
+import { resolveAiFormSuggestion } from '../src/app/dashboard/ai-form';
 import {
   aiMinutesToWebTtlState,
   applyWebRunOutcomeToPostMortem,
@@ -80,6 +81,30 @@ function whatIfRequest(instruction: string, baseline: unknown = {}, language?: s
       ...(language ? { 'accept-language': language } : {}),
     },
     body: JSON.stringify({ instruction, baseline, turnstileToken: 'synthetic-token' }),
+  });
+}
+
+const currentAiForm = {
+  targetHostname: 'api.example.com',
+  scope: 'Cross-Region',
+  tokenTtlMinutes: 42,
+  faultType: 'latency',
+  distribution: 'Normal',
+  baseLatency: 1000,
+  jitter: 3,
+  packetLoss: '10',
+  mutilationStrategy: 'Type Poisoning',
+} as const;
+
+function autoFillRequest(instruction: string, currentFormState: unknown, language: string) {
+  return new Request('https://panic.andrewwangdev.com/api/aiops/autofill', {
+    method: 'POST',
+    headers: {
+      origin: 'https://panic.andrewwangdev.com',
+      'content-type': 'application/json',
+      'accept-language': language,
+    },
+    body: JSON.stringify({ instruction, currentFormState, turnstileToken: 'synthetic-token' }),
   });
 }
 
@@ -173,6 +198,60 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
       expSeconds: 420,
       ttlHours: 420 / 3600
     });
+  });
+
+  it.each([
+    ['将基础延迟设为 200 ms，丢包率设为 5%，保留其他兼容设置。', 'en'],
+    ['Set base latency to 200 ms and packet loss to 5%. Keep the other compatible settings.', 'zh-CN'],
+  ])('applies explicit latency and loss while keeping compatible settings', async (instruction, language) => {
+    const { POST } = await import('../src/app/api/aiops/autofill/route');
+    const response = await POST(autoFillRequest(instruction, currentAiForm, language));
+    expect(response.status).toBe(200);
+    expectAiTiming(response, [
+      'origin', 'session', 'account', 'request', 'siteverify', 'quota', 'prompt', 'validate', 'response', 'total',
+    ]);
+    const result = await response.json();
+    expect(result.status).toBe('success');
+    expect(resolveAiFormSuggestion(currentAiForm, result.data)).toEqual({
+      ...currentAiForm, baseLatency: 200, packetLoss: 5,
+    });
+    expect(mockCheckQuota).toHaveBeenCalledTimes(1);
+    expect(mockAiRun).not.toHaveBeenCalled();
+  });
+
+  it.each([null, '502'] as const)('switches %s to latency for the explicit edit', async (faultType) => {
+    const { POST } = await import('../src/app/api/aiops/autofill/route');
+    const current = { ...currentAiForm, faultType };
+    const response = await POST(autoFillRequest('将基础延迟设为 200 ms，丢包率设为 5%，保留其他兼容设置。', current, 'en'));
+    const result = await response.json();
+    expect(result.status).toBe('success');
+    expect(resolveAiFormSuggestion(current, result.data)).toEqual({
+      ...current, faultType: 'latency', baseLatency: 200, packetLoss: 5,
+      distribution: 'Uniform', jitter: 0, mutilationStrategy: 'None',
+    });
+    expect(mockAiRun).not.toHaveBeenCalled();
+  });
+
+  it('enables probabilistic loss independently from an existing direct 444 mode', async () => {
+    const { POST } = await import('../src/app/api/aiops/autofill/route');
+    const response = await POST(autoFillRequest('Set packet loss to 5%.', { ...currentAiForm, faultType: '444' }, 'zh-CN'));
+    expect(await response.json()).toMatchObject({
+      status: 'success', data: { faultType: 'latency', baseLatency: null, packetLoss: 5 },
+    });
+    expect(mockAiRun).not.toHaveBeenCalled();
+  });
+
+  it('rejects out-of-range explicit edits and explains an incompatible jitter value', async () => {
+    const { POST } = await import('../src/app/api/aiops/autofill/route');
+    const outOfRange = await POST(autoFillRequest('Set packet loss to 101%.', currentAiForm, 'en'));
+    expect(await outOfRange.json()).toMatchObject({ status: 'error', data: null });
+    const jitterConflict = await POST(autoFillRequest('将基础延迟设为 200 ms，丢包率设为 5%。', {
+      ...currentAiForm, jitter: 250,
+    }, 'en'));
+    expect(await jitterConflict.json()).toMatchObject({
+      status: 'error', data: null, error_message: expect.stringContaining('当前抖动超过'),
+    });
+    expect(mockAiRun).not.toHaveBeenCalled();
   });
 
   it.each([

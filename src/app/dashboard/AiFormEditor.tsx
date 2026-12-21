@@ -8,10 +8,10 @@ import { describeAiFormChanges, resolveAiFormSuggestion, type AiFormState, type 
 import styles from './dashboard.module.css';
 
 const examples = [
-  ['Base Latency', 'Set base latency to 200 ms and packet loss to 5%. Keep the other compatible settings.'],
-  ['Packet Loss', 'Set packet loss to 5%.'],
-  ['Token TTL', 'Set the token lifetime to 15 minutes.'],
-] as const satisfies ReadonlyArray<readonly [MessageKey, MessageKey]>;
+  'Set base latency to 200 ms and packet loss to 5%. Keep the other compatible settings.',
+  'Set packet loss to 5%.',
+  'Set the token lifetime to 15 minutes.',
+] as const satisfies readonly MessageKey[];
 
 interface AiFormResult {
   status?: 'success' | 'warning' | 'error';
@@ -95,14 +95,14 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
     <dialog ref={dialog} className={styles.aiEditor} aria-labelledby="ai-editor-title" onCancel={onClose}>
       <header className={styles.aiEditorHeader}>
         <div>
-          <h2 id="ai-editor-title"><Sparkles size={20} aria-hidden="true" />{t('Edit form with AI')}</h2>
-          <p>{t('Describe what to change. Review the proposal before applying it to your current form.')}</p>
+          <h2 id="ai-editor-title"><Sparkles size={20} aria-hidden="true" />{t('AI-assisted editing')}</h2>
+          <p>{t('Describe what you want to change, preview the AI-generated proposal, and apply it to your current form.')}</p>
         </div>
         <button type="button" className={styles.aiEditorClose} aria-label={t('Close')} onClick={onClose}><X size={20} /></button>
       </header>
       <form onSubmit={event => { event.preventDefault(); void submit(); }}>
         <div className={styles.aiEditorBody}>
-          <label htmlFor="ai-form-instruction">{t('What should change?')}</label>
+          <label htmlFor="ai-form-instruction">{t('Change request')}</label>
           <textarea
             id="ai-form-instruction"
             className={styles.aiModalTextarea}
@@ -112,21 +112,25 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
             disabled={busy}
             maxLength={2000}
           />
-          <div className={styles.aiEditorExamples}>
-            {examples.map(([label, preset]) => (
+          <div className={styles.aiEditorExamples} role="group" aria-label={t('Example instructions')}>
+            {examples.map(preset => (
               <button key={preset} type="button" disabled={busy} onClick={() => { setDraft({ preset }); setResult(null); }}>
-                {t(label)}
+                {t(preset)}
               </button>
             ))}
           </div>
           {busy && (
             <div className={styles.aiEditorStatus} role="status">
-              {stage === 'checking' ? <><Lock size={16} />{t('Verifying Security Clearance...')}</> : loadingLabel}
+              {stage === 'checking' ? (
+                <><Lock size={16} aria-hidden="true" />{t('Verifying Security Clearance...')}</>
+              ) : (
+                <><span className={styles.spinner} aria-hidden="true" />{loadingLabel}</>
+              )}
             </div>
           )}
           {result?.status === 'error' && (
             <p className={styles.aiEditorNotice} role="alert">
-              <strong>{t('Could not propose changes')}</strong>
+              <strong>{t('Could not generate a change proposal')}</strong>
               <span>{localizeText(t, result.error_message ?? 'No settings proposed.')}</span>
             </p>
           )}
@@ -138,10 +142,10 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
           )}
           {proposal && (
             <section aria-labelledby="ai-form-preview" className={styles.aiEditorPreview}>
-              <h3 id="ai-form-preview">{t('Review changes')}</h3>
+              <h3 id="ai-form-preview">{t('Change preview')}</h3>
               {changes.length === 0 ? <p>{t('No form values would change.')}</p> : (
                 <table>
-                  <thead><tr><th scope="col">{t('Field')}</th><th scope="col">{t('Current')}</th><th scope="col">{t('Proposed')}</th></tr></thead>
+                  <thead><tr><th scope="col">{t('Field')}</th><th scope="col">{t('Current')}</th><th scope="col">{t('After')}</th></tr></thead>
                   <tbody>
                     {changes.map(({ label, previous, value }) => (
                       <tr key={label}><th scope="row">{t(label)}</th><td>{previous}</td><td>{value}</td></tr>
@@ -153,9 +157,8 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
           )}
         </div>
         <footer className={styles.aiEditorFooter}>
-          <button type={proposal ? 'button' : 'submit'} disabled={busy || !instruction.trim()} className={styles.aiEditorSecondary}
-            onClick={proposal ? () => setResult(null) : undefined}>
-            {proposal ? t('Describe changes') : t('Propose changes')}
+          <button type="submit" disabled={busy || !instruction.trim()} className={styles.aiEditorSecondary}>
+            {result ? t('Regenerate change proposal') : t('Generate change proposal')}
           </button>
           {proposal && <button type="button" disabled={changes.length === 0} className={styles.aiEditorApply} onClick={apply}>
             {t('Apply changes')}<ArrowRight size={16} aria-hidden="true" />

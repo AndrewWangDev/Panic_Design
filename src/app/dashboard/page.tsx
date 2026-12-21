@@ -1474,7 +1474,7 @@ export default function Dashboard() {
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button className={styles.quickDemoBtn} onClick={() => setIsAiAutofillOpen(true)}>
-                  <Sparkles size={14} fill="currentColor" /> {t("Edit form with AI")}
+                  <Sparkles size={14} fill="currentColor" /> {t("AI-assisted editing")}
                 </button>
                 <button className={styles.quickDemoBtn} onClick={handleQuickDemo}>
                   <Zap size={14} fill="currentColor" /> {t("Quick Demo")}
