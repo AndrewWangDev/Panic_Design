@@ -73,6 +73,8 @@ LGPA（Latency-Guided Proximity Arbitration，延迟引导的邻近仲裁）按�
 
 ### 离线 GeoIP 查询
 
+[DB-IP 月度更新工作流](../.github/workflows/update-geoip.yml)检查当前版本。处理新版时，脚本限制解压体积，并将解压后的 MMDB 与 DB-IP 发布的 SHA-1 和 MD5 校验值比对。验证通过且生成产物有变化时，工作流创建或更新拉取请求。已部署的 Worker 使用随构建打包的分片。
+
 DB-IP City Lite（2026 年 12 月）由 [`scripts/build-geoip.py`](../scripts/build-geoip.py) 预处理。生成器保留闭区间地址范围及经纬度，合并相邻同坐标区间，在前缀边界处切分，采用网络字节序二进制记录并 gzip 压缩。`prefixes.json` 标识超过 2 MiB 解压后生成目标、需要递归细分的前缀。
 
 运行时 [`resolveGeoCoordinates()`](../src/lib/security.ts) 校验 IP，根据规范化地址选择对应分片，通过 `getCloudflareContext().env.ASSETS.fetch()` 读取，解压后二分查找。有效坐标缓存 24 小时，单 isolate 最多 1,000 条。分片缺失、数据损坏或坐标无效时返回 `null`；LGPA 原有端点校验跳过插值并重置旧基线。无需第三方实时 GeoIP API 或新增运行时依赖。Web RUN 与 AI What-if 共用遥测基线，后者可应用假设性覆盖值。
@@ -138,6 +140,11 @@ npx opennextjs-cloudflare preview
 ```
 
 用该预览验证 Cloudflare `ASSETS` Binding，并检查构建产物中的 `.open-next/assets/geoip/`。独立运行的 Next.js 服务可能不提供该绑定。
+
+### 控制台维护
+
+- [审计日志轮询](../src/lib/auditLogsPoller.ts)通常在当前请求结束六秒后安排下一次刷新。切回可见标签页可触发刷新，进行中的请求会继续处理。
+- [智能体技能弹窗](../src/components/AgentSkillModal.tsx)在浏览器确认写入剪贴板后显示复制成功。再次复制会清除此前的提示，并以本次操作结果为准。
 
 ### CI 结果
 

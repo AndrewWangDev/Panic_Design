@@ -67,6 +67,8 @@ Source: [`lgpa.ts`](../src/lib/lgpa.ts), [`chaosParams.ts`](../src/lib/chaosPara
 
 ### Offline GeoIP lookup
 
+The [monthly DB-IP update workflow](../.github/workflows/update-geoip.yml) checks for a current release. When processing a new release, it enforces a decompression size limit and checks the unpacked MMDB against the SHA-1 and MD5 values published by DB-IP. After validation it opens or updates a pull request if the generated assets changed. Deployed Workers use the shards packaged with their build.
+
 DB-IP City Lite (December 2026) is preprocessed by [`scripts/build-geoip.py`](../scripts/build-geoip.py). The generator retains inclusive address ranges and longitude/latitude pairs, merges adjacent ranges with identical coordinates, splits ranges at prefix boundaries, and stores network-order binary records in gzip-packed shards. `prefixes.json` identifies oversized prefixes recursively subdivided to a 2 MiB uncompressed generation target.
 
 At runtime, [`resolveGeoCoordinates()`](../src/lib/security.ts) validates the IP, selects a shard using its normalized address, reads it using `getCloudflareContext().env.ASSETS.fetch()`, decompresses it and performs a binary search. Successful coordinates are cached for 24 hours, with a 1,000-entry isolate-local cap. Absent, malformed or invalid data returns `null`; the existing LGPA endpoint validation skips interpolation and resets stale baseline state. No external GeoIP API or added runtime dependency is required. Web RUN and AI What-if inherit this telemetry; the latter can apply hypothetical overrides.
@@ -132,6 +134,11 @@ npx opennextjs-cloudflare preview
 ```
 
 Use this preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build. A standalone Next.js server may lack the binding.
+
+### Console maintenance
+
+- [Audit Logs polling](../src/lib/auditLogsPoller.ts) normally schedules the next refresh six seconds after the current request settles. Returning to a visible tab can trigger a refresh without cancelling an in-flight request.
+- The [Agent Skills dialog](../src/components/AgentSkillModal.tsx) shows copy success after the browser confirms the clipboard write. A new copy attempt clears earlier feedback and supersedes its result.
 
 ### CI results
 
