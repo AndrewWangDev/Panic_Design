@@ -41,7 +41,7 @@ export const AIOpsMapDataSchema = z.object({
 
 export const AIOpsInfluenceItemSchema = z.object({
   object: z.string().default('Service Impact'),
-  severity: z.string().default('🔴'),
+  severity: z.string().trim().pipe(z.enum(['🔴', '🟡'])).catch('🟡').default('🔴'),
   content: z.string().default('')
 });
 

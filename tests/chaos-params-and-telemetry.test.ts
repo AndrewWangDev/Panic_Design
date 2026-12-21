@@ -1,4 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { LanguageProvider } from '../src/components/LanguageProvider';
+import WorldMap, { type AiMapData } from '../src/components/WorldMap';
 import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
 import {
   aiMinutesToWebTtlState,
@@ -50,6 +54,36 @@ vi.mock('@/lib/quota', () => ({
 vi.mock('@/lib/turnstile', () => ({
   verifyTurnstileToken: vi.fn().mockResolvedValue(true)
 }));
+
+function expectAiTiming(response: Response, stages: string[]) {
+  const header = response.headers.get('Server-Timing');
+  expect(header).not.toBeNull();
+  const entries = header!.split(', ');
+  expect(entries.map(entry => entry.split(';')[0])).toEqual(stages);
+  for (const entry of entries) expect(entry).toMatch(/^[a-z]+;dur=\d+\.\d{2}$/);
+}
+
+const successStages = [
+  'origin', 'session', 'account', 'request', 'siteverify', 'quota', 'prompt',
+  'inference', 'decode', 'validate', 'response', 'total',
+];
+
+function whatIfRequest(instruction: string, baseline: unknown = {}) {
+  return new Request('https://panic.andrewwangdev.com/api/aiops', {
+    method: 'POST',
+    headers: {
+      host: 'panic.andrewwangdev.com',
+      origin: 'https://panic.andrewwangdev.com',
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify({ instruction, baseline, turnstileToken: 'synthetic-token' }),
+  });
+}
+
+const suggestedPositions = {
+  W1: [2.35, 48.86], W2: [103.82, 1.35], W3: [139.69, 35.69],
+  T1: 24, T2: 250, T3: 40, w2_colo: 'SIN', W2_label: '+200 ms',
+};
 
 describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
   beforeEach(() => {
@@ -177,6 +211,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
       });
       const res = await POST(req);
       expect(res.status).toBe(200);
+      expectAiTiming(res, successStages);
       const json = await res.json();
       expect(json.status).toBe('warning');
       expect(json.data.mutilationStrategy).toBe('None');
@@ -226,6 +261,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
 
     const oversized = await submit(runTelemetry);
     expect(oversized.status).toBe(400);
+    expectAiTiming(oversized, ['origin', 'session', 'account', 'request', 'response', 'total']);
     expect(getWhatIfErrorMessage(await oversized.json())).toBe('Baseline telemetry payload is too large.');
     expect(mockCheckQuota).not.toHaveBeenCalled();
     expect(mockAiRun).not.toHaveBeenCalled();
@@ -233,6 +269,7 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 30, T2: 200, T3: 48 } } });
     const response = await submit(selectWhatIfRunTelemetry(runTelemetry));
     expect(response.status).toBe(200);
+    expectAiTiming(response, successStages);
     expect((await response.json()).map_data).toMatchObject({ T1: 30, T2: 200, T3: 48 });
     expect(mockCheckQuota).toHaveBeenCalledTimes(1);
     expect(mockAiRun).toHaveBeenCalledTimes(1);
@@ -242,6 +279,74 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
       ...baseline,
       telemetry: { t1: 15, t2: 200, t3: 24, status: 200, executedFault: 'latency' },
     });
+  });
+
+  it.each([
+    'Add 200 ms of edge latency and keep the existing locations.',
+    '网关增加 200 毫秒延迟，所有节点保持不变。',
+  ])('preserves the RUN upstream pin and both LGPA SVG segments for %s', async instruction => {
+    const w1: [number, number] = [-122.4, 37.8];
+    const w3: [number, number] = [-74.2, 40.7];
+    const { w2 } = computeLgpaTelemetryStep({
+      t1OneWayMs: 12,
+      t3OneWayMs: 20,
+      w1,
+      w3,
+      reportedColo: 'SFO',
+      isFirst: true,
+      baseline: { t1: null, w2: null, w2Colo: null, w2Dist: null },
+    });
+    expect(w2).not.toBeNull();
+    mockAiRun.mockResolvedValueOnce({ response: {
+      map_data: suggestedPositions,
+      insight: {
+        w1Colo: 'CDG', w2Colo: 'SIN', w3Ip: '192.0.2.21',
+        influence: [{ object: 'Gateway', severity: ' ', content: 'Increased response times.' }],
+      },
+    } });
+
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest(instruction, { w1, w2, w3 }));
+    const result = await response.json();
+    expect(result.map_data).toMatchObject({
+      W1: null, W2: null, W3: null, T1: 24, T2: 250, T3: 40, w2_colo: '', W2_label: '+200 ms',
+    });
+    expect(result.insight).toMatchObject({
+      w1Colo: '', w2Colo: '', w3Ip: '',
+      influence: [{ object: 'Gateway', severity: '🟡', content: 'Increased response times.' }],
+    });
+
+    const render = (target: [number, number] | null, aiMapData?: AiMapData) => renderToStaticMarkup(
+      createElement(LanguageProvider, null, createElement(WorldMap, {
+        w1, w2, w3: target, t1: 24, t2: 50, t3: 40, aiMapData,
+      })),
+    );
+    const run = render(w3);
+    const forecast = render(w3, result.map_data);
+    expect(forecast).toContain('Upstream Target');
+    for (const segment of [1, 2]) {
+      const pattern = new RegExp(`id="route-${segment}" d="([^"]+)"`);
+      const expectedPath = run.match(pattern)?.[1];
+      expect(expectedPath).toBeTruthy();
+      expect(forecast.match(pattern)?.[1]).toBe(expectedPath);
+    }
+    const unresolved = render(null, result.map_data);
+    expect(unresolved).not.toContain('Upstream Target');
+    expect(unresolved).not.toContain('id="route-2"');
+  });
+
+  it.each([
+    ['Move W3 to Tokyo; add 200 ms latency.', null, [139.69, 35.69]],
+    ['将 W3 移到东京；增加 200 毫秒延迟。', null, [139.69, 35.69]],
+    ['Do not move W3 to Tokyo.', null, null],
+    ['不要将 W3 移到东京。', null, null],
+    ['Simulate trans-Pacific latency of 200 ms.', null, null],
+    ['Move W3 to Tokyo.', 'LOGICAL_CONFLICT', null],
+  ])('restricts coordinate overrides to an explicit non-conflicting request: %s', async (instruction, warningCode, expectedW3) => {
+    mockAiRun.mockResolvedValueOnce({ response: { warning_code: warningCode, map_data: suggestedPositions } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    const response = await POST(whatIfRequest(instruction));
+    expect((await response.json()).map_data).toMatchObject({ W1: null, W2: null, W3: expectedW3 });
   });
 
   it('uses only readable What-if error fields in the modal', () => {

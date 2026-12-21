@@ -67,6 +67,28 @@ describe('AI Schema Runtime Validation Guard', () => {
       expect(result.map_data).toBeNull();
     });
 
+    it.each([
+      [' ', '🟡'],
+      ['', '🟡'],
+      ['🟢', '🟡'],
+      ['ὓ4', '🟡'],
+      [null, '🟡'],
+      [' 🔴 ', '🔴'],
+      ['🟡', '🟡'],
+      [undefined, '🔴'],
+    ])('returns a displayable marker for What-if severity %j', (severity, marker) => {
+      const result = validateAIOpsResponse({
+        insight: {
+          influence: [{ object: 'Edge Latency', severity, content: 'Increased response times.' }],
+        },
+      });
+
+      expect(result.error_code).toBeNull();
+      expect(result.insight?.influence).toEqual([
+        { object: 'Edge Latency', severity: marker, content: 'Increased response times.' },
+      ]);
+    });
+
     it('should reject negative latencies and out-of-range geographic coordinates while allowing valid large simulated delays', () => {
       const negLatency = validateAIOpsResponse({
         map_data: { T1: -5, T2: 100, T3: 20 }

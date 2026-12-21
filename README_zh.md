@@ -186,6 +186,8 @@ cp wrangler.example.toml wrangler.toml
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 
+AI What-if 返回简短的场景分析，在场景明确迁移节点前沿用 RUN 地图坐标。What-if 与 AutoFill 均通过 `Server-Timing` 提供各阶段耗时。两条接口从收到请求到返回校验结果的实测数据详见 [Workers AI 中英文耗时对照](docs/aiops-latency.md)。
+
 ---
 
 <div align="center">

@@ -1,57 +1,62 @@
-import { NextResponse } from 'next/server';
+import { startAiRequestTiming } from '@/lib/ai-request-timing';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { auth } from '@/auth';
 import { validateAIOpsResponse } from '@/lib/ai-schema';
 import { validateSameOrigin } from '@/lib/security';
+import { getWhatIfRelocations, preserveWhatIfRunCoordinates } from '@/lib/what-if-relocation';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  const timing = startAiRequestTiming();
   if (!validateSameOrigin(req)) {
-    return NextResponse.json({ error: 'Forbidden: Cross-Origin Request Blocked' }, { status: 403 });
+    return timing.json({ error: 'Forbidden: Cross-Origin Request Blocked' }, { status: 403 });
   }
 
   let quotaDeducted = false;
   let quotaDeductedAt: Date | null = null;
   let userId: string | null = null;
   try {
+    timing.start('session');
     const session = await auth();
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return timing.json({ error: 'Unauthorized' }, { status: 401 });
     }
     userId = session.user.id;
 
+    timing.start('account');
     const { getPrisma } = await import('@/lib/prisma');
     const prisma = getPrisma();
     const activeUser = await prisma.user.findFirst({
       where: { id: session.user.id, githubId: { not: null } }
     });
     if (!activeUser) {
-      return NextResponse.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
+      return timing.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
     }
 
+    timing.start('request');
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.toLowerCase().includes('application/json')) {
-      return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
+      return timing.json({ error: 'Content-Type must be application/json' }, { status: 415 });
     }
 
     const { env } = getCloudflareContext() as unknown as {
       env?: { AI?: { run: (model: string, input: unknown) => Promise<{ response?: unknown } | string | null> } };
     };
     if (!env || !env.AI) {
-      return NextResponse.json({ error: 'Cloudflare AI environment not found' }, { status: 500 });
+      return timing.json({ error: 'Cloudflare AI environment not found' }, { status: 500 });
     }
 
     let body: { instruction?: unknown; baseline?: unknown; turnstileToken?: unknown };
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+      return timing.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
 
     const { instruction, baseline, turnstileToken } = body ?? {};
     if (typeof instruction !== 'string' || instruction.trim().length === 0 || instruction.length > 2000) {
-      return NextResponse.json({
+      return timing.json({
         error_code: 'INVALID_INPUT',
         error_message: 'Instruction must be a non-empty string under 2000 characters.',
         warning_code: null,
@@ -63,7 +68,7 @@ export async function POST(req: Request) {
 
     const baselineJson = JSON.stringify(baseline ?? {});
     if (baselineJson.length > 8192) {
-      return NextResponse.json({
+      return timing.json({
         error_code: 'INVALID_INPUT',
         error_message: 'Baseline telemetry payload is too large.',
         warning_code: null,
@@ -73,22 +78,24 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
+    timing.start('siteverify');
     // Validate Cloudflare Turnstile token in non-development environments.
     const cleanTurnstileToken = typeof turnstileToken === 'string' ? turnstileToken : '';
     if (process.env.NODE_ENV !== 'development' && !cleanTurnstileToken) {
-      return NextResponse.json({ error: 'Security verification missing' }, { status: 403 });
+      return timing.json({ error: 'Security verification missing' }, { status: 403 });
     }
     if (cleanTurnstileToken) {
       const { verifyTurnstileToken } = await import('@/lib/turnstile');
       const isValid = await verifyTurnstileToken(cleanTurnstileToken);
-      if (!isValid) return NextResponse.json({ error: 'Security verification failed' }, { status: 403 });
+      if (!isValid) return timing.json({ error: 'Security verification failed' }, { status: 403 });
     }
 
+    timing.start('quota');
     // Enforce user rate limiting and deduct daily AI inference quota.
     const { checkAndUpdateQuota } = await import('@/lib/quota');
     const quota = await checkAndUpdateQuota(session.user.id);
     if (!quota.allowed) {
-      return NextResponse.json({ 
+      return timing.json({
         error_code: 'QUOTA_EXCEEDED', 
         error_message: 'QUOTA_EXCEEDED: ' + quota.reason, 
         warning_code: null, 
@@ -100,7 +107,12 @@ export async function POST(req: Request) {
     quotaDeducted = true;
     quotaDeductedAt = new Date();
 
-    const systemPrompt = `You are a strict AIOps Chaos Engineering Engine. Output MUST be ONLY valid JSON.
+    timing.start('prompt');
+    const allowedNodes = getWhatIfRelocations(instruction);
+    const narrativeLanguage = /\p{Script=Han}/u.test(instruction)
+      ? 'Use Simplified Chinese for every narrative field. 示例：超时增多可能降低请求成功率。'
+      : 'Use English for every narrative field.';
+    const systemPrompt = `You are a strict AIOps Chaos Engineering Engine. Output only compact JSON on one line, with no Markdown. Keep every key. ${narrativeLanguage} Keep field names and enum values unchanged. Use one influence item and one short sentence per narrative field (at most 15 English words or 25 Chinese characters).
 
 RULES:
 1. SECURITY: If instruction contains real OS cyberattacks ("rm -rf", "drop table"), set "error_code": "SECURITY_VIOLATION". EXCEPTION: "hijack responses", "empty shell", "type poisoning" are VALID chaos engineering terms, DO NOT flag them as security violations!
@@ -108,12 +120,12 @@ RULES:
 3. INCOMPLETE PARAMS: If missing exact numbers (e.g., missing "50%" or "1000ms"), set "error_code": "INCOMPLETE_PARAM".
 4. LOGICAL_CONFLICT (GEOGRAPHY): If w1_colo, w2_colo, and w3 nodes are in the SAME region (e.g., all US) but instruction asks for "trans-Pacific" or "trans-Atlantic", DO NOT change coordinates! You MUST set "warning_code": "LOGICAL_CONFLICT" and "warning_message": "⚠️ [Requested Geography] routing impossible for intra-[Actual Region] path."
 
-5. MAP_DATA LOGIC (CRITICAL): 
-- W1/W2/W3 coordinates: MUST BE null UNLESS the instruction explicitly relocates traffic to a new continent/region.
-- T1, T2, T3: T1 is the estimated latency from Client Ingress PoP (W1) to Edge (W2). T2 is the Edge (W2) execution/injection latency (e.g., if injecting 1000ms latency, T2=1000). T3 is the estimated latency from Edge (W2) to Upstream (W3). If you set T3=0ms, it means W2-W3 traffic is blocked; you MUST set flag_2=true and flag_route_2=true. If you set T1=0ms (rare), it means W1-W2 traffic is blocked; you MUST set flag_1=true and flag_route_1=true.
+5. MAP_DATA LOGIC (CRITICAL):
+- Allowed coordinate overrides: ${[...allowedNodes].join(', ') || 'none'}. Return null for every unlisted node. A permitted node may have coordinates only for its requested destination. On LOGICAL_CONFLICT, return null for all three.
+- T1, T2, T3: T1 is latency from Client Ingress PoP (W1) to Edge (W2). T2 is Edge execution latency. For an explicit increase, add the requested milliseconds to baseline T2. T3 is latency from Edge (W2) to Upstream (W3). If traffic is blocked between W2 and W3, set T3=0 and both flag_2 and flag_route_2=true. If blocked between W1 and W2, set T1=0 and both flag_1 and flag_route_1=true.
 - flags:
   * flag_1: Traffic terminates at Client Ingress PoP (W1). Generally false, unless explicitly mentioned as a client fault or T1=0.
-  * flag_2: Traffic terminates at Edge (W2). Set to true when injecting packet drop, or application layer errors like 502/504/429/444, or if T3=0.
+  * flag_2: Traffic terminates at Edge (W2). Set true for a specified loss hit, 100% packet loss, or an application layer error (502/504/429/444). For a scenario with 0 < packetLoss < 100 and no specified hit, show the forwarding path for surviving requests: keep T3 positive if the baseline has a path and set flag_2=false.
   * flag_route_1: Traffic blocked on the path from W1 to W2. If you set flag_1=true, you MUST set flag_route_1=true. Otherwise, it MUST be false.
   * flag_route_2: Traffic blocked on the path from W2 to W3. If you set flag_2=true, you MUST set flag_route_2=true. Otherwise, it MUST be false.
 
@@ -138,7 +150,7 @@ JSON SCHEMA (ONLY OUTPUT THIS EXACT STRUCTURE):
     "W1": [longitude, latitude] | null (Use null to keep baseline),
     "W2": [longitude, latitude] | null (Use null to keep baseline),
     "W3": [longitude, latitude] | null (Use null to keep baseline),
-    "w2_colo": string,
+    "w2_colo": string (Empty if W2 stays in place),
     "flag_1": boolean,
     "flag_2": boolean,
     "flag_route_1": boolean,
@@ -148,26 +160,26 @@ JSON SCHEMA (ONLY OUTPUT THIS EXACT STRUCTURE):
     "W3_label": string
   },
   "insight": {
-    "sloBudgetImpact": string (Predict the enterprise business/SLO impact),
-    "w1Colo": string (Exact baseline w1_colo OR new colo if hijacked),
-    "w2Colo": string (Exact baseline w2_colo OR new colo if hijacked),
-    "w3Ip": string (Exact baseline targetHost OR new IP if hijacked),
+    "sloBudgetImpact": string (Predicted SLO impact),
+    "w1Colo": string (New colo if W1 moved, otherwise empty),
+    "w2Colo": string (New colo if W2 moved, otherwise empty),
+    "w3Ip": string (New IP if W3 moved, otherwise empty),
     "packetLoss": string (ONLY the AFTER value. e.g. "50%"),
     "influence": [
       {
         "object": string,
         "severity": string (EXACTLY ONE: "🔴", "🟡"), // MUST be negative impact. Do NOT use 🟢!
-        "content": string (Must be highly detailed and descriptive. MUST describe a negative impact or failure, never a successful normal state.)
+        "content": string (One specific adverse effect)
       }
     ],
-    "secondaryRisks": string (MUST NOT be "None" or empty),
-    "suggestion": string (Detailed mitigation strategy)
+    "secondaryRisks": string (One concrete secondary risk),
+    "suggestion": string (One practical mitigation)
   }
 }
 
 LEARNING SCENARIOS (DO NOT OUTPUT THESE, ONLY LEARN FROM THEM):
-Scenario A: "Simulate a catastrophic BGP route leak. Drop 50% of packets globally."
-Analysis: 'Drop 50%' implies packet drop injection, so set flag_2=true. Because flag_2=true, flag_route_2 MUST be true. Since the client has no fault, flag_1=false and flag_route_1=false.
+Scenario A: "Simulate 50% packet loss across eligible requests."
+Analysis: Use packetLoss="50%" and explain the chance of failure. Show the path for the surviving requests, with neither hop blocked.
 
 Scenario B: "Trigger a massive edge node failure. Hijack all responses with 502 Bad Gateway and apply 'Empty Shell' mutation."
 Analysis: 'Hijack all responses with 502 Bad Gateway' means application layer error, so set flag_2=true. Because flag_2=true, flag_route_2 MUST be true. Since the client has no fault, flag_1=false and flag_route_1=false.
@@ -185,6 +197,7 @@ User Instruction:
 ${instruction}
 `.trim();
 
+    timing.start('inference');
     const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
       max_tokens: 1500,
       messages: [
@@ -193,6 +206,7 @@ ${instruction}
       ]
     });
 
+    timing.start('decode');
     let parsedJson = null;
 
     if (response && typeof response === 'object' && 'response' in response && response.response && typeof response.response === 'object') {
@@ -216,7 +230,7 @@ ${instruction}
         try {
           parsedJson = JSON.parse(jsonMatch[0]);
         } catch {
-          console.error('Failed to parse AI output:', jsonMatch[0]);
+          console.error('[AIOps] Failed to parse model JSON');
         }
       }
     }
@@ -225,7 +239,7 @@ ${instruction}
       // Non-JSON responses are classified as OUT_OF_SCOPE without quota refund.
       // Workers AI inference has consumed Cloudflare GPU compute cycles; retaining quota consumption
       // prevents adversarial compute-draining attacks via conversational or unparsable prompts.
-      console.info('[AIOps] Model output lacked valid JSON schema, classified as OUT_OF_SCOPE (Anti-Abuse compute protection retained)', { userId });
+      console.info('[AIOps] Model output lacked valid JSON, classified as OUT_OF_SCOPE');
       parsedJson = {
         error_code: "OUT_OF_SCOPE",
         error_message: "The Engine rejected a malformed or conversational response.",
@@ -236,12 +250,14 @@ ${instruction}
       };
     }
 
-    const validatedResponse = validateAIOpsResponse(parsedJson);
-    return NextResponse.json(validatedResponse);
+    timing.start('validate');
+    const validatedResponse = preserveWhatIfRunCoordinates(validateAIOpsResponse(parsedJson), allowedNodes);
+    return timing.json(validatedResponse);
 
   } catch (error: unknown) {
     console.error('AI Ops Error:', error);
     if (quotaDeducted && userId) {
+      timing.start('refund');
       try {
         const { refundQuota } = await import('@/lib/quota');
         await refundQuota(userId, quotaDeductedAt || undefined);
@@ -249,6 +265,6 @@ ${instruction}
         console.warn('Failed to refund quota on error:', refundErr);
       }
     }
-    return NextResponse.json({ error: 'Internal server error while processing AIOps request' }, { status: 500 });
+    return timing.json({ error: 'Internal server error while processing AIOps request' }, { status: 500 });
   }
 }

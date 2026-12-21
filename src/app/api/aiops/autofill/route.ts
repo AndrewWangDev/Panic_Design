@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { startAiRequestTiming } from '@/lib/ai-request-timing';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { auth } from '@/auth';
 import { validateAutoFillResponse } from '@/lib/ai-schema';
@@ -7,51 +7,55 @@ import { validateSameOrigin } from '@/lib/security';
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: Request) {
+  const timing = startAiRequestTiming();
   if (!validateSameOrigin(req)) {
-    return NextResponse.json({ error: 'Forbidden: Cross-Origin Request Blocked' }, { status: 403 });
+    return timing.json({ error: 'Forbidden: Cross-Origin Request Blocked' }, { status: 403 });
   }
 
   let quotaDeducted = false;
   let quotaDeductedAt: Date | null = null;
   let userId: string | null = null;
   try {
+    timing.start('session');
     const session = await auth();
     if (!session?.user?.id) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return timing.json({ error: 'Unauthorized' }, { status: 401 });
     }
     userId = session.user.id;
 
+    timing.start('account');
     const { getPrisma } = await import('@/lib/prisma');
     const prisma = getPrisma();
     const activeUser = await prisma.user.findFirst({
       where: { id: session.user.id, githubId: { not: null } }
     });
     if (!activeUser) {
-      return NextResponse.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
+      return timing.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
     }
 
+    timing.start('request');
     const contentType = req.headers.get('content-type') || '';
     if (!contentType.toLowerCase().includes('application/json')) {
-      return NextResponse.json({ error: 'Content-Type must be application/json' }, { status: 415 });
+      return timing.json({ error: 'Content-Type must be application/json' }, { status: 415 });
     }
 
     const { env } = getCloudflareContext() as unknown as {
       env?: { AI?: { run: (model: string, input: unknown) => Promise<{ response?: unknown } | string | null> } };
     };
     if (!env || !env.AI) {
-      return NextResponse.json({ error: 'Cloudflare AI environment not found' }, { status: 500 });
+      return timing.json({ error: 'Cloudflare AI environment not found' }, { status: 500 });
     }
 
     let body: { instruction?: unknown; currentFormState?: unknown; turnstileToken?: unknown };
     try {
       body = await req.json();
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+      return timing.json({ error: 'Invalid JSON payload' }, { status: 400 });
     }
 
     const { instruction, currentFormState, turnstileToken } = body ?? {};
     if (typeof instruction !== 'string' || instruction.trim().length === 0 || instruction.length > 2000) {
-      return NextResponse.json({
+      return timing.json({
         status: 'error',
         error_message: 'INVALID_INPUT: Instruction must be a non-empty string under 2000 characters.',
         data: null
@@ -60,33 +64,36 @@ export async function POST(req: Request) {
 
     const formStateJson = JSON.stringify(currentFormState || {});
     if (formStateJson.length > 8192) {
-      return NextResponse.json({
+      return timing.json({
         status: 'error',
         error_message: 'INVALID_INPUT: Current form state payload is too large.',
         data: null
       }, { status: 400 });
     }
 
+    timing.start('siteverify');
     // Validate Cloudflare Turnstile token in non-development environments.
     const cleanTurnstileToken = typeof turnstileToken === 'string' ? turnstileToken : '';
     if (process.env.NODE_ENV !== 'development' && !cleanTurnstileToken) {
-      return NextResponse.json({ error: 'Security verification missing' }, { status: 403 });
+      return timing.json({ error: 'Security verification missing' }, { status: 403 });
     }
     if (cleanTurnstileToken) {
       const { verifyTurnstileToken } = await import('@/lib/turnstile');
       const isValid = await verifyTurnstileToken(cleanTurnstileToken);
-      if (!isValid) return NextResponse.json({ error: 'Security verification failed' }, { status: 403 });
+      if (!isValid) return timing.json({ error: 'Security verification failed' }, { status: 403 });
     }
 
+    timing.start('quota');
     // Enforce user rate limiting and deduct daily AI inference quota.
     const { checkAndUpdateQuota } = await import('@/lib/quota');
     const quota = await checkAndUpdateQuota(session.user.id);
     if (!quota.allowed) {
-      return NextResponse.json({ status: 'error', error_message: 'QUOTA_EXCEEDED: ' + quota.reason, data: null }, { status: 429 });
+      return timing.json({ status: 'error', error_message: 'QUOTA_EXCEEDED: ' + quota.reason, data: null }, { status: 429 });
     }
     quotaDeducted = true;
     quotaDeductedAt = new Date();
 
+    timing.start('prompt');
     const systemPrompt = `You are a strict Chaos Engineering Form AutoFill Engine. 
 The user is instructing you to configure a cloud network fault. You will output a strict JSON configuration based on their instruction.
 
@@ -139,6 +146,7 @@ User Directive:
 ${instruction}
 `.trim();
 
+    timing.start('inference');
     const response = await env.AI.run('@cf/meta/llama-4-scout-17b-16e-instruct', {
       max_tokens: 1500,
       messages: [
@@ -147,6 +155,7 @@ ${instruction}
       ]
     });
 
+    timing.start('decode');
     let parsedJson = null;
 
     if (response && typeof response === 'object' && 'response' in response && response.response && typeof response.response === 'object') {
@@ -198,12 +207,14 @@ ${instruction}
       }
     }
 
+    timing.start('validate');
     const validatedResponse = validateAutoFillResponse(parsedJson);
-    return NextResponse.json(validatedResponse);
+    return timing.json(validatedResponse);
 
   } catch (error: unknown) {
     console.error('AI Ops AutoFill Error:', error);
     if (quotaDeducted && userId) {
+      timing.start('refund');
       try {
         const { refundQuota } = await import('@/lib/quota');
         await refundQuota(userId, quotaDeductedAt || undefined);
@@ -211,7 +222,7 @@ ${instruction}
         console.warn('Failed to refund quota on error:', refundErr);
       }
     }
-    return NextResponse.json(
+    return timing.json(
       { error: 'Internal server error while evaluating chaos intent parameters' },
       { status: 500 }
     );

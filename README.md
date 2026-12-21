@@ -186,6 +186,8 @@ Configure resources, bindings and secrets; apply D1 migrations. For local develo
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 
+AI What-if returns a concise scenario summary and keeps the RUN map coordinates for nodes that stay in place. What-if and AutoFill expose request-stage durations through `Server-Timing`. The [bilingual Workers AI timing comparison](docs/aiops-latency.md) follows both API requests through validated responses.
+
 ---
 
 <div align="center">
