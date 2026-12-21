@@ -1570,6 +1570,13 @@ export default function Dashboard() {
 
             {isAiAutofillOpen && (
               <AiFormEditor
+                isLoggedIn={isLoggedIn}
+                onRequireAuth={() => {
+                  setIsLoggedIn(false);
+                  setIsAiAutofillOpen(false);
+                  setAuthLoginError(null);
+                  setShowAuthModal(true);
+                }}
                 onClose={() => setIsAiAutofillOpen(false)}
                 currentFormState={currentAiForm}
                 onApply={handleAiApply}

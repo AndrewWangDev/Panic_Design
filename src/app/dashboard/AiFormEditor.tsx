@@ -22,10 +22,12 @@ interface AiFormResult {
   data?: AiFormSuggestion | null;
 }
 
-export default function AiFormEditor({ currentFormState, onApply, onClose, requestTurnstileToken, loadingLabel }: {
+export default function AiFormEditor({ currentFormState, isLoggedIn, onApply, onClose, onRequireAuth, requestTurnstileToken, loadingLabel }: {
   currentFormState: AiFormState;
+  isLoggedIn: boolean;
   onApply: (state: AiFormState) => void;
   onClose: () => void;
+  onRequireAuth: () => void;
   requestTurnstileToken: () => Promise<string>;
   loadingLabel: ReactNode;
 }) {
@@ -52,6 +54,10 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
 
   async function submit() {
     if (!instruction.trim() || pending.current) return;
+    if (!isLoggedIn) {
+      onRequireAuth();
+      return;
+    }
     const controller = new AbortController();
     pending.current = controller;
     setResult(null);
@@ -74,6 +80,10 @@ export default function AiFormEditor({ currentFormState, onApply, onClose, reque
         body: JSON.stringify({ instruction, currentFormState, turnstileToken }),
         signal: controller.signal,
       });
+      if (response.status === 401) {
+        if (!controller.signal.aborted) onRequireAuth();
+        return;
+      }
       const data: AiFormResult | null = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
       setResult(data?.status ? data : { status: 'error', error_message: data?.error || 'Failed to parse AI output structure.' });
