@@ -68,13 +68,14 @@ const successStages = [
   'inference', 'decode', 'validate', 'response', 'total',
 ];
 
-function whatIfRequest(instruction: string, baseline: unknown = {}) {
+function whatIfRequest(instruction: string, baseline: unknown = {}, language?: string) {
   return new Request('https://panic.andrewwangdev.com/api/aiops', {
     method: 'POST',
     headers: {
       host: 'panic.andrewwangdev.com',
       origin: 'https://panic.andrewwangdev.com',
       'content-type': 'application/json',
+      ...(language ? { 'accept-language': language } : {}),
     },
     body: JSON.stringify({ instruction, baseline, turnstileToken: 'synthetic-token' }),
   });
@@ -172,7 +173,10 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     });
   });
 
-  it('autoFill route prompt clarifies supported mutations and normalizes non-latency warning outputs', async () => {
+  it.each([
+    ['切换到 HTTP 502 并设置 Unexpected EOF', 'en', 'Simplified Chinese', '与流量降级', '会提前结束请求'],
+    ['Inject 502 with Unexpected EOF', 'zh-CN', 'English', 'conflicts with traffic degradation', 'ends the request early'],
+  ])('localizes and normalizes AutoFill warnings in the instruction language', async (instruction, locale, narrative, conflict, resolution) => {
     mockAiRun.mockResolvedValueOnce({
       response: {
         status: 'warning',
@@ -202,11 +206,12 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
         headers: {
           host: 'panic.andrewwangdev.com',
           origin: 'https://panic.andrewwangdev.com',
-          'content-type': 'application/json'
+          'content-type': 'application/json',
+          'accept-language': locale
         },
         body: JSON.stringify({
-          instruction: 'Inject 502 with Unexpected EOF',
-          currentFormState: { targetHostname: 'api.example.com' }
+          instruction,
+          currentFormState: { targetHostname: 'api.example.com', mutilationStrategy: 'Unexpected EOF' }
         })
       });
       const res = await POST(req);
@@ -214,6 +219,8 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
       expectAiTiming(res, successStages);
       const json = await res.json();
       expect(json.status).toBe('warning');
+      expect(json.conflict_reason).toContain(conflict);
+      expect(json.resolution).toContain(resolution);
       expect(json.data.mutilationStrategy).toBe('None');
       expect(json.data.baseLatency).toBeNull();
 
@@ -222,9 +229,32 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
       const sysPrompt = callArgs?.messages?.find((m) => m.role === 'system')?.content || '';
       expect(sysPrompt).not.toContain('(like "unexpected EOF" or "type poisoning")');
       expect(sysPrompt).toContain('integer minutes, 3-10080');
+      expect(sysPrompt).toContain(`in ${narrative}`);
+      expect(sysPrompt).toContain('carry forward compatible settings');
+      const userPrompt = callArgs.messages?.find((m) => m.role === 'user')?.content || '';
+      expect(userPrompt).toContain('"mutilationStrategy": "Unexpected EOF"');
+      expect(userPrompt.split('</form_directive>')[1]).toContain(`in ${narrative}`);
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
+  });
+
+  it.each([
+    ['Add 200 ms of edge latency.', 'zh-CN', 'Use English'],
+    ['网关增加 200 毫秒延迟。', 'en', 'Use Simplified Chinese'],
+    ['网关增加 200 毫秒延迟。', undefined, 'Use Simplified Chinese'],
+    ['HTTP 502', 'zh-CN', 'Use Simplified Chinese'],
+    ['HTTP 502', 'en', 'Use English'],
+    ['HTTP 502 api.example.com', 'zh-CN', 'Use Simplified Chinese'],
+    ['502', undefined, 'Use English'],
+  ])('uses the What-if instruction language before the interface preference', async (instruction, language, prompt) => {
+    mockAiRun.mockResolvedValueOnce({ response: { map_data: { T2: 200 }, insight: {} } });
+    const { POST } = await import('../src/app/api/aiops/route');
+    expect((await POST(whatIfRequest(instruction, {}, language))).status).toBe(200);
+    const messages = mockAiRun.mock.calls[0][1].messages;
+    expect(messages[0].content).toContain(prompt);
+    expect(messages[1].content).toContain(instruction);
+    expect(messages[1].content.split('</experiment_instruction>')[1]).toContain(prompt);
   });
 
   it('keeps a large RUN preview out of What-if without dropping map and execution telemetry', async () => {

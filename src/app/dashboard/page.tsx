@@ -1,12 +1,14 @@
 "use client";
 
 import { useLanguage } from '@/components/LanguageProvider';
-import { localizeText, type Translate } from '@/lib/i18n';
+import { localizeText, type MessageKey, type Translate } from '@/lib/i18n';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
-import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
+import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send } from 'lucide-react';
 import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
+import AiFormEditor from './AiFormEditor';
+import type { AiFormState } from './ai-form';
 import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from './what-if';
 import WorldMap, { type AiMapData } from '@/components/WorldMap';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
@@ -81,26 +83,6 @@ interface TelemetryMetrics {
 }
 
 type TestLogEntry = string | { type: 'payload'; content: string };
-
-interface AutoFillPayload {
-  status?: 'idle' | 'turnstile' | 'loading' | 'success' | 'warning' | 'error';
-  error?: string;
-  error_message?: string;
-  conflict_reason?: string;
-  resolution?: string;
-  data?: {
-    targetHostname?: string;
-    scope?: string;
-    tokenTtlMinutes?: number;
-    tokenTtl?: number;
-    faultType?: '502' | '504' | '429' | '444' | 'latency';
-    distribution?: 'Uniform' | 'Normal' | 'Spikes' | null;
-    baseLatency?: number | null;
-    jitter?: number | null;
-    packetLoss?: number | null;
-    mutilationStrategy?: 'None' | 'Unexpected EOF' | 'Type Poisoning' | 'Empty Shell' | null;
-  } | null;
-}
 
 interface AiOpsInsight {
   sloBudgetImpact?: string;
@@ -778,194 +760,8 @@ const RealTimeSimulationChart = ({ latency, jitter, distribution, packetLoss }: 
   );
 };
 
-const AiAutofillModal = ({ 
-  onClose, 
-  currentFormState, 
-  onApply,
-  requestTurnstileToken
-}: { 
-  onClose: () => void, 
-  currentFormState: Record<string, unknown>, 
-  onApply: (data: NonNullable<AutoFillPayload['data']>) => void,
-  requestTurnstileToken: () => Promise<string>
-}) => {
-  const { t } = useLanguage();
-  const [instruction, setInstruction] = useState('');
-  const [status, setStatus] = useState<'idle' | 'turnstile' | 'loading' | 'success' | 'warning' | 'error'>('idle');
-  const [aiData, setAiData] = useState<AutoFillPayload | null>(null);
-  const typingIntervalRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      // Cleanup to prevent Fast Refresh memory leaks
-      typingIntervalRef.current = null;
-    };
-  }, []);
-
-  const simulateTyping = async (text: string) => {
-    const runId = Date.now();
-    typingIntervalRef.current = runId;
-    
-    let currentText = '';
-    setInstruction('');
-    
-    for (let i = 0; i < text.length; i++) {
-      if (typingIntervalRef.current !== runId) return; // Abort if a new typing session started or component unmounted
-      currentText += text.charAt(i);
-      setInstruction(currentText);
-      await new Promise(resolve => setTimeout(resolve, 15));
-    }
-  };
-
-  const handleSubmit = async () => {
-    if (!instruction.trim()) return;
-
-    setStatus('turnstile');
-    setAiData(null);
-
-    // Yield to let React paint the static 'turnstile' UI before blocking the main/GPU thread
-    requestAnimationFrame(() => {
-      setTimeout(async () => {
-        try {
-          let currentToken: string | null = null;
-          if (process.env.NODE_ENV !== 'development') {
-            try {
-              currentToken = await requestTurnstileToken();
-            } catch {
-              setStatus('error');
-              setAiData({ error_message: "Security verification failed. Please check your network and try again." });
-              return;
-            }
-          }
-
-          setStatus('loading');
-
-          const res = await fetch('/api/aiops/autofill', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ instruction, currentFormState, turnstileToken: currentToken })
-          });
-          const data = await res.json();
-          
-          if (data.status) {
-            setStatus(data.status);
-            setAiData(data);
-          } else if (data.error) {
-            setStatus('error');
-            setAiData({ error_message: data.error });
-          } else {
-            setStatus('error');
-            setAiData({ error_message: 'Failed to parse AI output structure.' });
-          }
-        } catch (e: unknown) {
-          setStatus('error');
-          setAiData({ error_message: e instanceof Error ? e.message : 'Network error occurred.' });
-        }
-      }, 50);
-    });
-  };
-
-  const handleApply = () => {
-    if (aiData?.data) {
-      onApply(aiData.data);
-    }
-    onClose();
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)' }}>
-      <div style={{ width: '500px', background: '#0f172a', border: '1px solid #1e293b', borderRadius: '12px', overflow: 'hidden', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)' }}>
-        
-        <div style={{ padding: '20px', borderBottom: '1px solid #1e293b', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <h3 style={{ margin: 0, color: '#f8fafc', display: 'flex', alignItems: 'center', gap: '8px' }}><Sparkles size={16} color="#38bdf8" /> {t("AI Control Plane Autofill")}</h3>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            <button 
-              onClick={() => simulateTyping("We are simulating a major trans-Pacific submarine cable fault. Please inject an 'unexpected EOF' payload mutation. Forcefully drop the connection for 30% of the traffic. For the remaining traffic, inject a base latency of 1200ms with a Normal distribution (and Network Jitter 300ms).")} 
-              style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.3)', color: '#22c55e', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 'bold', transition: 'all 0.2s ease' }}
-            >
-              <Zap size={14} color="#22c55e" fill="#22c55e" /> {t("Quick Demo")}
-            </button>
-            <button onClick={onClose} style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center' }}><X size={20} /></button>
-          </div>
-        </div>
-
-        <div style={{ padding: '20px' }}>
-          <textarea
-            className={styles.aiModalTextarea}
-            placeholder={t("E.g., Inject 200ms latency and 5% packet loss for Asia region...")}
-            value={instruction}
-            onChange={(e) => setInstruction(e.target.value)}
-            disabled={status === 'loading' || status === 'turnstile'}
-          />
-
-          {status === 'turnstile' && (
-            <div style={{ padding: '16px', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '8px', color: '#38bdf8', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <Lock size={16} />
-              <div style={{ fontWeight: 'bold' }}>{t("Verifying Security Clearance...")}</div>
-            </div>
-          )}
-
-          {status === 'loading' && (
-            <div style={{ padding: '16px', background: 'rgba(56, 189, 248, 0.1)', border: '1px solid rgba(56, 189, 248, 0.2)', borderRadius: '8px', color: '#38bdf8', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '12px' }}>
-              <div className={styles.spinner} style={{ width: '16px', height: '16px', borderWidth: '2px' }} />
-              <LoadingCycleText />
-            </div>
-          )}
-
-          {status === 'success' && aiData && (
-            <div style={{ padding: '16px', background: 'rgba(16, 185, 129, 0.1)', border: '1px solid rgba(16, 185, 129, 0.2)', borderRadius: '8px', color: '#10b981', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ ✓ CONFIGURATION COMPILED ]")}</div>
-              <div>{t("Intent matched perfectly. Extracted {fault} metrics. Ready to patch Control Plane.", { fault: aiData.data?.faultType === 'latency' ? t("Traffic Degradation") : aiData.data?.faultType ?? '' })}</div>
-            </div>
-          )}
-
-          {status === 'warning' && aiData && (
-            <div style={{ padding: '16px', background: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.2)', borderRadius: '8px', color: '#f59e0b', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ ⚠️ LOGIC RECALIBRATED ]")}</div>
-              <div style={{ marginBottom: '8px' }}><strong>{t("Conflict detected:")}</strong> {aiData.conflict_reason}</div>
-              <div><strong>{t("Resolution:")}</strong> {aiData.resolution}</div>
-            </div>
-          )}
-
-          {status === 'error' && aiData && (
-            <div style={{ padding: '16px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.2)', borderRadius: '8px', color: '#ef4444', fontSize: '14px' }}>
-              <div style={{ fontWeight: 'bold', marginBottom: '8px' }}>{t("[ 🛑 PARSING FAILED ]")}</div>
-              <div>{aiData.error_message}</div>
-            </div>
-          )}
-        </div>
-
-        <div style={{ padding: '16px 20px', borderTop: '1px solid #1e293b', display: 'flex', justifyContent: 'flex-end', gap: '12px', background: '#020617' }}>
-          {status === 'idle' || status === 'loading' ? (
-            <button 
-              onClick={handleSubmit} 
-              disabled={status === 'loading'}
-              style={{ background: '#38bdf8', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: status === 'loading' ? 'not-allowed' : 'pointer', opacity: status === 'loading' ? 0.7 : 1 }}
-            >
-              {t("GENERATE")}
-            </button>
-          ) : status === 'success' ? (
-            <button onClick={handleApply} style={{ background: '#10b981', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              {t("APPLY & CLOSE")}
-            </button>
-          ) : status === 'warning' ? (
-            <button onClick={handleApply} style={{ background: '#f59e0b', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              {t("ACKNOWLEDGE & APPLY")}
-            </button>
-          ) : status === 'error' ? (
-            <button onClick={onClose} style={{ background: '#ef4444', color: '#0f172a', border: 'none', padding: '8px 16px', borderRadius: '6px', fontWeight: 'bold', cursor: 'pointer' }}>
-              {t("ABORT & MANUAL ENTRY")}
-            </button>
-          ) : null}
-        </div>
-
-      </div>
-    </div>
-  );
-};
-
 export default function Dashboard() {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const [targetHost, setTargetHost] = useState('');
   const [fault, setFault] = useState<'502' | '504' | '429' | '444' | 'latency' | null>(null);
   const [latency, setLatency] = useState(2500);
@@ -1073,39 +869,39 @@ export default function Dashboard() {
     }, 400); 
   };
   
-  const handleAiApply = (data: NonNullable<AutoFillPayload['data']>) => {
+  const currentAiForm: AiFormState = {
+    targetHostname: targetHost,
+    scope,
+    tokenTtlMinutes: resolveFormTtlMinutes({ ttl, customTtl, customTtlSeconds }),
+    faultType: fault,
+    distribution,
+    baseLatency: latency,
+    jitter,
+    packetLoss,
+    mutilationStrategy,
+  };
+
+  const handleAiApply = (proposed: AiFormState) => {
     clearGeneratedToken();
-    if (data.targetHostname !== undefined) setTargetHost(data.targetHostname);
-    if (data.scope !== undefined) setScope(data.scope);
-    const aiTtlMinutes = data.tokenTtlMinutes ?? data.tokenTtl;
-    if (aiTtlMinutes !== undefined) {
-      const nextTtlState = aiMinutesToWebTtlState(aiTtlMinutes);
+    setTargetHost(proposed.targetHostname);
+    setScope(proposed.scope);
+    if (proposed.tokenTtlMinutes !== currentAiForm.tokenTtlMinutes) {
+      const nextTtlState = aiMinutesToWebTtlState(proposed.tokenTtlMinutes);
       setTtl(nextTtlState.ttl);
       setCustomTtl(nextTtlState.customTtlHours);
       setCustomTtlSeconds(nextTtlState.customTtlSeconds);
     }
-    if (data.faultType !== undefined) {
-      setFault(data.faultType);
-      if (data.faultType !== 'latency') {
-        // Explicitly clear leftover latency/mutilation form state when AI selects an HTTP Error
-        setDistribution('Uniform');
-        setLatency(0);
-        setJitter(0);
-        setPacketLoss(0);
-        setMutilationStrategy('None');
-      } else {
-        setDistribution(data.distribution ?? 'Uniform');
-        setLatency(data.baseLatency !== null && data.baseLatency !== undefined ? Number(data.baseLatency) : 50);
-        setJitter(data.jitter !== null && data.jitter !== undefined ? Number(data.jitter) : 0);
-        setPacketLoss(data.packetLoss !== null && data.packetLoss !== undefined ? Number(data.packetLoss) : 0);
-        setMutilationStrategy(data.mutilationStrategy ?? 'None');
-      }
-    }
-    
+    setFault(proposed.faultType);
+    setDistribution(proposed.distribution);
+    setLatency(proposed.baseLatency);
+    setJitter(proposed.jitter);
+    setPacketLoss(proposed.packetLoss);
+    setMutilationStrategy(proposed.mutilationStrategy);
+
     setHighlightAutofill(true);
     setTimeout(() => setHighlightAutofill(false), 2000);
   };
-  
+
   const [activeTokens, setActiveTokens] = useState<ActiveTokenItem[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1134,30 +930,21 @@ export default function Dashboard() {
   const [enableAnimation, setEnableAnimation] = useState(false);
   const [showMobileWarning, setShowMobileWarning] = useState(false);
 
-  const [aiInputValue, setAiInputValue] = useState('');
+  const [aiDraft, setAiDraft] = useState<string | { preset: MessageKey }>('');
   const [showAiOutput, setShowAiOutput] = useState(false);
-  const typeWriterIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const aiInputRef = useRef<HTMLTextAreaElement>(null);
+  const aiInputValue = typeof aiDraft === 'string' ? aiDraft : t(aiDraft.preset);
 
-  const handleAiopsClick = (text: string) => {
-    if (typeWriterIntervalRef.current) clearInterval(typeWriterIntervalRef.current);
-    setAiInputValue('');
+  useEffect(() => {
+    const input = aiInputRef.current;
+    if (!input) return;
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  }, [aiInputValue]);
+
+  const handleAiopsClick = (preset: MessageKey) => {
+    setAiDraft({ preset });
     setShowAiOutput(false);
-    if (aiInputRef.current) {
-      aiInputRef.current.style.height = 'auto';
-    }
-    let i = 0;
-    typeWriterIntervalRef.current = setInterval(() => {
-      setAiInputValue(text.substring(0, i + 1));
-      if (aiInputRef.current) {
-        aiInputRef.current.style.height = 'auto';
-        aiInputRef.current.style.height = `${Math.min(aiInputRef.current.scrollHeight, 120)}px`;
-      }
-      i++;
-      if (i >= text.length) {
-        clearInterval(typeWriterIntervalRef.current!);
-      }
-    }, 20);
   };
 
   const [aiState, setAiState] = useState<{
@@ -1168,7 +955,7 @@ export default function Dashboard() {
   }>({ isLoading: false, isTurnstile: false, data: null });
 
   const handleAiSubmit = async () => {
-    if (!aiInputValue.trim() || !isSimulating) return;
+    if (!aiInputValue.trim() || !isSimulating || aiState.isLoading) return;
     
     setShowAiOutput(true);
     setAiState(prev => ({ ...prev, isLoading: true, isTurnstile: true, data: null }));
@@ -1230,7 +1017,7 @@ export default function Dashboard() {
 
           const res = await fetch('/api/aiops', {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
             body: JSON.stringify({
               instruction: aiInputValue,
               baseline,
@@ -1743,7 +1530,7 @@ export default function Dashboard() {
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button className={styles.quickDemoBtn} onClick={() => setIsAiAutofillOpen(true)}>
-                  <Sparkles size={14} fill="currentColor" /> {t("AI AutoFill")}
+                  <Sparkles size={14} fill="currentColor" /> {t("Edit form with AI")}
                 </button>
                 <button className={styles.quickDemoBtn} onClick={handleQuickDemo}>
                   <Zap size={14} fill="currentColor" /> {t("Quick Demo")}
@@ -1752,20 +1539,12 @@ export default function Dashboard() {
             </div>
 
             {isAiAutofillOpen && (
-              <AiAutofillModal 
-                onClose={() => setIsAiAutofillOpen(false)} 
-                currentFormState={{
-                  targetHostname: targetHost,
-                  scope,
-                  tokenTtlMinutes: resolveFormTtlMinutes({ ttl, customTtl, customTtlSeconds }),
-                  faultType: fault,
-                  distribution,
-                  baseLatency: latency,
-                  jitter,
-                  packetLoss
-                }} 
+              <AiFormEditor
+                onClose={() => setIsAiAutofillOpen(false)}
+                currentFormState={currentAiForm}
                 onApply={handleAiApply}
                 requestTurnstileToken={requestTurnstileToken}
+                loadingLabel={<LoadingCycleText />}
               />
             )}
 
@@ -2062,7 +1841,7 @@ export default function Dashboard() {
                 <button className={styles.cancelBtn} onClick={() => {
                   setIsSimulating(false);
                   setSimulationEpoch(e => e + 1);
-                  setAiInputValue('');
+                  setAiDraft('');
                   setShowAiOutput(false);
                   setNxDomainTriggered(false);
                 }}>
@@ -2223,14 +2002,10 @@ export default function Dashboard() {
                         ref={aiInputRef}
                         className={styles.aiInput} 
                         placeholder={t("Describe a disaster scenario, e.g., Drop 20% traffic from Asia...")}
-                        disabled={!isSimulating}
+                        disabled={!isSimulating || aiState.isLoading}
                         value={aiInputValue}
                         rows={1}
-                        onChange={(e) => {
-                          setAiInputValue(e.target.value);
-                          e.target.style.height = 'auto';
-                          e.target.style.height = `${Math.min(e.target.scrollHeight, 120)}px`;
-                        }}
+                        onChange={(e) => setAiDraft(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter' && !e.shiftKey) {
                             e.preventDefault();
@@ -2264,9 +2039,9 @@ export default function Dashboard() {
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipBgp}`}
-                        disabled={!isSimulating}
+                        disabled={!isSimulating || aiState.isLoading}
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
-                        onClick={() => handleAiopsClick("Simulate a catastrophic BGP route leak. Drop 50% of packets globally.")}
+                        onClick={() => handleAiopsClick("Simulate a BGP route leak with 50% packet loss per eligible request worldwide.")}
                       >
                         {t("BGP Route Leak")}
                       </button>
@@ -2279,9 +2054,9 @@ export default function Dashboard() {
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipEdge}`}
-                        disabled={!isSimulating}
+                        disabled={!isSimulating || aiState.isLoading}
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
-                        onClick={() => handleAiopsClick("Trigger a massive edge node failure. Hijack all responses with 502 Bad Gateway and apply 'Empty Shell' mutation to strip all payload contents.")}
+                        onClick={() => handleAiopsClick("Simulate an edge outage. Return HTTP 502 and apply Empty Shell to the response.")}
                       >
                         {t("Edge Node Outage")}
                       </button>
@@ -2294,9 +2069,9 @@ export default function Dashboard() {
                     <div className={styles.tooltipWrapper}>
                       <button 
                         className={`${styles.aiopsChip} ${styles.aiopsChipCable}`}
-                        disabled={!isSimulating}
+                        disabled={!isSimulating || aiState.isLoading}
                         style={{ pointerEvents: !isSimulating ? 'none' : 'auto' }}
-                        onClick={() => handleAiopsClick("Simulate severe trans-Pacific cable congestion. Degrade traffic with 1000ms base latency, 3ms jitter, and apply Type Poisoning to simulate data corruption during transit.")}
+                        onClick={() => handleAiopsClick("Simulate trans-Pacific congestion with 1000 ms of base latency, 3 ms of jitter, and Type Poisoning.")}
                       >
                         {t("Trans-Pacific Congestion")}
                       </button>
@@ -2308,7 +2083,7 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  {/* AI Conversation Output */}
+                  {/* What-if result */}
                   {showAiOutput && isSimulating && (
                     <>
                     <style>{`
