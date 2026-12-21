@@ -47,6 +47,18 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
             type: 'Bugfix',
             text: 'The Simplified Chinese Edge Node Outage preset now returns a validated HTTP 502 forecast directly. It explains in Chinese that the early gateway response skips the Empty Shell mutation.',
           },
+          {
+            type: 'Bugfix',
+            text: 'AI-assisted editing shows a spinner and progress text while generating a proposal. The text stays visible when reduced motion is enabled.',
+          },
+          {
+            type: 'Feature',
+            text: 'AI-assisted editing has updated English and Simplified Chinese labels, example instructions that fill the request field, and a clearer change preview. Regenerate change proposal submits the current request again. Apply changes updates the form with the previewed values.',
+          },
+          {
+            type: 'Bugfix',
+            text: 'An explicit request for 200 ms of base latency and 5% packet loss now produces a validated latency-mode preview, including when the current form is set to HTTP 502. Compatible settings are preserved.',
+          },
         ],
       },
       {
@@ -420,6 +432,18 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
           {
             type: 'Bugfix',
             text: '简体中文「边缘节点中断」预设现在直接返回经过校验的 HTTP 502 推演结果，并用中文说明网关提前响应时会跳过空壳变异。',
+          },
+          {
+            type: 'Bugfix',
+            text: 'AI 辅助编辑在生成修改方案时显示转圈动画和进度文字。开启减少动态效果后，进度文字仍然可见。',
+          },
+          {
+            type: 'Feature',
+            text: 'AI 辅助编辑更新了中英文文案，点击示例指令即可填入修改需求，并可在「修改预览」中查看当前值和修改后的值。「重新生成修改方案」会再次提交当前需求，「应用修改」将预览中的值写入表单。',
+          },
+          {
+            type: 'Bugfix',
+            text: '明确要求「基础延迟 200 ms、丢包率 5%」时，即使当前表单设为 HTTP 502，也会生成经过校验的延迟模式预览，并保留兼容设置。',
           },
         ],
       },
