@@ -7,6 +7,7 @@ import Link from 'next/link';
 import { Copy, Check, ChevronLeft, ChevronRight, Activity, Play, Pause, Zap, Search, Lock, MonitorSmartphone, Sparkles, Send, X } from 'lucide-react';
 import styles from './dashboard.module.css';
 import CustomSelect from './CustomSelect';
+import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from './what-if';
 import WorldMap, { type AiMapData } from '@/components/WorldMap';
 import { useTurnstileAuth } from '@/components/TurnstileAuthProvider';
 import {
@@ -1202,7 +1203,7 @@ export default function Dashboard() {
           actualPacketLossRate,
           statusCodeBreakdown,
           resolvedIp: telemetryData?.resolvedIp && telemetryData.resolvedIp !== 'Unknown IP' ? telemetryData.resolvedIp : targetHost,
-          telemetry: telemetryData,
+          telemetry: selectWhatIfRunTelemetry(telemetryData),
           w1_colo: telemetryData?.w1_colo || 'UNKNOWN',
           w2_colo: telemetryData?.w2_colo || telemetryData?.colo || 'UNKNOWN',
           t1_rtt: telemetryData?.t1 ? Math.round(telemetryData.t1 * 2) : 0,
@@ -1227,40 +1228,32 @@ export default function Dashboard() {
           
           setAiState(prev => ({ ...prev, isTurnstile: false }));
 
-      const res = await fetch('/api/aiops', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          instruction: aiInputValue,
-          baseline,
-          turnstileToken: currentToken
-        })
-      });
+          const res = await fetch('/api/aiops', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              instruction: aiInputValue,
+              baseline,
+              turnstileToken: currentToken
+            })
+          });
 
-      const textResponse = await res.text();
-      let data;
-      try {
-        data = JSON.parse(textResponse);
-      } catch {
-        throw new Error(textResponse || 'Unknown Error');
-      }
+          const data: unknown = await res.json().catch(() => null);
+          if (res.status === 429) {
+            setQuotaError(getWhatIfErrorMessage(data) ?? 'Rate limit exceeded');
+            setAiState(prev => ({ ...prev, isLoading: false, data: null }));
+            return;
+          }
 
-      if (res.status === 429) {
-        setQuotaError(data.error_message || 'Rate limit exceeded');
-        setAiState(prev => ({ ...prev, isLoading: false, data: null }));
-        return;
-      }
+          if (!res.ok || !data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error(getWhatIfErrorMessage(data) ?? t('Simulation failed (HTTP {status}).', { status: res.status }));
+          }
 
-      if (!res.ok) {
-        const errorMsg = data?.error ? `${data.error}\nRaw AI Output:\n${data.raw || 'None'}` : (data || 'Unknown Error');
-        throw new Error(errorMsg);
-      }
-
-      setAiState(prev => ({ ...prev, isLoading: false, data }));
-    } catch (e: unknown) {
-      setAiState({ isLoading: false, isTurnstile: false, data: null });
-      setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
-    }
+          setAiState(prev => ({ ...prev, isLoading: false, data: data as AiOpsResult }));
+        } catch (e: unknown) {
+          setAiState({ isLoading: false, isTurnstile: false, data: null });
+          setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
+        }
       }, 50);
     });
   };

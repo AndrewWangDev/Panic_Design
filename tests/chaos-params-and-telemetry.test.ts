@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { getWhatIfErrorMessage, selectWhatIfRunTelemetry } from '../src/app/dashboard/what-if';
 import {
   aiMinutesToWebTtlState,
   applyWebRunOutcomeToPostMortem,
@@ -189,6 +190,65 @@ describe('Chaos Params Canonical TTL & LGPA Telemetry Guards', () => {
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevEnv;
     }
+  });
+
+  it('keeps a large RUN preview out of What-if without dropping map and execution telemetry', async () => {
+    const runTelemetry = {
+      t1: 15,
+      t2: 200,
+      t3: 24,
+      status: 200,
+      executedFault: 'latency',
+      responseBody: 'upstream-preview '.repeat(600),
+    };
+    const baseline = {
+      targetHost: 'api.example.com',
+      w1: [-122.4, 37.8],
+      w2: [-118.2, 34.1],
+      w3: [-74.2, 40.7],
+      t1_rtt: 30,
+      t3_rtt: 48,
+    };
+    const { POST } = await import('../src/app/api/aiops/route');
+    const submit = (telemetry: unknown) => POST(new Request('https://panic.andrewwangdev.com/api/aiops', {
+      method: 'POST',
+      headers: {
+        host: 'panic.andrewwangdev.com',
+        origin: 'https://panic.andrewwangdev.com',
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        instruction: 'Estimate the impact of 200 ms of edge latency',
+        turnstileToken: 'synthetic-token',
+        baseline: { ...baseline, telemetry },
+      }),
+    }));
+
+    const oversized = await submit(runTelemetry);
+    expect(oversized.status).toBe(400);
+    expect(getWhatIfErrorMessage(await oversized.json())).toBe('Baseline telemetry payload is too large.');
+    expect(mockCheckQuota).not.toHaveBeenCalled();
+    expect(mockAiRun).not.toHaveBeenCalled();
+
+    mockAiRun.mockResolvedValueOnce({ response: { map_data: { T1: 30, T2: 200, T3: 48 } } });
+    const response = await submit(selectWhatIfRunTelemetry(runTelemetry));
+    expect(response.status).toBe(200);
+    expect((await response.json()).map_data).toMatchObject({ T1: 30, T2: 200, T3: 48 });
+    expect(mockCheckQuota).toHaveBeenCalledTimes(1);
+    expect(mockAiRun).toHaveBeenCalledTimes(1);
+    const prompt = mockAiRun.mock.calls[0][1].messages[1].content;
+    const context = JSON.parse(prompt.slice(prompt.indexOf('{'), prompt.lastIndexOf('}') + 1));
+    expect(context).toEqual({
+      ...baseline,
+      telemetry: { t1: 15, t2: 200, t3: 24, status: 200, executedFault: 'latency' },
+    });
+  });
+
+  it('uses only readable What-if error fields in the modal', () => {
+    expect(getWhatIfErrorMessage({ error_message: 'Instruction required', error: 'Bad Request' })).toBe('Instruction required');
+    expect(getWhatIfErrorMessage({ error: 'Unauthorized', raw: 'upstream-only content' })).toBe('Unauthorized');
+    expect(getWhatIfErrorMessage({ error_message: {}, error: ' ' })).toBeUndefined();
+    expect(getWhatIfErrorMessage(null)).toBeUndefined();
   });
 
   it('formats 444 accurately, matches DP latency distribution formulas, and builds schema-honest JWT previews', () => {
