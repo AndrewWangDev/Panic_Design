@@ -55,18 +55,22 @@ describe('Developer API Key System', () => {
     mockFindUnique.mockResolvedValueOnce({
       id: 'user_dev_123',
       username: 'dev_user',
-      email: 'dev@example.com'
+      email: 'dev@example.com',
+      apiKeyHash: expectedHash,
+      jwtSalt: 3
     });
 
     const user = await authenticateApiKey(`Bearer ${rawKey}`);
     expect(user).not.toBeNull();
     expect(user?.id).toBe('user_dev_123');
+    expect(user?.apiKeyHash).toBe(expectedHash);
+    expect(user?.jwtSalt).toBe(3);
     expect(mockFindUnique).toHaveBeenCalledWith({
       where: {
         apiKeyHash: expectedHash,
         githubId: { not: null }
       },
-      select: { id: true, username: true, email: true }
+      select: { id: true, username: true, email: true, apiKeyHash: true, jwtSalt: true }
     });
   });
 

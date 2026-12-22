@@ -1,5 +1,5 @@
 import { revokeAllUserTokensAtomic } from '@/lib/d1Atomic';
-import { DEFAULT_DATA_PLANE_URL, getDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
+import { DEFAULT_DATA_PLANE_URL, resolveDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import { getPrisma } from '@/lib/prisma';
 import { checkAndUpdateQuota, refundQuota, type QuotaDeductionReceipt } from '@/lib/quota';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -16,7 +16,7 @@ import {
   D1DatabaseLike,
   mintTokenWithCap,
   requireChaosJwtSecret,
-  resolveTokenTtlHours
+  resolveTokenLifecycleStatus
 } from '@/lib/tokenMinting';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { SignJWT } from 'jose';
@@ -63,6 +63,9 @@ export interface MintChaosTokenInput {
   mutilationStrategy?: unknown;
   customTtl?: unknown;
   edgeMeta?: EdgeRequestMetadata;
+  expectedApiKeyHash?: string;
+  expectedJwtSalt?: number;
+  requestSelfHosts?: Iterable<string>;
 }
 
 export type MintChaosTokenResult =
@@ -107,7 +110,10 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     packetLoss = 0,
     mutilationStrategy = 'None',
     customTtl,
-    edgeMeta
+    edgeMeta,
+    expectedApiKeyHash,
+    expectedJwtSalt,
+    requestSelfHosts
   } = input;
 
   // Shared user-level rate limit across REST and MCP BEFORE DoH/D1 lookups
@@ -161,7 +167,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     ttlHours = customTtl;
   }
 
-  if (!isValidTargetHost(cleanHost)) {
+  if (!isValidTargetHost(cleanHost, requestSelfHosts)) {
     return {
       ok: false,
       status: 400,
@@ -198,8 +204,47 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   }
 
   const prisma = getPrisma();
+  const userRecord = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { jwtSalt: true, githubId: true, apiKeyHash: true }
+  });
+
+  if (!userRecord || userRecord.githubId === null) {
+    return {
+      ok: false,
+      status: userRecord ? 401 : 404,
+      error: userRecord ? 'ACCOUNT_DELETED' : 'USER_NOT_FOUND',
+      message: userRecord ? 'User not found or account deleted' : 'User not found'
+    };
+  }
+
+  if (expectedApiKeyHash && userRecord.apiKeyHash !== undefined && userRecord.apiKeyHash !== expectedApiKeyHash) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'API_KEY_ROTATED',
+      message: 'Developer API key has been rotated or revoked. Retry with the active API key.'
+    };
+  }
+
+  if (typeof expectedJwtSalt === 'number' && typeof userRecord.jwtSalt === 'number' && userRecord.jwtSalt !== expectedJwtSalt) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'TOKEN_REVOKED_CONCURRENTLY',
+      message: 'Account tokens were rotated during minting. Please retry.'
+    };
+  }
+
+  const effectiveJwtSalt = typeof expectedJwtSalt === 'number' ? expectedJwtSalt : userRecord.jwtSalt;
+
   const { activeCount, activeTokens: trulyActiveTokens, windowStart: maxActiveWindowStart } =
-    await countActiveTokens(prisma, userId);
+    await countActiveTokens(
+      prisma,
+      userId,
+      Date.now(),
+      typeof effectiveJwtSalt === 'number' ? effectiveJwtSalt : undefined
+    );
 
   if (activeCount >= 5) {
     return {
@@ -223,6 +268,17 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     };
   }
 
+  const resolvedGateway = resolveDataPlaneBaseUrl(env);
+  if (!resolvedGateway.ok) {
+    return {
+      ok: false,
+      status: 500,
+      error: 'SERVER_MISCONFIGURATION',
+      message: resolvedGateway.error
+    };
+  }
+  const gatewayBaseUrl = resolvedGateway.url;
+
   const quota = await checkAndUpdateQuota(userId);
   if (!quota.allowed) {
     return {
@@ -237,22 +293,6 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   const quotaRefundToken: QuotaDeductionReceipt | Date = quota.receipt ?? new Date();
 
   try {
-    const userRecord = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { jwtSalt: true, githubId: true }
-    });
-
-    if (!userRecord || userRecord.githubId === null) {
-      await refundQuota(userId, quotaRefundToken);
-      quotaDeducted = false;
-      return {
-        ok: false,
-        status: userRecord ? 401 : 404,
-        error: userRecord ? 'ACCOUNT_DELETED' : 'USER_NOT_FOUND',
-        message: userRecord ? 'User not found or account deleted' : 'User not found'
-      };
-    }
-
     const configStr = JSON.stringify({
       fault,
       scope,
@@ -273,7 +313,8 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
       userId,
       targetHost: cleanHost,
       config: configStr,
-      issuedWithSalt: userRecord.jwtSalt,
+      issuedWithSalt: effectiveJwtSalt,
+      expectedApiKeyHash,
       maxActiveWindowStart,
       signJwt: (tokenId) => {
         const iat = Math.floor(Date.now() / 1000);
@@ -291,7 +332,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
             ttlHours,
             source: 'AGENT_API',
             userId,
-            jwtSalt: userRecord.jwtSalt
+            jwtSalt: effectiveJwtSalt
           })
         )
           .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
@@ -310,6 +351,14 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
           status: 401,
           error: 'ACCOUNT_DELETED',
           message: 'User not found or account deleted.'
+        };
+      }
+      if (mintResult.reason === 'API_KEY_ROTATED') {
+        return {
+          ok: false,
+          status: 401,
+          error: 'API_KEY_ROTATED',
+          message: 'Developer API key has been rotated or revoked. Retry with the active API key.'
         };
       }
       if (mintResult.reason === 'SALT_MISMATCH') {
@@ -344,8 +393,6 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
         rayId: edgeMeta?.rayId
       }
     }).catch(err => console.error('Failed to write mint audit log:', err));
-
-    const gatewayBaseUrl = getDataPlaneBaseUrl(env);
 
     return {
       ok: true,
@@ -409,25 +456,30 @@ interface RawTokenRow {
 async function mergeActiveAndHistoricalTokens<T extends { status: string; createdAt: Date | string }>(
   userId: string,
   now: number,
-  mapRow: (row: RawTokenRow) => T
+  mapRow: (row: RawTokenRow, currentJwtSalt: number | undefined) => T,
+  expectedJwtSalt?: number
 ): Promise<{ trueActiveCount: number; tokens: T[] }> {
   const prisma = getPrisma();
-  const [{ activeCount: trueActiveCount, activeRecords }, dbTokens] = await Promise.all([
-    countActiveTokens(prisma, userId, now),
-    prisma.token.findMany({
-      where: { userId },
-      orderBy: { createdAt: 'desc' },
-      take: 50
-    })
-  ]);
+  const activeSummary = await countActiveTokens(prisma, userId, now, expectedJwtSalt);
+  if (!activeSummary.isAccountActive) {
+    return { trueActiveCount: 0, tokens: [] };
+  }
+
+  const dbTokens = await prisma.token.findMany({
+    where: { userId },
+    orderBy: { createdAt: 'desc' },
+    take: 50
+  });
+
+  const { activeCount: trueActiveCount, activeRecords, currentJwtSalt } = activeSummary;
 
   const mergedById = new Map<string, T>();
   for (const activeRec of activeRecords) {
-    mergedById.set(activeRec.id, mapRow(activeRec));
+    mergedById.set(activeRec.id, mapRow(activeRec, currentJwtSalt));
   }
   for (const hist of dbTokens) {
     if (!mergedById.has(hist.id)) {
-      mergedById.set(hist.id, mapRow(hist));
+      mergedById.set(hist.id, mapRow(hist, currentJwtSalt));
     }
   }
 
@@ -447,29 +499,31 @@ async function mergeActiveAndHistoricalTokens<T extends { status: string; create
 }
 
 /**
- * Lists recent tokens and ensures ALL currently active (unrevoked & unexpired) tokens
+ * Lists recent tokens and ensures ALL currently active (unrevoked, current-salt & unexpired) tokens
  * within the 7-day window are always included without 50-row truncation blindness.
  */
-export async function listChaosTokensForUser(userId: string): Promise<ListChaosTokensResult> {
+export async function listChaosTokensForUser(
+  userId: string,
+  expectedJwtSalt?: number
+): Promise<ListChaosTokensResult> {
   const now = Date.now();
   const { trueActiveCount, tokens } = await mergeActiveAndHistoricalTokens<ChaosTokenListItem>(
     userId,
     now,
-    (t) => {
-      const ttlHours = resolveTokenTtlHours(t.config);
-      const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
-      const isExpired = expiresAt <= now;
+    (t, currentJwtSalt) => {
+      const lifecycle = resolveTokenLifecycleStatus(t, now, currentJwtSalt);
 
       return {
         id: t.id,
         targetHost: t.targetHost,
         tokenHint: t.tokenHint,
-        isRevoked: t.isRevoked,
-        isExpired,
-        status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
+        isRevoked: lifecycle.isRevoked,
+        isExpired: lifecycle.isExpired,
+        status: lifecycle.status,
         createdAt: new Date(t.createdAt).toISOString()
       };
-    }
+    },
+    expectedJwtSalt
   );
 
   return {
@@ -484,29 +538,31 @@ export async function listChaosTokensForUser(userId: string): Promise<ListChaosT
  * Lists tokens for the Web Dashboard `/api/tokens` endpoint with full UI fields and
  * active-token preservation identical to MCP/M2M.
  */
-export async function listWebChaosTokensForUser(userId: string): Promise<WebChaosTokenListItem[]> {
+export async function listWebChaosTokensForUser(
+  userId: string,
+  expectedJwtSalt?: number
+): Promise<WebChaosTokenListItem[]> {
   const now = Date.now();
   const { tokens } = await mergeActiveAndHistoricalTokens<WebChaosTokenListItem>(
     userId,
     now,
-    (t) => {
-      const ttlHours = resolveTokenTtlHours(t.config);
-      const expiresAt = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
-      const isExpired = expiresAt <= now;
+    (t, currentJwtSalt) => {
+      const lifecycle = resolveTokenLifecycleStatus(t, now, currentJwtSalt);
 
       return {
         id: t.id,
         targetHost: t.targetHost,
         tokenHint: t.tokenHint,
         config: t.config,
-        isRevoked: t.isRevoked,
-        isExpired,
-        status: t.isRevoked ? 'revoked' : (isExpired ? 'expired' : 'active'),
+        isRevoked: lifecycle.isRevoked,
+        isExpired: lifecycle.isExpired,
+        status: lifecycle.status,
         issuedWithSalt: t.issuedWithSalt ?? 0,
         lastUsedAt: t.lastUsedAt ?? null,
         createdAt: new Date(t.createdAt).toISOString()
       };
-    }
+    },
+    expectedJwtSalt
   );
 
   return tokens;

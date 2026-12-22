@@ -20,7 +20,10 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
     }
 
-    const tokens = await listWebChaosTokensForUser(session.user.id);
+    const tokens = await listWebChaosTokensForUser(
+      session.user.id,
+      typeof activeUser.jwtSalt === 'number' ? activeUser.jwtSalt : undefined
+    );
     return NextResponse.json({ tokens });
   } catch (error) {
     console.error('Fetch Tokens Error:', error);

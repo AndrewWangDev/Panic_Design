@@ -335,15 +335,101 @@ export function parseTargetHost(rawHost: string): ParsedHost | null {
 }
 
 /**
+ * Extracts normalized lowercase hostnames from URLs, host[:port] tokens, or comma/whitespace-delimited lists.
+ */
+export function extractNormalizedHostnames(rawValues: Array<string | undefined | null>): Set<string> {
+  const hosts = new Set<string>();
+  for (const raw of rawValues) {
+    if (typeof raw !== 'string') continue;
+    const tokens = raw.split(/[\s,;]+/);
+    for (const token of tokens) {
+      const trimmed = token.trim().toLowerCase();
+      if (!trimmed) continue;
+      if (trimmed.includes('://')) {
+        try {
+          const parsedUrl = new URL(trimmed);
+          const cleanHost = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+          if (cleanHost) hosts.add(cleanHost);
+        } catch {
+          // Ignore malformed URL entries
+        }
+        continue;
+      }
+      const parsed = parseTargetHost(trimmed);
+      if (parsed?.hostname) {
+        hosts.add(parsed.hostname.toLowerCase().replace(/\.+$/, ''));
+      } else if (/^[a-z0-9.-]+$/.test(trimmed)) {
+        hosts.add(trimmed.replace(/\.+$/, ''));
+      }
+    }
+  }
+  return hosts;
+}
+
+/**
+ * Collects self-hosted Gateway and Control Plane hostnames from runtime bindings,
+ * process environment variables, and optional incoming request headers so the Control Plane
+ * blocks self-referencing targets identically to the Data Plane Gateway.
+ */
+export function collectConfiguredSelfHosts(env?: unknown, req?: Request): Set<string> {
+  const values: Array<string | undefined | null> = [
+    process.env.DATA_PLANE_URL,
+    process.env.GATEWAY_SELF_HOSTS,
+    process.env.SELF_DOMAINS,
+    process.env.CONTROL_PLANE_URL,
+    process.env.AUTH_URL,
+    process.env.NEXTAUTH_URL
+  ];
+
+  const readEnvObj = (obj: unknown) => {
+    if (!obj || typeof obj !== 'object') return;
+    const rec = obj as Record<string, unknown>;
+    for (const key of ['DATA_PLANE_URL', 'GATEWAY_SELF_HOSTS', 'SELF_DOMAINS', 'CONTROL_PLANE_URL', 'AUTH_URL', 'NEXTAUTH_URL']) {
+      if (typeof rec[key] === 'string') {
+        values.push(rec[key] as string);
+      }
+    }
+  };
+
+  readEnvObj(env);
+  try {
+    const cf = getCloudflareContext();
+    readEnvObj(cf?.env);
+  } catch {
+    // Outside Cloudflare runtime context
+  }
+
+  if (req) {
+    try {
+      values.push(new URL(req.url).hostname);
+    } catch {
+      // Ignore malformed request URL
+    }
+    values.push(req.headers.get('host'));
+  }
+
+  return extractNormalizedHostnames(values);
+}
+
+/**
  * Validates a target host string to prevent SSRF, internal network scanning,
- * and command/protocol injection. Supports FQDNs, canonical public IPv4, and public IPv6.
+ * self-hosted Gateway recursion loops, and command/protocol injection.
+ * Supports FQDNs, canonical public IPv4, and public IPv6.
  * Mirrors the Data Plane Gateway host acceptance contract exactly.
  */
-export function isValidTargetHost(rawHost: string): boolean {
+export function isValidTargetHost(rawHost: string, extraBlockedHosts?: Iterable<string>): boolean {
   const parsed = parseTargetHost(rawHost);
   if (!parsed) return false;
 
   const { hostname, isIpv6, isIp } = parsed;
+
+  const configuredSelfHosts = collectConfiguredSelfHosts();
+  if (configuredSelfHosts.has(hostname)) return false;
+
+  if (extraBlockedHosts) {
+    const normalizedExtra = extractNormalizedHostnames(Array.from(extraBlockedHosts));
+    if (normalizedExtra.has(hostname)) return false;
+  }
 
   // 1. IPv6 address (bracketed or bare)
   if (isIpv6) {

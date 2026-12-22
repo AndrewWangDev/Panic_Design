@@ -176,13 +176,25 @@ cp .env.example .env         # Next.js 本地开发（`npm run dev`）
 cp .env.example .dev.vars    # OpenNext / Wrangler 本地预览
 ```
 
-在 `wrangler.toml` 与 `.env` / `.dev.vars` 中配置资源、Binding 和密钥，然后在本仓库应用共享 D1 迁移（`prisma/migrations/0001`–`0005`）：
+在 `wrangler.toml` 与 `.env` / `.dev.vars` 中配置资源、Binding 和密钥。如需在本地同时运行两个独立 Worker 并**共享同一份本地 D1 数据**，请在两个仓库的 `wrangler.toml` 中配置完全一致的 `database_name` 与 `database_id`，在迁移和双进程启动时传入同一个 `--persist-to` 持久化目录（例如 `../.panic-d1-state`），并在控制面 `.dev.vars` 中设置 `DATA_PLANE_URL="http://127.0.0.1:8788"`：
 
 ```bash
-npx wrangler d1 migrations apply DB --local
+# 1. 在共享本地 D1 目录中应用全部迁移（0001–0005）
+npx wrangler d1 migrations apply DB --local --persist-to ../.panic-d1-state
+
+# 2. 构建并启动控制面本地 Workerd 预览（8787 端口）
+npx opennextjs-cloudflare build
+npx opennextjs-cloudflare preview -- --persist-to ../.panic-d1-state --port 8787
 ```
 
-支持从空库按 `0001`–`0005` 全量初始化（不支持从仅含 `0001` 且已有用户数据的早期数据库原地升级）。如需将自托管控制面指向自定义网关地址，请配置可选环境变量 `DATA_PLANE_URL`。完成环境配置后可执行 `npm run dev` 启动本地开发、`npx opennextjs-cloudflare build && npx opennextjs-cloudflare preview` 运行本地 Workerd 预览，或执行 `npm run deploy` 部署生产。生成好的 GeoIP 分片已随仓库提供；自主部署时需配置自己的域名及 OAuth 回调地址。
+随后在独立的[数据面仓库](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/README_zh.md#自主部署)使用相同的持久化目录（`npx wrangler dev --persist-to ../.panic-d1-state --port 8788`）和一致的 `CHAOS_JWT_SECRET` 启动网关。
+
+三种运行模式区别：
+- **Next.js 本地开发（`npm run dev`）**：读取 `.env` / `.env.local`，适合快速调试前端界面，不运行于 Cloudflare Workerd 运行时。
+- **OpenNext / Workerd 本地预览（`npx opennextjs-cloudflare preview`）**：读取 `.dev.vars` 与 `wrangler.toml`，在本地真实加载 D1、`ASSETS` 与 Workers AI 绑定。
+- **生产部署（`npm run deploy`）**：通过 `--remote` 应用远程 D1 迁移、使用 `wrangler secret put` 注入密钥并部署至 Cloudflare Workers。
+
+支持从空库按 `0001`–`0005` 全量初始化（不支持从仅含 `0001` 且已有用户数据的早期数据库原地升级）。未配置 `DATA_PLANE_URL` 时默认指向 `https://gateway.andrewwangdev.com`；若显式配置了非法地址，控制面将 Fail-Closed 报错而不会静默将实验令牌发往官方网关。可通过可选 `GATEWAY_SELF_HOSTS` 补充自托管网关别名防自环限制。生成好的 GeoIP 分片已随仓库提供；自主部署时需配置自己的域名及 OAuth 回调地址。
 
 [配置示例](wrangler.example.toml) · [数据面部署说明](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/README_zh.md#自主部署) · [OpenNext 部署与开发](docs/engineering.zh-CN.md#opennext-部署与开发)
 

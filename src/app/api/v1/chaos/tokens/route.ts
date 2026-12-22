@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { authenticateApiKey } from '@/lib/apiKey';
+import { collectConfiguredSelfHosts } from '@/lib/security';
 import {
   extractEdgeMetadata,
   listChaosTokensForUser,
@@ -16,7 +17,10 @@ export async function GET(req: Request) {
       }, { status: 401 });
     }
 
-    const result = await listChaosTokensForUser(user.id);
+    const result = await listChaosTokensForUser(
+      user.id,
+      typeof user.jwtSalt === 'number' ? user.jwtSalt : undefined
+    );
     return NextResponse.json(result);
   } catch (error) {
     console.error('Agent List Tokens Error:', error);
@@ -57,7 +61,10 @@ export async function POST(req: Request) {
       packetLoss: body?.packetLoss,
       mutilationStrategy: body?.mutilationStrategy,
       customTtl: body?.customTtl,
-      edgeMeta: extractEdgeMetadata(req.headers)
+      edgeMeta: extractEdgeMetadata(req.headers),
+      expectedApiKeyHash: user.apiKeyHash ?? undefined,
+      expectedJwtSalt: typeof user.jwtSalt === 'number' ? user.jwtSalt : undefined,
+      requestSelfHosts: collectConfiguredSelfHosts(undefined, req)
     });
 
     if (!result.ok) {

@@ -176,13 +176,25 @@ cp .env.example .env         # Next.js local dev (`npm run dev`)
 cp .env.example .dev.vars    # OpenNext / Wrangler local preview
 ```
 
-Configure resources, bindings, and secrets in `wrangler.toml` and `.env` / `.dev.vars`, then initialize local D1 migrations from this repository (`prisma/migrations/0001`–`0005`):
+Configure resources, bindings, and secrets in `wrangler.toml` and `.env` / `.dev.vars`. To run both independent Workers locally against the **same local D1 database**, set the exact same `database_name` and `database_id` in both repositories' `wrangler.toml` files, pass a shared `--persist-to` directory (for example `../.panic-d1-state`) to migrations and both Worker processes, and point `DATA_PLANE_URL` at your local Gateway (`http://127.0.0.1:8788`):
 
 ```bash
-npx wrangler d1 migrations apply DB --local
+# 1. Apply migrations (0001–0005) into the shared local D1 directory
+npx wrangler d1 migrations apply DB --local --persist-to ../.panic-d1-state
+
+# 2. Build and preview the Control Plane Worker with Cloudflare bindings (port 8787)
+npx opennextjs-cloudflare build
+npx opennextjs-cloudflare preview -- --persist-to ../.panic-d1-state --port 8787
 ```
 
-Clean D1 initialization from `0001` through `0005` is supported (in-place upgrades from pre-quota `0001`-only databases with existing user rows are not supported). Set optional `DATA_PLANE_URL` when pointing a self-hosted Control Plane at a custom Gateway origin. Run `npm run dev` for Next.js development, `npx opennextjs-cloudflare build && npx opennextjs-cloudflare preview` for local Workerd preview, or `npm run deploy` for production. Generated GeoIP shards are already bundled in a clean checkout. Configure your own hostnames and OAuth callback URLs for a fork.
+Then start the independent [Gateway repository](https://github.com/AndrewWangDev/Panic_Design_Gateway#self-hosting) with the same shared directory (`npx wrangler dev --persist-to ../.panic-d1-state --port 8788`) and matching `CHAOS_JWT_SECRET`.
+
+Execution modes:
+- **Next.js UI development (`npm run dev`)**: reads `.env` / `.env.local` for fast frontend iteration; does not run inside the Cloudflare Workerd runtime.
+- **OpenNext / Workerd local preview (`npx opennextjs-cloudflare preview`)**: reads `.dev.vars` and `wrangler.toml`, exercising D1, `ASSETS`, and Workers AI bindings locally.
+- **Production deployment (`npm run deploy`)**: applies migrations with `--remote`, configures Cloudflare Worker secrets via `wrangler secret put`, and deploys to Cloudflare Workers.
+
+Clean D1 initialization from `0001` through `0005` is supported (in-place upgrades from pre-quota `0001`-only databases with existing user rows are not supported). Leaving `DATA_PLANE_URL` unset uses `https://gateway.andrewwangdev.com`; an explicitly configured invalid `DATA_PLANE_URL` fails closed instead of routing tokens to the official Gateway. Set optional `GATEWAY_SELF_HOSTS` to block custom self-hosted Gateway aliases from target forwarding. Generated GeoIP shards are already bundled in a clean checkout. Configure your own hostnames and OAuth callback URLs for a fork.
 
 [Configuration example](wrangler.example.toml) · [Gateway setup](https://github.com/AndrewWangDev/Panic_Design_Gateway#self-hosting) · [OpenNext deployment and development](docs/engineering.md#opennext-deployment-and-development)
 

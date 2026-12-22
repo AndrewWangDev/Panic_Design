@@ -4,7 +4,8 @@ import { getPrisma } from '@/lib/prisma';
 import { checkAndUpdateQuota, refundQuota, type QuotaDeductionReceipt } from '@/lib/quota';
 import { SignJWT } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { isPrivateIp, isValidTargetHost, parseTargetHost, resolveGeoCoordinates, resolveHostIps, validateSameOrigin } from '@/lib/security';
+import { collectConfiguredSelfHosts, isPrivateIp, isValidTargetHost, parseTargetHost, resolveGeoCoordinates, resolveHostIps, validateSameOrigin } from '@/lib/security';
+import { resolveDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import {
   DEFAULT_JITTER_MS,
   DEFAULT_LATENCY_MS,
@@ -113,8 +114,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'INVALID_PARAMETERS', message: resolvedTtl.message }, { status: 400 });
     }
 
-    // SSRF & Host format protection
-    if (!isValidTargetHost(cleanHost)) {
+    // SSRF & Host format protection (including official and self-hosted Control Plane / Gateway domains)
+    const requestSelfHosts = collectConfiguredSelfHosts(undefined, req);
+    if (!isValidTargetHost(cleanHost, requestSelfHosts)) {
       return NextResponse.json({
         error: 'INVALID_TARGET_HOST',
         message: 'Target host is invalid or resolves to a private, loopback, or restricted network.'
@@ -132,11 +134,18 @@ export async function POST(req: Request) {
       if (!isValid) return NextResponse.json({ error: 'Security verification failed' }, { status: 403 });
     }
 
-    // Pre-check dedicated signing secret across all environments before deducting quota or writing to DB
+    // Pre-check dedicated signing secret and Data Plane URL config before deducting quota or writing to DB
     const { env } = getCloudflareContext();
     const authSecret = requireChaosJwtSecret(env);
     if (!authSecret) {
       return missingChaosJwtSecretResponse();
+    }
+    const resolvedGateway = resolveDataPlaneBaseUrl(env);
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({
+        error: 'SERVER_MISCONFIGURATION',
+        message: resolvedGateway.error
+      }, { status: 500 });
     }
 
     // Pre-flight DNS (A + AAAA) SSRF check before quota deduction or token creation
@@ -295,6 +304,7 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       jwt,
+      gatewayUrl: resolvedGateway.url,
       token: {
         ...token,
         tokenHint

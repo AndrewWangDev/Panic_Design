@@ -23,17 +23,21 @@ export async function getUserQuotaStats(userId: string): Promise<GetUserQuotaSta
   const prisma = getPrisma();
   const now = new Date();
 
-  const [{ activeCount: activeTokens }, user] = await Promise.all([
-    countActiveTokens(prisma, userId, now.getTime()),
-    prisma.user.findFirst({
-      where: { id: userId, githubId: { not: null } },
-      select: { dailyQuota: true, hourlyQuota: true, lastQuotaReset: true }
-    })
-  ]);
+  const user = await prisma.user.findFirst({
+    where: { id: userId, githubId: { not: null } },
+    select: { dailyQuota: true, hourlyQuota: true, lastQuotaReset: true, jwtSalt: true }
+  });
 
   if (!user) {
     return { ok: false, status: 401, error: 'User not found or account deleted' };
   }
+
+  const { activeCount: activeTokens } = await countActiveTokens(
+    prisma,
+    userId,
+    now.getTime(),
+    typeof user.jwtSalt === 'number' ? user.jwtSalt : undefined
+  );
 
   const lastReset = user.lastQuotaReset || new Date(0);
   const isNewDay =

@@ -7,7 +7,7 @@ import { jwtVerify } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { missingChaosJwtSecretResponse, requireChaosJwtSecret } from '@/lib/tokenMinting';
 import { isValidNonZeroCoord, parseCoordHeader, resolveTelemetryW1 } from '@/lib/chaosParams';
-import { getDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
+import { resolveDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import type { QuotaDeductionReceipt } from '@/lib/quota';
 
 async function resolveHostIp(rawHost: string): Promise<string | null> {
@@ -103,6 +103,15 @@ export async function POST(req: Request) {
       }, { status: 403 });
     }
 
+    // Validate Data Plane URL configuration before deducting quota or dispatching tokens
+    const resolvedGateway = resolveDataPlaneBaseUrl(env);
+    if (!resolvedGateway.ok) {
+      return NextResponse.json({
+        error: 'SERVER_MISCONFIGURATION',
+        message: resolvedGateway.error
+      }, { status: 500 });
+    }
+
     // Check rate limiting quota
     const { checkAndUpdateQuota } = await import('@/lib/quota');
     const quota = await checkAndUpdateQuota(session.user.id);
@@ -113,7 +122,7 @@ export async function POST(req: Request) {
     quotaRefundToken = quota.receipt ?? new Date();
     userId = session.user.id;
 
-    const baseUrl = getDataPlaneBaseUrl(env);
+    const baseUrl = resolvedGateway.url;
     const gatewayUrl = `${baseUrl}/`;
     
     const startTime = Date.now();
@@ -226,6 +235,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: false,
+        gatewayUrl: baseUrl,
         status: status || 503,
         statusText: bodyReadFailed ? statusText : statusText || 'Service Unavailable',
         isAuthError: isGatewayRejection,
@@ -301,6 +311,7 @@ export async function POST(req: Request) {
     
     return NextResponse.json({
       success: !bodyReadFailed,
+      gatewayUrl: baseUrl,
       status,
       statusText,
       isAuthError: false,

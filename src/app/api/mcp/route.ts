@@ -1,21 +1,32 @@
 import { NextResponse } from 'next/server';
 import { createMcpHandler } from '@modelcontextprotocol/server';
 import { authenticateApiKey } from '@/lib/apiKey';
+import { resolveDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import { checkRateLimit } from '@/lib/rateLimit';
-import { validateSameOrigin } from '@/lib/security';
+import { collectConfiguredSelfHosts, validateSameOrigin } from '@/lib/security';
 import { createChaosMcpServer } from '@/lib/mcp/server';
 import { extractEdgeMetadata } from '@/lib/services/chaosTokens';
 
 const mcpHandler = createMcpHandler(
   (ctx) => {
-    const extra = (ctx.authInfo?.extra ?? {}) as { userId?: string };
+    const extra = (ctx.authInfo?.extra ?? {}) as {
+      userId?: string;
+      apiKeyHash?: string;
+      jwtSalt?: number;
+      dataPlaneUrl?: string;
+      requestSelfHosts?: string[];
+    };
     if (!extra.userId) {
       throw new Error('Unauthorized: missing userId in MCP auth context');
     }
     const edgeMeta = ctx.requestInfo ? extractEdgeMetadata(ctx.requestInfo.headers) : undefined;
     return createChaosMcpServer({
       userId: extra.userId,
-      edgeMeta
+      edgeMeta,
+      expectedApiKeyHash: extra.apiKeyHash,
+      expectedJwtSalt: extra.jwtSalt,
+      dataPlaneUrl: extra.dataPlaneUrl,
+      requestSelfHosts: extra.requestSelfHosts
     });
   },
   {
@@ -111,13 +122,31 @@ export async function POST(req: Request) {
       );
     }
 
+    const resolvedGateway = resolveDataPlaneBaseUrl();
+    if (!resolvedGateway.ok) {
+      return NextResponse.json(
+        {
+          jsonrpc: '2.0',
+          error: { code: -32603, message: `Server misconfiguration: ${resolvedGateway.error}` },
+          id: null
+        },
+        { status: 500 }
+      );
+    }
+
+    const requestSelfHosts = Array.from(collectConfiguredSelfHosts(undefined, req));
+
     return await mcpHandler.fetch(req, {
       authInfo: {
         token: 'api_key',
         clientId: user.id,
         scopes: ['mcp'],
         extra: {
-          userId: user.id
+          userId: user.id,
+          apiKeyHash: user.apiKeyHash ?? undefined,
+          jwtSalt: typeof user.jwtSalt === 'number' ? user.jwtSalt : undefined,
+          dataPlaneUrl: resolvedGateway.url,
+          requestSelfHosts
         }
       }
     });

@@ -2,9 +2,17 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { SignJWT } from 'jose';
 import {
   DEFAULT_DATA_PLANE_URL,
+  InvalidDataPlaneUrlError,
   getDataPlaneBaseUrl,
-  normalizeDataPlaneBaseUrl
+  normalizeDataPlaneBaseUrl,
+  resolveDataPlaneBaseUrl
 } from '../src/lib/dataPlaneConfig';
+import {
+  buildGatewayCurlCommand,
+  formatGatewayDisplay
+} from '../src/app/dashboard/webProbe';
+import { createChaosMcpServer } from '../src/lib/mcp/server';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import {
   AiInferenceTimeoutError,
   runWithInferenceTimeout,
@@ -29,11 +37,13 @@ vi.mock('@/auth', () => ({
   auth: () => mockAuth()
 }));
 
+let mockDataPlaneUrl: string | undefined = 'https://custom-gw.example.com/';
+
 vi.mock('@opennextjs/cloudflare', () => ({
   getCloudflareContext: () => ({
     env: {
       CHAOS_JWT_SECRET: 'test-chaos-jwt-secret-32-chars-min',
-      DATA_PLANE_URL: 'https://custom-gw.example.com/'
+      ...(mockDataPlaneUrl !== undefined ? { DATA_PLANE_URL: mockDataPlaneUrl } : {})
     }
   })
 }));
@@ -72,6 +82,7 @@ describe('Data plane URL configuration', () => {
   const originalEnv = process.env.DATA_PLANE_URL;
 
   afterEach(() => {
+    mockDataPlaneUrl = 'https://custom-gw.example.com/';
     if (originalEnv === undefined) {
       delete process.env.DATA_PLANE_URL;
     } else {
@@ -91,14 +102,151 @@ describe('Data plane URL configuration', () => {
     expect(normalizeDataPlaneBaseUrl('not-a-url')).toBeNull();
   });
 
-  it('prefers explicit env DATA_PLANE_URL and falls back to default when invalid', () => {
+  it('uses official default only when unset and fails closed on explicit invalid DATA_PLANE_URL', () => {
     expect(getDataPlaneBaseUrl({ DATA_PLANE_URL: 'https://self-hosted.example.com/' })).toBe('https://self-hosted.example.com');
     expect(getDataPlaneBaseUrl({ DATA_PLANE_URL: 'http://127.0.0.1:8788/' })).toBe('http://127.0.0.1:8788');
     expect(getDataPlaneBaseUrl()).toBe('https://custom-gw.example.com');
 
-    process.env.DATA_PLANE_URL = 'http://insecure.example.com';
-    expect(normalizeDataPlaneBaseUrl(process.env.DATA_PLANE_URL)).toBeNull();
-    expect(DEFAULT_DATA_PLANE_URL).toBe('https://gateway.andrewwangdev.com');
+    // Unset falls back to official default
+    mockDataPlaneUrl = undefined;
+    delete process.env.DATA_PLANE_URL;
+    expect(resolveDataPlaneBaseUrl({})).toEqual({
+      ok: true,
+      url: DEFAULT_DATA_PLANE_URL,
+      configured: false
+    });
+    expect(getDataPlaneBaseUrl({})).toBe(DEFAULT_DATA_PLANE_URL);
+
+    // Explicit invalid value fails closed (never silently routes tokens to official gateway)
+    const invalidRes = resolveDataPlaneBaseUrl({ DATA_PLANE_URL: 'http://insecure.example.com' });
+    expect(invalidRes.ok).toBe(false);
+    expect(() => getDataPlaneBaseUrl({ DATA_PLANE_URL: 'http://insecure.example.com' })).toThrow(InvalidDataPlaneUrlError);
+    expect(() => getDataPlaneBaseUrl({ DATA_PLANE_URL: 'not-a-valid-url' })).toThrow(InvalidDataPlaneUrlError);
+  });
+
+  it('propagates custom DATA_PLANE_URL across Dashboard CURL helpers and MCP server instructions, tools, resources, and prompts', async () => {
+    const customUrl = 'https://chaos-gw.selfhosted.example:8443/edge';
+    expect(formatGatewayDisplay(customUrl)).toEqual({
+      baseUrl: customUrl,
+      requestUrl: `${customUrl}/`,
+      host: 'chaos-gw.selfhosted.example:8443',
+      isHttps: true
+    });
+    expect(buildGatewayCurlCommand('jwt.sample.token', customUrl)).toBe(
+      `export PANIC_TOKEN="jwt.sample.token"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "${customUrl}/"`
+    );
+
+    const callMcp = async (payload: Record<string, unknown>) => {
+      const server = createChaosMcpServer({
+        userId: 'user_mcp_custom_gw',
+        dataPlaneUrl: customUrl
+      });
+      const transport = new WebStandardStreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true
+      });
+      await server.connect(transport);
+      try {
+        const res = await transport.handleRequest(
+          new Request('https://cp.selfhosted.example/api/mcp', {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream'
+            },
+            body: JSON.stringify(payload)
+          })
+        );
+        return (await res.json()) as Record<string, any>;
+      } finally {
+        await server.close();
+      }
+    };
+
+    const initJson = await callMcp({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-03-26',
+        capabilities: {},
+        clientInfo: { name: 'test-client', version: '1.0.0' }
+      }
+    });
+    expect(initJson.result.instructions).toContain(customUrl);
+    expect(initJson.result.instructions).not.toContain('gateway.andrewwangdev.com');
+
+    const toolsJson = await callMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} });
+    const mintTool = (toolsJson.result.tools as Array<{ name: string; description?: string }>).find(
+      (t) => t.name === 'panic_mint_chaos_token'
+    );
+    expect(mintTool?.description).toContain(customUrl);
+    expect(mintTool?.description).not.toContain('gateway.andrewwangdev.com');
+
+    const specJson = await callMcp({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'resources/read',
+      params: { uri: 'panic://specs/fault-matrix' }
+    });
+    const specText = specJson.result.contents[0].text as string;
+    expect(specText).toContain(customUrl);
+    expect(specText).not.toContain('gateway.andrewwangdev.com');
+
+    const promptJson = await callMcp({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'prompts/get',
+      params: {
+        name: 'chaos_resilience_experiment',
+        arguments: { targetHost: 'api.example.com', faultScenario: '502 bad gateway' }
+      }
+    });
+    const promptText = promptJson.result.messages[0].content.text as string;
+    expect(promptText).toContain(customUrl);
+    expect(promptText).not.toContain('gateway.andrewwangdev.com');
+  });
+
+  it('fails closed with HTTP 500 on POST /api/tokens/test when DATA_PLANE_URL is explicitly misconfigured', async () => {
+    mockDataPlaneUrl = 'http://insecure-gateway.example.com';
+    mockAuth.mockResolvedValue({ user: { id: 'user_1' } });
+    mockUserFindFirst.mockResolvedValue({ id: 'user_1', githubId: 12345 });
+    const fetchSpy = vi.fn();
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+
+    try {
+      const secret = new TextEncoder().encode('test-chaos-jwt-secret-32-chars-min');
+      const jwt = await new SignJWT({
+        tokenId: 'tok_misconfig_1',
+        userId: 'user_1',
+        targetHost: 'example.com',
+        fault: 'latency',
+        latency: 100
+      })
+        .setProtectedHeader({ alg: 'HS256', typ: 'JWT' })
+        .setIssuedAt()
+        .setExpirationTime('10m')
+        .sign(secret);
+
+      const { POST } = await import('../src/app/api/tokens/test/route');
+      const res = await POST(new Request('https://panic.andrewwangdev.com/api/tokens/test', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'https://panic.andrewwangdev.com'
+        },
+        body: JSON.stringify({ token: jwt })
+      }));
+
+      expect(res.status).toBe(500);
+      const json = await res.json();
+      expect(json.error).toBe('SERVER_MISCONFIGURATION');
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(mockCheckAndUpdateQuota).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 });
 
@@ -242,6 +390,7 @@ describe('Token route input hardening and single DoH reuse', () => {
     expect(okRes.status).toBe(200);
     const body = await okRes.json();
     expect(body.resolvedIp).toBe('93.184.216.34');
+    expect(body.gatewayUrl).toBe('https://custom-gw.example.com');
     // W3 fallback + resolvedIp logging MUST share one DoH lookup
     expect(mockResolveHostIps).toHaveBeenCalledTimes(1);
     expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe('https://custom-gw.example.com/');

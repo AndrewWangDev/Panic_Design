@@ -1,4 +1,5 @@
 export interface RawWebProbePayload {
+  gatewayUrl?: string;
   resolvedIp?: string;
   telemetry?: {
     t1?: number;
@@ -119,4 +120,36 @@ export function classifyWebProbeResponse(
     data: data as RawWebProbePayload & { telemetry: NonNullable<RawWebProbePayload['telemetry']> },
     bodyReadFailed,
   };
+}
+
+export interface GatewayDisplayInfo {
+  baseUrl: string;
+  requestUrl: string;
+  host: string;
+  isHttps: boolean;
+}
+
+export function formatGatewayDisplay(baseUrl: string): GatewayDisplayInfo {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '');
+  try {
+    const parsed = new URL(trimmed);
+    return {
+      baseUrl: trimmed,
+      requestUrl: `${trimmed}/`,
+      host: parsed.host,
+      isHttps: parsed.protocol === 'https:',
+    };
+  } catch {
+    return {
+      baseUrl: trimmed,
+      requestUrl: trimmed ? `${trimmed}/` : '',
+      host: trimmed,
+      isHttps: trimmed.startsWith('https://'),
+    };
+  }
+}
+
+export function buildGatewayCurlCommand(tokenValue: string, baseUrl: string): string {
+  const { requestUrl } = formatGatewayDisplay(baseUrl);
+  return `export PANIC_TOKEN="${tokenValue}"\ncurl -i -H "X-Chaos-Token: $PANIC_TOKEN" "${requestUrl}"`;
 }

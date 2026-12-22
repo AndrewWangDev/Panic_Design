@@ -111,7 +111,7 @@ Built with Llama. AI-assisted capabilities use Meta Llama 4 Scout via Cloudflare
 | 领域 | 实现及边界 |
 | :--- | :--- |
 | 签名与生命周期 | 独立 Chaos 签名密钥（不是 Web 会话密钥）。检查签名、有效期及令牌/用户撤销状态。缺失密钥时拒绝操作；缺失、无效或已撤销的令牌被拒绝。 |
-| 目标地址 | 控制面预检及数据面目标/DNS 安全检查覆盖私有和敏感地址。Workers fetch 不提供套接字级 IP 固定能力，DNS 检查与实际使用之间的边界仍存在。 |
+| 目标地址 | 控制面预检及数据面目标/DNS 安全检查覆盖私有与敏感地址、官方网关域名、自托管网关实际入站域名及配置的自身域名别名（`DATA_PLANE_URL`、`GATEWAY_SELF_HOSTS`、`CONTROL_PLANE_URL`）。Workers fetch 不提供套接字级 IP 固定能力，DNS 检查与实际使用之间的边界仍存在。 |
 | 流量范围 | 鉴权与目标安全检查始终先于范围匹配执行；通过校验但未命中配置范围的请求跳过所选故障并正常透传上游。 |
 | 代理安全 | 转发前移除内部实验凭证，不自动跟随重定向，移除逐跳响应头，防止凭证反射并应用防御性响应头。 |
 
@@ -131,22 +131,25 @@ Gateway 异步写入审计事件。定时清理面向超过 180 天的日志，�
 
 ### OpenNext 部署与开发
 
-先生成 Prisma Client 并应用本地 D1 迁移，再使用项目的绑定配置构建并运行本地 Cloudflare Worker 预览：
+先生成 Prisma Client 并在共享持久化目录应用本地 D1 迁移，再使用项目的绑定配置构建并运行本地 Cloudflare Worker 预览：
 
 ```bash
 npx prisma generate
-npx wrangler d1 migrations apply DB --local
+npx wrangler d1 migrations apply DB --local --persist-to ../.panic-d1-state
 npx opennextjs-cloudflare build
-npx opennextjs-cloudflare preview
+npx opennextjs-cloudflare preview -- --persist-to ../.panic-d1-state --port 8787
 ```
 
-Next.js 本地开发（`npm run dev`）读取 `.env` / `.env.local`，Wrangler 与 OpenNext 预览读取 `.dev.vars` 与 `wrangler.toml`。配置可选环境变量 `DATA_PLANE_URL` 可将自托管控制面的探测请求、REST 示例与 MCP 规范统一指向自定义网关域名。使用 OpenNext 预览验证 Cloudflare `ASSETS` Binding 并检查 `.open-next/assets/geoip/`；独立 Next.js 服务可能不提供该绑定。
+在本地同时联调控制面与独立数据面网关时，请确保两个仓库 `wrangler.toml` 中的 `database_name` 与 `database_id` 完全一致，数据面启动时传入相同的 `--persist-to ../.panic-d1-state`（例如 `npx wrangler dev --persist-to ../.panic-d1-state --port 8788`）与一致的 `CHAOS_JWT_SECRET`，并在控制面 `.dev.vars` 中设置 `DATA_PLANE_URL="http://127.0.0.1:8788"`。
+
+Next.js 本地开发（`npm run dev`）读取 `.env` / `.env.local`（不运行于 Cloudflare Worker 运行时），Wrangler 与 OpenNext 预览读取 `.dev.vars` 与 `wrangler.toml`，生产部署（`npm run deploy`）应用 `--remote` 远程迁移与 Cloudflare Worker Secrets。未配置 `DATA_PLANE_URL` 时默认使用 `https://gateway.andrewwangdev.com`；若显式配置了非法地址，Web RUN、令牌签发、REST 示例及 MCP 接口均 Fail-Closed 报错，不会静默将令牌发往官方网关。使用 OpenNext 预览验证 Cloudflare `ASSETS` Binding 并检查 `.open-next/assets/geoip/`；独立 Next.js 服务可能不提供该绑定。
 
 ### 数据库迁移与 D1 一致性
 
 - 共享 D1 迁移文件位于控制面仓库 [`prisma/migrations/`](../prisma/migrations)，支持在新 D1 数据库上从 `0001`–`0005` 全量初始化；不支持从仅含 `0001` 且已有用户数据的早期版本原地升级。
 - 多语句账户写操作（删除账户、全部撤销令牌、级联轮换 API Key）通过 Cloudflare D1 原生 `DB.batch([...])` 原子执行，确保用户状态与令牌状态同成同败。
-- 账户调用配额（UTC 每小时 30 次 / 每日 100 次）与活跃令牌并发槽位上限（`<= 5`）均使用基于 D1 数据库 UTC 时钟的单语句原子 SQL 校验，退款严格绑定原始扣减窗口。
+- 活跃令牌判定（账户有效 + 未撤销 + 未过期 + `issuedWithSalt === User.jwtSalt`）在 Web、REST、MCP 列表、用户统计、剩余槽位、签发前置校验与网关校验之间保持一致。
+- 账户调用配额（UTC 每小时 30 次 / 每日 100 次）与活跃令牌并发槽位上限（`<= 5`）均使用基于 D1 数据库 UTC 时钟的单语句原子 SQL 校验，对并发签发与账户删除、全局盐值轮换、API Key 凭证世代变更提供线性化边界，退款严格绑定原始扣减窗口。
 
 ### 控制台客户端行为
 

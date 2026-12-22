@@ -105,7 +105,7 @@ Built with Llama. AI-assisted capabilities use Meta Llama 4 Scout via Cloudflare
 | Area | Implementation and boundary |
 | :--- | :--- |
 | Signing and lifecycle | Dedicated chaos signing key (not a web session key). Validate signature, expiry and token/user revocation state. Missing key fails closed; missing, invalid and revoked tokens are rejected. |
-| Outbound destination | Control plane performs preflight and data plane performs target/DNS safety checks, including private and sensitive IP classes. The Workers fetch resolver is not exposed for socket-level IP pinning. DNS answers can change between validation and the connection. |
+| Outbound destination | Control plane performs preflight and data plane performs target/DNS safety checks, including private/sensitive IP classes, official gateway domains, incoming self-hosted Gateway hostnames, and configured self-domain aliases (`DATA_PLANE_URL`, `GATEWAY_SELF_HOSTS`, `CONTROL_PLANE_URL`). The Workers fetch resolver is not exposed for socket-level IP pinning. DNS answers can change between validation and the connection. |
 | Scope | Authorization and destination checks apply before scope evaluation. Valid requests outside the configured scope continue without the selected fault. |
 | Proxy hygiene | Strip internal chaos credentials before origin forwarding, do not auto-follow redirects, strip hop-by-hop response headers, disable credential reflection and apply defensive response headers. |
 
@@ -125,22 +125,25 @@ The Gateway writes audit events asynchronously. Its scheduled cleanup targets lo
 
 ### OpenNext deployment and development
 
-Generate the Prisma client, initialize local D1 migrations, and build/preview the Cloudflare Worker with the project's bindings:
+Generate the Prisma client, initialize shared local D1 migrations, and build/preview the Cloudflare Worker with the project's bindings:
 
 ```bash
 npx prisma generate
-npx wrangler d1 migrations apply DB --local
+npx wrangler d1 migrations apply DB --local --persist-to ../.panic-d1-state
 npx opennextjs-cloudflare build
-npx opennextjs-cloudflare preview
+npx opennextjs-cloudflare preview -- --persist-to ../.panic-d1-state --port 8787
 ```
 
-Next.js local development (`npm run dev`) reads `.env` / `.env.local`, while Wrangler and OpenNext preview read `.dev.vars` and `wrangler.toml`. Set `DATA_PLANE_URL` to route self-hosted probes, REST examples, and MCP specs to a custom Gateway origin. Use the OpenNext preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build; a standalone Next.js server may lack the binding.
+When running the independent Data Plane Gateway locally alongside the Control Plane, ensure both repositories' `wrangler.toml` files specify the same `database_name` and `database_id`, start the Gateway with the exact same `--persist-to ../.panic-d1-state` path (for example `npx wrangler dev --persist-to ../.panic-d1-state --port 8788`), use the same `CHAOS_JWT_SECRET`, and set `DATA_PLANE_URL="http://127.0.0.1:8788"` in Control Plane `.dev.vars`.
+
+Next.js local development (`npm run dev`) reads `.env` / `.env.local` without Cloudflare Worker runtime bindings, Wrangler and OpenNext preview read `.dev.vars` and `wrangler.toml`, and production deployments (`npm run deploy`) apply `--remote` D1 migrations and Cloudflare Worker secrets. `DATA_PLANE_URL` defaults to `https://gateway.andrewwangdev.com` when unset; an explicitly configured invalid `DATA_PLANE_URL` fails closed across Web RUN, token minting, REST examples, and MCP endpoints instead of silently falling back to the official Gateway. Use the OpenNext preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build; a standalone Next.js server may lack the binding.
 
 ### Database migrations and D1 consistency
 
 - Shared D1 migrations live in [`prisma/migrations/`](../prisma/migrations) and apply cleanly from `0001` through `0005` on a new D1 database. In-place upgrades from pre-quota `0001`-only databases with existing user rows are not supported.
 - Multi-statement account mutations (account deletion, global token revocation, and cascade API key rotation) execute via Cloudflare D1 native `DB.batch([...])` so user and token updates commit or roll back atomically.
-- Account invocation quotas (`30/hour`, `100/day` UTC windows) and concurrent active-token slot caps (`<= 5`) execute as single-statement SQL guards against D1's UTC clock, with window-bound quota refunds.
+- Active token occupancy (`active account + unrevoked + unexpired + issuedWithSalt === User.jwtSalt`) is unified across Web, REST, MCP listing, user stats, remaining slots, pre-mint checks, and Gateway validation.
+- Account invocation quotas (`30/hour`, `100/day` UTC windows) and concurrent active-token slot caps (`<= 5`) execute as single-statement SQL guards against D1's UTC clock, linearizing concurrent minting against account deletion, global salt rotation, and API key credential generation changes, with window-bound quota refunds.
 
 ### Console client behavior
 

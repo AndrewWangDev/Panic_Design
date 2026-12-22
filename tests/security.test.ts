@@ -1,5 +1,15 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { isPrivateIp, isValidTargetHost, parseTargetHost, resolveHostIps, isValidIpv6, parseIpv6Words, validateSameOrigin } from '../src/lib/security';
+import {
+  isPrivateIp,
+  isValidTargetHost,
+  parseTargetHost,
+  resolveHostIps,
+  isValidIpv6,
+  parseIpv6Words,
+  validateSameOrigin,
+  collectConfiguredSelfHosts,
+  extractNormalizedHostnames
+} from '../src/lib/security';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -400,5 +410,55 @@ describe('Security: validateSameOrigin', () => {
       }
     });
     expect(validateSameOrigin(req)).toBe(false);
+  });
+});
+
+describe('Security: Self-hosted gateway and alias self-loop restriction', () => {
+  const envKeys = ['DATA_PLANE_URL', 'GATEWAY_SELF_HOSTS', 'SELF_DOMAINS', 'CONTROL_PLANE_URL', 'AUTH_URL'] as const;
+  const savedEnv: Record<string, string | undefined> = {};
+
+  afterEach(() => {
+    for (const key of envKeys) {
+      if (savedEnv[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = savedEnv[key];
+      }
+    }
+  });
+
+  it('extracts normalized hostnames from URLs, host:port pairs, and comma-separated lists', () => {
+    expect(
+      Array.from(
+        extractNormalizedHostnames(['https://GW.SelfHosted.Example:8443/path, alias-1.example.org., [2606:4700:4700::1111]:443'])
+      )
+    ).toEqual(['gw.selfhosted.example', 'alias-1.example.org', '2606:4700:4700::1111']);
+  });
+
+  it('blocks official gateway domains, configured DATA_PLANE_URL, and self-hosted alias hosts', () => {
+    for (const key of envKeys) savedEnv[key] = process.env[key];
+    process.env.DATA_PLANE_URL = 'https://gw.selfhosted.example:8443/';
+    process.env.GATEWAY_SELF_HOSTS = 'edge-alias.selfhosted.example, backup-gw.selfhosted.example.';
+    process.env.CONTROL_PLANE_URL = 'https://cp.selfhosted.example';
+
+    expect(isValidTargetHost('gateway.andrewwangdev.com')).toBe(false);
+    expect(isValidTargetHost('gateway.panic.design')).toBe(false);
+    expect(isValidTargetHost('gw.selfhosted.example')).toBe(false);
+    expect(isValidTargetHost('gw.selfhosted.example:8443')).toBe(false);
+    expect(isValidTargetHost('edge-alias.selfhosted.example')).toBe(false);
+    expect(isValidTargetHost('backup-gw.selfhosted.example')).toBe(false);
+    expect(isValidTargetHost('cp.selfhosted.example')).toBe(false);
+
+    // Caller request self-hosts are also blocked
+    const req = new Request('https://ingress-cp.selfhosted.example/api/tokens/create', {
+      headers: { host: 'alt-cp.selfhosted.example' }
+    });
+    const reqSelfHosts = collectConfiguredSelfHosts(undefined, req);
+    expect(isValidTargetHost('ingress-cp.selfhosted.example', reqSelfHosts)).toBe(false);
+    expect(isValidTargetHost('alt-cp.selfhosted.example', reqSelfHosts)).toBe(false);
+
+    // Legitimate external targets remain allowed
+    expect(isValidTargetHost('api.example.com', reqSelfHosts)).toBe(true);
+    expect(isValidTargetHost('1.1.1.1', reqSelfHosts)).toBe(true);
   });
 });

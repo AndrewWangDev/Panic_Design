@@ -43,7 +43,15 @@ export function extractApiKeyPrefix(rawKey: string): string {
   return trimmed.slice(0, 8) + '...';
 }
 
-export async function authenticateApiKey(authHeaderOrKey: string | null): Promise<{ id: string; username: string | null; email: string | null } | null> {
+export interface AuthenticatedApiKeyUser {
+  id: string;
+  username: string | null;
+  email: string | null;
+  apiKeyHash?: string | null;
+  jwtSalt?: number;
+}
+
+export async function authenticateApiKey(authHeaderOrKey: string | null): Promise<AuthenticatedApiKeyUser | null> {
   if (!authHeaderOrKey) return null;
 
   const rawKey = authHeaderOrKey.trim().replace(/^Bearer\s+/i, '').trim();
@@ -60,8 +68,15 @@ export async function authenticateApiKey(authHeaderOrKey: string | null): Promis
       apiKeyHash: hash,
       githubId: { not: null }
     },
-    select: { id: true, username: true, email: true }
+    select: { id: true, username: true, email: true, apiKeyHash: true, jwtSalt: true }
   });
 
-  return user;
+  if (!user) return null;
+  return {
+    id: user.id,
+    username: user.username,
+    email: user.email,
+    apiKeyHash: user.apiKeyHash ?? hash,
+    jwtSalt: user.jwtSalt
+  };
 }

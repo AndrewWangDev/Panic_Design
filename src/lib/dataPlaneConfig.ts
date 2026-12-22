@@ -4,6 +4,24 @@ export const DEFAULT_DATA_PLANE_URL = 'https://gateway.andrewwangdev.com';
 
 const LOCAL_HTTP_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
+export class InvalidDataPlaneUrlError extends Error {
+  readonly code = 'INVALID_DATA_PLANE_URL';
+  readonly rawValue: string;
+
+  constructor(rawValue: string, message?: string) {
+    super(
+      message ||
+        'Invalid DATA_PLANE_URL configuration. Expected an https:// origin (or loopback http://localhost / http://127.0.0.1 for local testing) without embedded credentials.'
+    );
+    this.name = 'InvalidDataPlaneUrlError';
+    this.rawValue = rawValue;
+  }
+}
+
+export type DataPlaneUrlResolution =
+  | { ok: true; url: string; configured: boolean }
+  | { ok: false; error: string; rawValue: string };
+
 /**
  * Validates and normalizes a configured Data Plane base URL.
  * Allows `https:` for any host without embedded credentials, and `http:` strictly
@@ -43,11 +61,12 @@ export function normalizeDataPlaneBaseUrl(rawUrl: unknown): string | null {
 }
 
 /**
- * Resolves the authoritative Data Plane base URL from explicit Cloudflare `env`,
- * Cloudflare Worker runtime context, or `process.env.DATA_PLANE_URL`, falling back
- * safely to `DEFAULT_DATA_PLANE_URL`.
+ * Resolves the authoritative Data Plane base URL while strictly distinguishing
+ * between an unset configuration (falls back to the official default) and an
+ * explicitly misconfigured value (returns a fail-closed error instead of silently
+ * routing experiment tokens to the official Gateway).
  */
-export function getDataPlaneBaseUrl(env?: unknown): string {
+export function resolveDataPlaneBaseUrl(env?: unknown): DataPlaneUrlResolution {
   const candidates: unknown[] = [];
 
   if (env && typeof env === 'object' && 'DATA_PLANE_URL' in env) {
@@ -67,11 +86,63 @@ export function getDataPlaneBaseUrl(env?: unknown): string {
   candidates.push(process.env.DATA_PLANE_URL);
 
   for (const candidate of candidates) {
-    if (typeof candidate !== 'string' || !candidate.trim()) continue;
+    if (candidate === undefined || candidate === null) continue;
+    if (typeof candidate === 'string' && candidate.trim() === '') continue;
+
     const normalized = normalizeDataPlaneBaseUrl(candidate);
-    if (normalized) return normalized;
-    console.warn('[DataPlaneConfig] Ignoring invalid DATA_PLANE_URL value; falling back to default.');
+    if (normalized) {
+      return { ok: true, url: normalized, configured: true };
+    }
+
+    const rawValue = typeof candidate === 'string' ? candidate.trim() : String(candidate);
+    return {
+      ok: false,
+      rawValue,
+      error:
+        'Invalid DATA_PLANE_URL configuration. Use an https:// origin (or loopback http://localhost / http://127.0.0.1 for local testing) without embedded credentials.'
+    };
   }
 
-  return DEFAULT_DATA_PLANE_URL;
+  return { ok: true, url: DEFAULT_DATA_PLANE_URL, configured: false };
+}
+
+/**
+ * Returns the authoritative Data Plane base URL, falling back to `DEFAULT_DATA_PLANE_URL`
+ * ONLY when `DATA_PLANE_URL` is unset. Throws `InvalidDataPlaneUrlError` when an explicit
+ * `DATA_PLANE_URL` value is invalid so callers never silently transmit tokens to the wrong Gateway.
+ */
+export function getDataPlaneBaseUrl(env?: unknown): string {
+  const resolved = resolveDataPlaneBaseUrl(env);
+  if (!resolved.ok) {
+    throw new InvalidDataPlaneUrlError(resolved.rawValue, resolved.error);
+  }
+  return resolved.url;
+}
+
+/**
+ * Formats a normalized Data Plane base URL into display pieces for terminal logs and curl examples.
+ */
+export function formatGatewayDisplay(baseUrl: string): {
+  baseUrl: string;
+  requestUrl: string;
+  host: string;
+  isHttps: boolean;
+} {
+  const trimmed = baseUrl.replace(/\/+$/, '');
+  try {
+    const parsed = new URL(trimmed);
+    return {
+      baseUrl: trimmed,
+      requestUrl: `${trimmed}/`,
+      host: parsed.host,
+      isHttps: parsed.protocol === 'https:'
+    };
+  } catch {
+    return {
+      baseUrl: trimmed,
+      requestUrl: `${trimmed}/`,
+      host: trimmed,
+      isHttps: trimmed.startsWith('https://')
+    };
+  }
 }

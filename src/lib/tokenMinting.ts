@@ -107,10 +107,53 @@ export interface ActiveTokenFullRecord {
 }
 
 /**
- * Counts currently unexpired, unrevoked tokens for a user within the bounded active window
+ * Returns true when a token's signing salt is older than / mismatched with the user's current jwtSalt.
+ * Matches Data Plane Gateway salt validation so rotated tokens never count as active.
+ */
+export function isTokenSaltRevoked(
+  issuedWithSalt: number | undefined | null,
+  currentJwtSalt: number | undefined | null
+): boolean {
+  return (
+    typeof currentJwtSalt === 'number' &&
+    typeof issuedWithSalt === 'number' &&
+    issuedWithSalt !== currentJwtSalt
+  );
+}
+
+/**
+ * Unified lifecycle status evaluation shared by Web, REST, MCP listing, stats, and pre-mint checks.
+ */
+export function resolveTokenLifecycleStatus(
+  token: {
+    isRevoked: boolean;
+    createdAt: Date | string;
+    config: string;
+    issuedWithSalt?: number | null;
+  },
+  nowMs: number,
+  currentJwtSalt?: number | null
+): {
+  isRevoked: boolean;
+  isExpired: boolean;
+  status: 'active' | 'expired' | 'revoked';
+} {
+  const effectivelyRevoked = Boolean(token.isRevoked) || isTokenSaltRevoked(token.issuedWithSalt, currentJwtSalt);
+  const ttlHours = resolveTokenTtlHours(token.config);
+  const expiresAtMs = new Date(token.createdAt).getTime() + ttlHours * 3600 * 1000;
+  const isExpired = expiresAtMs <= nowMs;
+  return {
+    isRevoked: effectivelyRevoked,
+    isExpired,
+    status: effectivelyRevoked ? 'revoked' : (isExpired ? 'expired' : 'active')
+  };
+}
+
+/**
+ * Counts currently unexpired, unrevoked tokens for an active user within the bounded active window
  * and returns both concise summaries and full records for exact list merging.
- * When `expectedJwtSalt` is supplied, tokens signed with an older jwtSalt are excluded so
- * Control Plane occupancy matches Data Plane revocation invariants.
+ * Always enforces active account existence (`githubId !== null`) and matching `jwtSalt` so
+ * Control Plane occupancy matches Data Plane revocation invariants across Web, REST, and MCP.
  */
 export async function countActiveTokens(
   prisma: PrismaClient,
@@ -122,8 +165,42 @@ export async function countActiveTokens(
   activeTokens: ActiveTokenSummary[];
   activeRecords: ActiveTokenFullRecord[];
   windowStart: Date;
+  currentJwtSalt?: number;
+  isAccountActive: boolean;
 }> {
   const windowStart = new Date(nowMs - ACTIVE_TOKEN_WINDOW_DAYS * 24 * 60 * 60 * 1000);
+  let effectiveJwtSalt: number | undefined = typeof expectedJwtSalt === 'number' ? expectedJwtSalt : undefined;
+
+  if (effectiveJwtSalt === undefined && prisma.user) {
+    let userRecord: { githubId?: number | string | null; jwtSalt?: number | null } | null | undefined;
+    if (typeof prisma.user.findUnique === 'function') {
+      userRecord = await prisma.user.findUnique({
+        where: { id: userId },
+        select: { githubId: true, jwtSalt: true }
+      });
+    } else if (typeof prisma.user.findFirst === 'function') {
+      userRecord = await prisma.user.findFirst({
+        where: { id: userId },
+        select: { githubId: true, jwtSalt: true }
+      });
+    }
+
+    if (userRecord === null || (userRecord && userRecord.githubId === null)) {
+      return {
+        activeCount: 0,
+        activeTokens: [],
+        activeRecords: [],
+        windowStart,
+        currentJwtSalt: undefined,
+        isAccountActive: false
+      };
+    }
+
+    if (userRecord && typeof userRecord.jwtSalt === 'number') {
+      effectiveJwtSalt = userRecord.jwtSalt;
+    }
+  }
+
   const unrevoked = await prisma.token.findMany({
     where: {
       userId,
@@ -146,27 +223,39 @@ export async function countActiveTokens(
   const activeRecords: ActiveTokenFullRecord[] = [];
   for (const t of unrevoked) {
     const tokenSalt = (t as { issuedWithSalt?: number }).issuedWithSalt;
-    if (typeof expectedJwtSalt === 'number' && typeof tokenSalt === 'number' && tokenSalt !== expectedJwtSalt) {
-      continue;
-    }
-    const ttlHours = resolveTokenTtlHours(t.config);
-    const expiresAtMs = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
-    if (expiresAtMs > nowMs) {
+    const lifecycle = resolveTokenLifecycleStatus(
+      {
+        isRevoked: Boolean((t as { isRevoked?: boolean }).isRevoked),
+        createdAt: t.createdAt,
+        config: t.config,
+        issuedWithSalt: tokenSalt
+      },
+      nowMs,
+      effectiveJwtSalt
+    );
+    if (lifecycle.status === 'active') {
       activeTokens.push({ id: t.id, hint: t.tokenHint ?? null });
       activeRecords.push({
         id: t.id,
         targetHost: (t as { targetHost?: string }).targetHost || 'unknown',
         tokenHint: t.tokenHint || '',
-        isRevoked: Boolean((t as { isRevoked?: boolean }).isRevoked),
+        isRevoked: false,
         createdAt: t.createdAt,
         config: t.config,
-        issuedWithSalt: tokenSalt ?? 0,
+        issuedWithSalt: tokenSalt,
         lastUsedAt: (t as { lastUsedAt?: Date | string | null }).lastUsedAt ?? null
       });
     }
   }
 
-  return { activeCount: activeTokens.length, activeTokens, activeRecords, windowStart };
+  return {
+    activeCount: activeTokens.length,
+    activeTokens,
+    activeRecords,
+    windowStart,
+    currentJwtSalt: effectiveJwtSalt,
+    isAccountActive: true
+  };
 }
 
 const ACTIVE_COUNT_FROM_WHERE_SQL = `
@@ -222,6 +311,39 @@ WHERE EXISTS (
 RETURNING "id", "createdAt"
 `.trim();
 
+/**
+ * Atomic single-statement D1 SQL for Developer API Key (REST / MCP) minting.
+ * Linearizes credential generation by additionally requiring `User.apiKeyHash` to match
+ * the key authenticated at request ingress, preventing rotated or revoked API keys from
+ * minting a valid token in a newer jwtSalt generation.
+ */
+const ATOMIC_MINT_WITH_API_KEY_SQL = `
+INSERT INTO "Token" (
+  "id",
+  "userId",
+  "targetHost",
+  "config",
+  "tokenHint",
+  "issuedWithSalt",
+  "isRevoked",
+  "createdAt"
+)
+SELECT ?, ?, ?, ?, ?, ?, 0, strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
+WHERE EXISTS (
+  SELECT 1
+  FROM "User"
+  WHERE "id" = ?
+    AND "githubId" IS NOT NULL
+    AND "jwtSalt" = ?
+    AND "apiKeyHash" = ?
+)
+  AND (
+    SELECT COUNT(*)
+    ${ACTIVE_COUNT_FROM_WHERE_SQL}
+  ) < ?
+RETURNING "id", "createdAt"
+`.trim();
+
 const ATOMIC_COUNT_SQL = `
 SELECT COUNT(*) AS "cnt"
 ${ACTIVE_COUNT_FROM_WHERE_SQL}
@@ -233,6 +355,12 @@ FROM "User"
 WHERE "id" = ?
 `.trim();
 
+const CHECK_USER_STATE_WITH_API_KEY_SQL = `
+SELECT "githubId", "jwtSalt", "apiKeyHash"
+FROM "User"
+WHERE "id" = ?
+`.trim();
+
 export interface MintTokenParams {
   d1?: D1DatabaseLike | null;
   prisma: PrismaClient;
@@ -240,6 +368,7 @@ export interface MintTokenParams {
   targetHost: string;
   config: string;
   issuedWithSalt: number;
+  expectedApiKeyHash?: string;
   maxActiveWindowStart: Date;
   signJwt: (tokenId: string) => Promise<string>;
   cap?: number;
@@ -256,7 +385,11 @@ export interface PersistedTokenRecord {
   createdAt: Date | string;
 }
 
-export type MintFailureReason = 'CONCURRENT_CAP_EXCEEDED' | 'ACCOUNT_DELETED' | 'SALT_MISMATCH';
+export type MintFailureReason =
+  | 'CONCURRENT_CAP_EXCEEDED'
+  | 'ACCOUNT_DELETED'
+  | 'SALT_MISMATCH'
+  | 'API_KEY_ROTATED';
 
 export type MintTokenResult =
   | { created: true; jwt: string; tokenHint: string; token: PersistedTokenRecord; activeCount: number }
@@ -275,6 +408,7 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
     targetHost,
     config,
     issuedWithSalt,
+    expectedApiKeyHash,
     maxActiveWindowStart,
     signJwt,
     cap = ACTIVE_TOKEN_CAP
@@ -286,31 +420,50 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
     const jwt = await signJwt(candidateId);
     const tokenHint = `eyJhbGci...${jwt.slice(-4)}`;
 
-    const inserted = await d1
-      .prepare(ATOMIC_MINT_SQL)
-      .bind(
-        candidateId,
-        userId,
-        targetHost,
-        config,
-        tokenHint,
-        issuedWithSalt,
-        userId,
-        issuedWithSalt,
-        userId,
-        cap
-      )
-      .first<{ id: string; createdAt: string }>();
+    const inserted = expectedApiKeyHash
+      ? await d1
+          .prepare(ATOMIC_MINT_WITH_API_KEY_SQL)
+          .bind(
+            candidateId,
+            userId,
+            targetHost,
+            config,
+            tokenHint,
+            issuedWithSalt,
+            userId,
+            issuedWithSalt,
+            expectedApiKeyHash,
+            userId,
+            cap
+          )
+          .first<{ id: string; createdAt: string }>()
+      : await d1
+          .prepare(ATOMIC_MINT_SQL)
+          .bind(
+            candidateId,
+            userId,
+            targetHost,
+            config,
+            tokenHint,
+            issuedWithSalt,
+            userId,
+            issuedWithSalt,
+            userId,
+            cap
+          )
+          .first<{ id: string; createdAt: string }>();
 
     if (!inserted) {
       let reason: MintFailureReason = 'CONCURRENT_CAP_EXCEEDED';
       try {
         const userRow = await d1
-          .prepare(CHECK_USER_STATE_SQL)
+          .prepare(expectedApiKeyHash ? CHECK_USER_STATE_WITH_API_KEY_SQL : CHECK_USER_STATE_SQL)
           .bind(userId)
-          .first<{ githubId: number | null; jwtSalt: number }>();
+          .first<{ githubId: number | null; jwtSalt: number; apiKeyHash?: string | null }>();
         if (!userRow || userRow.githubId === null) {
           reason = 'ACCOUNT_DELETED';
+        } else if (expectedApiKeyHash && userRow.apiKeyHash !== expectedApiKeyHash) {
+          reason = 'API_KEY_ROTATED';
         } else if (userRow.jwtSalt !== issuedWithSalt) {
           reason = 'SALT_MISMATCH';
         }
@@ -382,7 +535,8 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
       id: true,
       tokenHint: true,
       createdAt: true,
-      config: true
+      config: true,
+      issuedWithSalt: true
     },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
   });
@@ -390,6 +544,10 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
   const postNowMs = Date.now();
   const activeTokens: Array<{ id: string; createdAtMs: number }> = [];
   for (const t of postCheckTokens) {
+    const tokenSalt = (t as { issuedWithSalt?: number }).issuedWithSalt;
+    if (isTokenSaltRevoked(tokenSalt, issuedWithSalt)) {
+      continue;
+    }
     const ttlH = resolveTokenTtlHours(t.config);
     const expMs = new Date(t.createdAt).getTime() + ttlH * 3600 * 1000;
     if (expMs > postNowMs) {
