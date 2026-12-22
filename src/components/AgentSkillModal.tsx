@@ -18,6 +18,14 @@ import {
   Plug
 } from 'lucide-react';
 import styles from './AgentSkillModal.module.css';
+import {
+  type CopyFeedbackState,
+  createCopyFeedbackController,
+  writeTextToClipboard,
+} from '@/lib/clipboard';
+
+export { createCopyFeedbackController, writeTextToClipboard };
+export type { CopyFeedbackState };
 
 interface AgentSkillModalProps {
   isOpen: boolean;
@@ -25,69 +33,6 @@ interface AgentSkillModalProps {
 }
 
 type TabType = 'mcp' | 'cursor' | 'claude' | 'codex' | 'antigravity' | 'raw';
-export type CopyFeedbackState = { key: string; status: 'copied' | 'failed' } | null;
-
-export async function writeTextToClipboard(
-  text: string,
-  clipboard?: Pick<Clipboard, 'writeText'> | null
-): Promise<boolean> {
-  const target = clipboard !== undefined
-    ? clipboard
-    : typeof navigator !== 'undefined'
-      ? navigator.clipboard
-      : null;
-
-  if (!target || typeof target.writeText !== 'function') {
-    return false;
-  }
-
-  try {
-    await target.writeText(text);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function createCopyFeedbackController(
-  onChange: (state: CopyFeedbackState) => void,
-  writeText: (text: string) => Promise<boolean> = writeTextToClipboard
-) {
-  let requestSeq = 0;
-  let resetTimer: ReturnType<typeof setTimeout> | null = null;
-
-  const clearTimer = () => {
-    if (resetTimer !== null) {
-      clearTimeout(resetTimer);
-      resetTimer = null;
-    }
-  };
-
-  return {
-    async copy(text: string, key: string): Promise<boolean> {
-      const currentSeq = ++requestSeq;
-      clearTimer();
-      onChange(null);
-
-      const succeeded = await writeText(text);
-      if (requestSeq !== currentSeq) return false;
-
-      onChange({ key, status: succeeded ? 'copied' : 'failed' });
-      resetTimer = setTimeout(() => {
-        if (requestSeq === currentSeq) {
-          onChange(null);
-          resetTimer = null;
-        }
-      }, succeeded ? 2000 : 3500);
-      return succeeded;
-    },
-    cancel() {
-      requestSeq += 1;
-      clearTimer();
-      onChange(null);
-    },
-  };
-}
 
 export default function AgentSkillModal({ isOpen, onClose }: AgentSkillModalProps) {
   const { t } = useLanguage();

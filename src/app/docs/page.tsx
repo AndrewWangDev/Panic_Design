@@ -1,8 +1,10 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity, Globe, Route, Server } from 'lucide-react';
+import { Microscope, CheckCircle2, Terminal, Code2, ShieldCheck, Activity, Globe, Route, Server, Copy, Check } from 'lucide-react';
 import { useLanguage } from '@/components/LanguageProvider';
+import { type CopyFeedbackState, createCopyFeedbackController } from '@/lib/clipboard';
+import { DOCS_ASK_AI_CONTENT } from '@/lib/docsAskAi';
 import styles from './docs.module.css';
 
 const TOPOLOGY_NODES = {
@@ -60,11 +62,39 @@ export default function Docs() {
   const topologyNodes = TOPOLOGY_NODES[language];
   const topologyCopy = TOPOLOGY_COPY[language];
   const lgpaPhases = LGPA_PHASES[language];
+  const askAiCopy = DOCS_ASK_AI_CONTENT[language];
 
   const [activeSection, setActiveSection] = useState('auth');
+  const [askAiCopyState, setAskAiCopyState] = useState<CopyFeedbackState>(null);
 
   const authRef = useRef<HTMLDivElement>(null);
   const injectionRef = useRef<HTMLDivElement>(null);
+  const askAiControllerRef = useRef<ReturnType<typeof createCopyFeedbackController> | null>(null);
+  const fallbackTextareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const isAskAiCopied = askAiCopyState?.key === language && askAiCopyState.status === 'copied';
+  const isAskAiFailed = askAiCopyState?.key === language && askAiCopyState.status === 'failed';
+
+  useEffect(() => {
+    askAiControllerRef.current?.cancel();
+  }, [language]);
+
+  useEffect(() => {
+    return () => {
+      askAiControllerRef.current?.cancel();
+    };
+  }, []);
+
+  const handleCopyAskAi = () => {
+    if (askAiControllerRef.current === null) {
+      askAiControllerRef.current = createCopyFeedbackController(
+        setAskAiCopyState,
+        undefined,
+        { copiedResetMs: 2000, failedResetMs: null }
+      );
+    }
+    void askAiControllerRef.current.copy(askAiCopy.prompt, language);
+  };
 
   useEffect(() => {
     const handleScroll = () => {
@@ -91,12 +121,86 @@ export default function Docs() {
 
       {/* 1. Global Hero Section (Aligned with Dashboard) */}
       <div className={styles.hero}>
-        <h1 className={styles.heroTitle}>
-          {isZh ? 'API 文档' : 'API Documentation'}
-        </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: '1.1rem', margin: '0 0 40px 0', maxWidth: '600px' }}>
-          {isZh ? '集成 Panic Design 无需修改任何业务代码。' : 'Integrating Panic Design requires zero code changes.'}
-        </p>
+        <div className={styles.heroHeader}>
+          <div className={styles.heroIntro}>
+            <h1 className={styles.heroTitle}>
+              {isZh ? 'API 文档' : 'API Documentation'}
+            </h1>
+            <p className={styles.heroSubtitle}>
+              {isZh ? '集成 Panic Design 无需修改任何业务代码。' : 'Integrating Panic Design requires zero code changes.'}
+            </p>
+          </div>
+
+          <div className={styles.heroAskAi}>
+            <button
+              type="button"
+              className={styles.askAiBtn}
+              data-copied={isAskAiCopied ? 'true' : 'false'}
+              onClick={handleCopyAskAi}
+            >
+              <span className={styles.askAiBtnLayers}>
+                <span
+                  className={styles.askAiBtnLayer}
+                  data-visible={isAskAiCopied ? 'false' : 'true'}
+                  aria-hidden={isAskAiCopied}
+                >
+                  <Copy size={15} strokeWidth={1.75} aria-hidden="true" />
+                  <span>{askAiCopy.buttonLabel}</span>
+                </span>
+                <span
+                  className={styles.askAiBtnLayer}
+                  data-visible={isAskAiCopied ? 'true' : 'false'}
+                  aria-hidden={!isAskAiCopied}
+                >
+                  <Check size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>{askAiCopy.copiedLabel}</span>
+                </span>
+              </span>
+            </button>
+            <p className={styles.askAiHint}>{askAiCopy.helperText}</p>
+            <span className={styles.srOnly} role="status" aria-live="polite">
+              {isAskAiCopied ? askAiCopy.copiedAnnouncement : isAskAiFailed ? askAiCopy.failedNotice : ''}
+            </span>
+          </div>
+        </div>
+
+        {isAskAiFailed && (
+          <div className={styles.askAiFallback} role="region" aria-label={askAiCopy.textareaLabel}>
+            <div className={styles.askAiFallbackHeader}>
+              <span className={styles.askAiFallbackNotice}>{askAiCopy.failedNotice}</span>
+              <div className={styles.askAiFallbackActions}>
+                <button
+                  type="button"
+                  className={styles.askAiFallbackActionBtn}
+                  onClick={() => {
+                    fallbackTextareaRef.current?.focus();
+                    fallbackTextareaRef.current?.select();
+                  }}
+                >
+                  {askAiCopy.selectAllLabel}
+                </button>
+                <button
+                  type="button"
+                  className={styles.askAiFallbackActionBtn}
+                  onClick={() => {
+                    askAiControllerRef.current?.cancel();
+                  }}
+                >
+                  {askAiCopy.dismissLabel}
+                </button>
+              </div>
+            </div>
+            <textarea
+              ref={fallbackTextareaRef}
+              className={styles.askAiFallbackTextarea}
+              readOnly
+              value={askAiCopy.prompt}
+              aria-label={askAiCopy.textareaLabel}
+              rows={7}
+              onFocus={(e) => e.currentTarget.select()}
+            />
+          </div>
+        )}
 
         <figure className={styles.topology} aria-labelledby="experiment-topology">
           <div className={styles.topologyHeader}>

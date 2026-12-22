@@ -34,6 +34,27 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     typeLabels: {"Feature":"Feature","Bugfix":"Bugfix","Security":"Security","Tooling":"Tooling"},
     releases: [
       {
+        version: "v2.4.0",
+        title: "Copy docs for AI, account modal clarity, and sign-in prompt fix",
+        date: "December 22, 2026",
+        changes: [
+          {
+            type: "Feature",
+            text: "Added a \"Copy text to ask AI\" action to the API Docs header so developers can copy a localized technical summary and prompt for their AI assistant, with a manual-copy fallback when clipboard access fails.",
+            reference: { label: "API Docs", href: "/docs" },
+          },
+          {
+            type: "Feature",
+            text: "Added a \"Report issue\" link alongside \"View source\" on Changelog, and refined the Delete Account confirmation modal with a clearer bilingual checklist and a direct Privacy Policy link.",
+            reference: { label: "Privacy Policy", href: "/privacy" },
+          },
+          {
+            type: "Bugfix",
+            text: "Unauthenticated clicks on \"Generate Edit Proposal\" in AI-assisted editing now open the sign-in prompt modal as expected.",
+          },
+        ],
+      },
+      {
         version: "v2.3.4",
         title: "Animated topology diagram and responsive UI polish",
         date: "December 22, 2026",
@@ -304,6 +325,27 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     reportIssue: "报告问题",
     typeLabels: {"Feature":"功能","Bugfix":"修复","Security":"安全","Tooling":"工具"},
     releases: [
+      {
+        version: "v2.4.0",
+        title: "文档一键问 AI、账户弹窗优化与登录引导修复",
+        date: "2026 年 12 月 22 日",
+        changes: [
+          {
+            type: "Feature",
+            text: "API 文档标题区新增「复制内容，去问 AI」按钮，可按当前界面语言一键复制官方技术摘要与提问引导，并在剪贴板不可用时提供可手动选中的降级文本区。",
+            reference: { label: "API 文档", href: "/docs" },
+          },
+          {
+            type: "Feature",
+            text: "更新日志页面在「查看源码」旁新增「报告问题」入口；优化「删除账户」确认弹窗的双语清单说明并补充隐私政策直达链接。",
+            reference: { label: "隐私政策", href: "/privacy" },
+          },
+          {
+            type: "Bugfix",
+            text: "修复未登录状态下点击 AI 辅助编辑「生成修改方案」时未弹出登录提示窗口的问题。",
+          },
+        ],
+      },
       {
         version: "v2.3.4",
         title: "动态拓扑图与多端界面优化",

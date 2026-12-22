@@ -34,6 +34,194 @@
   padding: 40px clamp(20px, 5vw, 40px);
 }
 
+.heroHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-bottom: 36px;
+}
+
+.heroIntro {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.heroSubtitle {
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  margin: 0;
+  max-width: 600px;
+}
+
+.heroAskAi {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  flex: 0 1 390px;
+  min-width: 0;
+  padding-top: 6px;
+}
+
+.askAiBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: var(--docs-card-bg);
+  color: var(--text-primary);
+  border: 1px solid var(--docs-border-strong);
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.askAiBtn:hover {
+  background: #1c1c21;
+  border-color: #52525b;
+}
+
+.askAiBtn:active {
+  background: #24242a;
+}
+
+.askAiBtn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:global([data-theme='light']) .askAiBtn {
+  background: #ffffff;
+  color: #18181b;
+  border-color: #d4d4d8;
+}
+
+:global([data-theme='light']) .askAiBtn:hover {
+  background: #f4f4f5;
+  border-color: #a1a1aa;
+}
+
+:global([data-theme='light']) .askAiBtn:active {
+  background: #e4e4e7;
+}
+
+.askAiBtnLayers {
+  display: inline-grid;
+  align-items: center;
+  justify-items: center;
+}
+
+.askAiBtnLayer {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.askAiBtnLayer[data-visible='false'] {
+  visibility: hidden;
+}
+
+.askAiHint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  text-align: right;
+  overflow-wrap: break-word;
+  text-wrap: pretty;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.askAiFallback {
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--docs-card-bg);
+  border: 1px solid var(--docs-border-strong);
+}
+
+:global([data-theme='light']) .askAiFallback {
+  background: #ffffff;
+  border-color: #d4d4d8;
+}
+
+.askAiFallbackHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin-bottom: 10px;
+}
+
+.askAiFallbackNotice {
+  color: var(--text-primary);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+.askAiFallbackActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.askAiFallbackActionBtn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--docs-border-strong);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.askAiFallbackActionBtn:hover {
+  background: var(--surface-hover);
+}
+
+:global([data-theme='light']) .askAiFallbackActionBtn {
+  border-color: #d4d4d8;
+}
+
+.askAiFallbackTextarea {
+  width: 100%;
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--docs-border);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+:global([data-theme='light']) .askAiFallbackTextarea {
+  border-color: #d4d4d8;
+  background: #fafafa;
+}
+
 .topology {
   --topology-accent: #5eead4;
   --topology-request: #5eead4;
@@ -392,6 +580,25 @@
 }
 
 @media (max-width: 52rem) {
+  .heroHeader {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .heroAskAi {
+    align-items: flex-start;
+    flex: 0 0 auto;
+    width: 100%;
+    padding-top: 0;
+  }
+
+  .askAiHint {
+    text-align: left;
+    max-width: 100%;
+  }
+
   .topologyTrack {
     grid-template-columns: minmax(0, 1fr);
   }

@@ -417,8 +417,31 @@ export default function UserDropdown({ user }: UserDropdownProps) {
               <div id="delete-account-modal-title" className={styles.modalTitleDelete}>{t("Delete Account")}</div>
             </div>
             <div className={styles.modalBody}>
-              {t("Delete your account? This removes or replaces the GitHub profile fields in your account record, revokes your Developer API Key, and marks your active experiment tokens as revoked.")}<br /><br />
-              {t("Existing audit records remain subject to the retention policy. You will lose access to your remaining quota.")}
+              <p className={styles.deleteConfirmLead}>
+                {t("Are you sure you want to delete your current account?")}
+              </p>
+              <ul className={styles.deleteConfirmList}>
+                <li>{t("Once deleted, your account cannot be recovered and all remaining quota will be lost.")}</li>
+                <li>{t("Unless otherwise required by applicable law, your personal profile information will be deleted or anonymized.")}</li>
+                <li>{t("Active experiment tokens and your Developer API Key will be revoked.")}</li>
+                <li>
+                  <LocalizedText
+                    message="For more details, please see our {privacyPolicy}."
+                    slots={{
+                      privacyPolicy: (
+                        <Link
+                          href="/privacy"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={styles.modalInlineLink}
+                        >
+                          {t("Privacy Policy")}
+                        </Link>
+                      ),
+                    }}
+                  />
+                </li>
+              </ul>
               {deleteError && (
                 <div className={styles.inlineAlert} role="alert">
                   <AlertCircle size={15} aria-hidden="true" />
