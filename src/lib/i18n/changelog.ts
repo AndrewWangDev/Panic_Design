@@ -34,6 +34,31 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     typeLabels: {"Feature":"Feature","Bugfix":"Bugfix","Security":"Security","Tooling":"Tooling"},
     releases: [
       {
+        version: "v2.4.1",
+        title: "Security hardening, atomic token lifecycle, and self-hosting alignment",
+        date: "December 23, 2026",
+        changes: [
+          {
+            type: "Security",
+            text: "Hardened target-host SSRF validation across the control plane and gateway with canonical IPv4/IPv6/port parsing, self-hosted gateway domain blocking, and validated outbound URL construction, while rejecting tokens from deleted accounts during gateway revocation checks and enforcing active-account session validation.",
+            reference: { label: "Engineering notes", href: "https://github.com/AndrewWangDev/Panic_Design/blob/main/docs/engineering.md" },
+          },
+          {
+            type: "Bugfix",
+            text: "Unified active token slot accounting across Web, REST, MCP, and user stats using native D1 atomic batches for quota, minting, revocation, API key rotation, and account deletion so rotated-salt tokens no longer occupy active slots.",
+          },
+          {
+            type: "Bugfix",
+            text: "Improved Dashboard and audit reliability: separated gateway fault outcomes from control-plane errors during RUN probes, fixed Custom TTL editing, world map coordinate guards, rolling log refocusing, audit search debouncing, and AI autofill validation.",
+          },
+          {
+            type: "Tooling",
+            text: "Centralized DATA_PLANE_URL configuration across Dashboard probes, REST examples, and MCP outputs with fail-closed validation, updated the mysql2 transitive override to ^3.27.0, and documented dual-Worker shared-D1 local development and self-hosting.",
+            reference: { label: "API Docs", href: "/docs" },
+          },
+        ],
+      },
+      {
         version: "v2.4.0",
         title: "Copy docs for AI, account modal clarity, and sign-in prompt fix",
         date: "December 22, 2026",
@@ -325,6 +350,31 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
     reportIssue: "报告问题",
     typeLabels: {"Feature":"功能","Bugfix":"修复","Security":"安全","Tooling":"工具"},
     releases: [
+      {
+        version: "v2.4.1",
+        title: "安全加固、原子令牌生命周期与自托管一致性",
+        date: "2026 年 12 月 23 日",
+        changes: [
+          {
+            type: "Security",
+            text: "在控制面与网关同步强化目标主机 SSRF 校验，支持规范化 IPv4/IPv6 与端口解析、自托管网关自身域名拦截及出站 URL 二次校验；网关撤销检查同步拒绝已删除账户的令牌，并加强有效账户会话校验。",
+            reference: { label: "工程说明", href: "https://github.com/AndrewWangDev/Panic_Design/blob/main/docs/engineering.zh-CN.md" },
+          },
+          {
+            type: "Bugfix",
+            text: "统一 Web、REST、MCP 与用户统计中的活跃令牌判定，并通过原生 D1 原子批处理执行配额扣减、签发、撤销、API 密钥轮换与账户删除，避免旧盐值令牌继续占用活跃槽位。",
+          },
+          {
+            type: "Bugfix",
+            text: "提升仪表盘与审计日志可靠性：在 RUN 探针中区分网关故障注入与控制面错误，修复自定义 TTL 输入、世界地图坐标防护、滚动日志切回刷新、审计搜索防抖及 AI 辅助编辑校验。",
+          },
+          {
+            type: "Tooling",
+            text: "统一仪表盘探针、REST 示例与 MCP 输出中的 DATA_PLANE_URL 配置并在非法配置时严格报错，升级 mysql2 传递依赖覆写至 ^3.27.0，并补齐双 Worker 共享本地 D1 开发与自托管文档。",
+            reference: { label: "API 文档", href: "/docs" },
+          },
+        ],
+      },
       {
         version: "v2.4.0",
         title: "文档一键问 AI、账户弹窗优化与登录引导修复",
