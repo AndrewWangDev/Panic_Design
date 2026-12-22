@@ -7,8 +7,27 @@ import subdividedPrefixes from '../../public/geoip/prefixes.json';
  */
 
 /**
+ * Parses a strictly canonical dotted-decimal IPv4 address (four octets 0..255, no leading zeros).
+ * Rejects octal, hexadecimal, integer, or malformed representations.
+ */
+export function parseCanonicalIpv4(ip: string): [number, number, number, number] | null {
+  if (!ip || typeof ip !== 'string') return null;
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
+    const val = Number(part);
+    if (val > 255) return null;
+    octets.push(val);
+  }
+  return [octets[0], octets[1], octets[2], octets[3]];
+}
+
+/**
  * Fully parses and expands any valid IPv6 address into exactly 8 16-bit words (0..0xffff).
- * Handles zero compression (::), leading zeros, brackets, and embedded IPv4 notation.
+ * Handles zero compression (::), leading zeros, brackets, and canonical embedded IPv4 notation.
  * Returns null if the address is not a syntactically valid IPv6 address.
  */
 export function parseIpv6Words(ip: string): number[] | null {
@@ -23,10 +42,8 @@ export function parseIpv6Words(ip: string): number[] | null {
   const lastColon = clean.lastIndexOf(':');
   if (lastColon !== -1 && clean.slice(lastColon + 1).includes('.')) {
     const v4Part = clean.slice(lastColon + 1);
-    const v4Octets = v4Part.split('.');
-    if (v4Octets.length !== 4) return null;
-    const b = v4Octets.map(Number);
-    if (b.some(n => isNaN(n) || n < 0 || n > 255)) return null;
+    const b = parseCanonicalIpv4(v4Part);
+    if (!b) return null;
     const word1 = (b[0] << 8) | b[1];
     const word2 = (b[2] << 8) | b[3];
     clean = `${clean.slice(0, lastColon)}:${word1.toString(16)}:${word2.toString(16)}`;
@@ -177,7 +194,13 @@ export function isPrivateIp(ip: string): boolean {
     return true; // Out of range integer IP, treat as unsafe
   }
 
-  // Standard or varied IPv4 octets
+  // Canonical IPv4 check first
+  const canonicalV4 = parseCanonicalIpv4(trimmed);
+  if (canonicalV4) {
+    return isPrivateIpv4Octets(canonicalV4[0], canonicalV4[1], canonicalV4[2], canonicalV4[3]);
+  }
+
+  // Obfuscated octal/hex IPv4 octets: validate strictly without permissive parseInt truncation
   const rawParts = trimmed.split('.');
   if (rawParts.length !== 4) {
     return true; // Malformed IP or non-standard format
@@ -186,16 +209,18 @@ export function isPrivateIp(ip: string): boolean {
   const parts: number[] = [];
   for (const part of rawParts) {
     let val: number;
-    if (part.startsWith('0x') || part.startsWith('0X')) {
+    if (/^0x[0-9a-f]+$/.test(part)) {
       val = parseInt(part, 16);
-    } else if (part.length > 1 && part.startsWith('0')) {
-      val = parseInt(part, 8); // Octal notation e.g. 0177
-    } else {
+    } else if (/^0[0-7]+$/.test(part)) {
+      val = parseInt(part, 8);
+    } else if (/^(0|[1-9]\d{0,2})$/.test(part)) {
       val = Number(part);
+    } else {
+      return true; // Malformed or ambiguous octet (e.g. "019", "0xzz") — fail closed
     }
 
     if (isNaN(val) || val < 0 || val > 255) {
-      return true; // Malformed octet
+      return true;
     }
     parts.push(val);
   }
@@ -264,77 +289,76 @@ export interface ParsedHost {
 }
 
 /**
- * Parses raw host string into normalized hostname, port, and network type.
- * Handles bracketed IPv6 ([2606::1]:8080), bare IPv6 (2606::1), and host:port (example.com:80).
+ * Parses a raw target host string into canonical hostname, validated optional port, and network type.
+ * Supports bracketed IPv6 ([2606::1]:8080, [::ffff:1.1.1.1]), bare IPv6 (2606::1),
+ * canonical dotted-decimal IPv4 (1.1.1.1:443), and FQDNs (example.com:8080).
+ * Rejects protocols, paths, whitespace, credentials, invalid ports, and malformed IPv6.
  */
 export function parseTargetHost(rawHost: string): ParsedHost | null {
   if (!rawHost || typeof rawHost !== 'string') return null;
   const host = rawHost.trim().toLowerCase();
-  if (/[/?#@\\]/.test(host)) return null;
+  if (host.length === 0 || /[/?#@\\\s]/.test(host)) return null;
 
-  // 1. Bracketed IPv6: [2606::1]:8080 or [2606::1]
+  // 1. Bracketed IPv6: [2606::1]:8080, [2606::1], or [::ffff:1.1.1.1]
   if (host.startsWith('[')) {
-    const match = host.match(/^\[([0-9a-f:]+)\](?::(\d{1,5}))?$/);
+    const match = host.match(/^\[([0-9a-f:.]+)\](?::([1-9]\d{0,4}))?$/);
     if (!match) return null;
-    return { hostname: match[1], port: match[2] || '', isIpv6: true, isIp: true };
+    const ip = match[1];
+    const port = match[2] || '';
+    if (port) {
+      const portNum = Number(port);
+      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+    }
+    if (!isValidIpv6(ip)) return null;
+    return { hostname: ip, port, isIpv6: true, isIp: true };
   }
 
-  // 2. Host with port (standard domain or IPv4)
+  if (host.includes('[') || host.includes(']')) return null;
+
+  // 2. Host with port (single colon) or bare IPv6 (two or more colons)
   if (host.includes(':')) {
     const parts = host.split(':');
-    if (parts.length === 2 && !host.includes('::')) {
-      return { hostname: parts[0], port: parts[1], isIpv6: false, isIp: /^[0-9.]+$/.test(parts[0]) };
+    if (parts.length === 2) {
+      const [hostname, port] = parts;
+      if (!hostname || !/^[1-9]\d{0,4}$/.test(port)) return null;
+      const portNum = Number(port);
+      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
+      return { hostname, port, isIpv6: false, isIp: parseCanonicalIpv4(hostname) !== null };
     }
     // 3. Bare IPv6
+    if (!isValidIpv6(host)) return null;
     return { hostname: host, port: '', isIpv6: true, isIp: true };
   }
 
-  // 4. Standard domain or IPv4
-  return { hostname: host, port: '', isIpv6: false, isIp: /^[0-9.]+$/.test(host) };
+  // 4. Standard domain or canonical IPv4
+  return { hostname: host, port: '', isIpv6: false, isIp: parseCanonicalIpv4(host) !== null };
 }
 
 /**
  * Validates a target host string to prevent SSRF, internal network scanning,
- * and command/protocol injection. Supports FQDNs, public IPv4, and public IPv6.
+ * and command/protocol injection. Supports FQDNs, canonical public IPv4, and public IPv6.
+ * Mirrors the Data Plane Gateway host acceptance contract exactly.
  */
 export function isValidTargetHost(rawHost: string): boolean {
-  if (!rawHost || typeof rawHost !== 'string') return false;
+  const parsed = parseTargetHost(rawHost);
+  if (!parsed) return false;
 
-  let host = rawHost.trim().toLowerCase();
+  const { hostname, isIpv6, isIp } = parsed;
 
-  // 1. Strict rejection of protocols / schemes, paths, queries, fragments, credentials
-  if (/[/?#@\\]/.test(host)) {
-    return false;
+  // 1. IPv6 address (bracketed or bare)
+  if (isIpv6) {
+    return isValidIpv6(hostname) && !isPrivateIp(hostname);
   }
 
-  // 2. Bracketed IPv6 validation with optional port (e.g. [2606:4700:4700::1111] or [2606:4700:4700::1111]:8080)
-  if (host.startsWith('[')) {
-    const match = host.match(/^\[([0-9a-f:]+)\](?::(\d{1,5}))?$/);
-    if (!match) return false;
-    if (match[2]) {
-      const port = Number(match[2]);
-      if (isNaN(port) || port < 1 || port > 65535) return false;
-    }
-    const ip = match[1];
-    if (isPrivateIp(ip)) return false;
-    return isValidIpv6(ip);
+  // 2. Canonical dotted-decimal IPv4 address
+  if (isIp) {
+    return !isPrivateIp(hostname);
   }
 
-  // 3. Strip port for standard hostname / IPv4 if present (e.g., example.com:8080 or 1.1.1.1:443)
-  if (host.includes(':')) {
-    if (!host.includes('::') && host.split(':').length === 2) {
-      const parts = host.split(':');
-      if (!/^\d+$/.test(parts[1])) return false;
-      const port = Number(parts[1]);
-      if (isNaN(port) || port < 1 || port > 65535) return false;
-      host = parts[0];
-    }
-  }
+  // 3. Length checks (RFC 1035: 1 to 253 characters)
+  if (hostname.length === 0 || hostname.length > 253) return false;
 
-  // 4. Length checks (RFC 1035: 1 to 253 characters)
-  if (host.length === 0 || host.length > 253) return false;
-
-  // 5. Disallowed private/special hostnames & TLDs
+  // 4. Disallowed private/special hostnames & TLDs
   const forbiddenExact = new Set([
     'localhost',
     'metadata',
@@ -344,7 +368,7 @@ export function isValidTargetHost(rawHost: string): boolean {
     'gateway',
     'broadcasthost'
   ]);
-  if (forbiddenExact.has(host)) return false;
+  if (forbiddenExact.has(hostname)) return false;
 
   // Block self-referencing service domains and worker-to-worker routing loop candidates.
   const blockedSelfDomains = new Set([
@@ -353,7 +377,7 @@ export function isValidTargetHost(rawHost: string): boolean {
     'panic.design',
     'gateway.panic.design'
   ]);
-  if (blockedSelfDomains.has(host) || host.endsWith('.workers.dev')) return false;
+  if (blockedSelfDomains.has(hostname) || hostname.endsWith('.workers.dev')) return false;
 
   const forbiddenSuffixes = [
     '.localhost',
@@ -369,31 +393,20 @@ export function isValidTargetHost(rawHost: string): boolean {
     '.lan'
   ];
   for (const suffix of forbiddenSuffixes) {
-    if (host.endsWith(suffix)) return false;
+    if (hostname.endsWith(suffix)) return false;
   }
 
-  // 6. Check bare IPv6 address (e.g. 2606:4700:4700::1111)
-  if (host.includes(':')) {
-    if (isPrivateIp(host)) return false;
-    return isValidIpv6(host);
+  // 5. Reject non-canonical / obfuscated numeric IP literals (octal, hex, integer, malformed IPv4)
+  if (/^[0-9.]+$/.test(hostname) || /^0x[0-9a-f.]+$/i.test(hostname)) {
+    return false;
   }
 
-  // 7. Check IPv4 / obfuscated numeric IP addresses (standard, octal, hex)
-  if (/^[0-9.]+$/.test(host) || /^0x[0-9a-f.]+$/i.test(host)) {
-    const octets = host.split('.');
-    if (octets.length !== 4) return false;
-    if (octets.some(o => o.length === 0 || isNaN(Number(o)) || Number(o) < 0 || Number(o) > 255)) {
-      return false;
-    }
-    return !isPrivateIp(host);
-  }
-
-  // 8. Hostname syntax validation (RFC 1123)
+  // 6. Hostname syntax validation (RFC 1123)
   // Must have at least one dot (e.g. domain.tld) to prevent querying single-word internal hosts
-  if (!host.includes('.')) return false;
+  if (!hostname.includes('.')) return false;
 
   // Labels must be separated by dots
-  const labels = host.split('.');
+  const labels = hostname.split('.');
   if (labels.some(label => label.length === 0 || label.length > 63)) return false;
   // TLD cannot be pure numeric or hex octet (prevents numeric IPv4 disguise fallback)
   if (/^(\d+|0x[0-9a-f]+)$/i.test(labels[labels.length - 1])) return false;

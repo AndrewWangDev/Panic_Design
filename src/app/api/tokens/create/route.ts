@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { getPrisma } from '@/lib/prisma';
-import { checkAndUpdateQuota, refundQuota } from '@/lib/quota';
+import { checkAndUpdateQuota, refundQuota, type QuotaDeductionReceipt } from '@/lib/quota';
 import { SignJWT } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { isPrivateIp, isValidTargetHost, parseTargetHost, resolveGeoCoordinates, resolveHostIps, validateSameOrigin } from '@/lib/security';
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
 
   let userId: string | null = null;
   let quotaDeducted = false;
-  let quotaDeductedAt: Date | undefined;
+  let quotaRefundToken: QuotaDeductionReceipt | Date | undefined;
   try {
     const session = await auth();
     if (!session?.user?.id) {
@@ -176,14 +176,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'QUOTA_EXCEEDED', message: quota.reason }, { status: 429 });
     }
     quotaDeducted = true;
-    quotaDeductedAt = new Date();
+    quotaRefundToken = quota.receipt ?? new Date();
 
     // Check concurrent active tokens before creation (bounded by 7d max TTL window to prevent N+1 full table scan)
-    const { activeCount, windowStart: maxActiveWindowStart } = await countActiveTokens(prisma, session.user.id);
+    const { activeCount, windowStart: maxActiveWindowStart } = await countActiveTokens(
+      prisma,
+      session.user.id,
+      Date.now(),
+      typeof user.jwtSalt === 'number' ? user.jwtSalt : undefined
+    );
 
     if (activeCount >= 5) {
       if (quotaDeducted && userId) {
-        await refundQuota(userId, quotaDeductedAt);
+        await refundQuota(userId, quotaRefundToken);
         quotaDeducted = false;
       }
       return NextResponse.json({ error: 'CONCURRENT_CAP_EXCEEDED' }, { status: 403 });
@@ -244,9 +249,21 @@ export async function POST(req: Request) {
     if (!mintResult.created) {
       if (quotaDeducted && userId) {
         try {
-          await refundQuota(userId, quotaDeductedAt);
+          await refundQuota(userId, quotaRefundToken);
         } catch {}
         quotaDeducted = false;
+      }
+      if (mintResult.reason === 'ACCOUNT_DELETED') {
+        return NextResponse.json({
+          error: 'ACCOUNT_DELETED',
+          message: 'User not found or account deleted.'
+        }, { status: 401 });
+      }
+      if (mintResult.reason === 'SALT_MISMATCH') {
+        return NextResponse.json({
+          error: 'TOKEN_REVOKED_CONCURRENTLY',
+          message: 'Account tokens were rotated during minting. Please retry.'
+        }, { status: 409 });
       }
       return NextResponse.json({
         error: 'CONCURRENT_CAP_EXCEEDED',
@@ -286,7 +303,7 @@ export async function POST(req: Request) {
   } catch (error) {
     if (quotaDeducted && userId) {
       try {
-        await refundQuota(userId, quotaDeductedAt);
+        await refundQuota(userId, quotaRefundToken);
       } catch {}
       quotaDeducted = false;
     }

@@ -7,6 +7,8 @@ import { jwtVerify } from 'jose';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { missingChaosJwtSecretResponse, requireChaosJwtSecret } from '@/lib/tokenMinting';
 import { isValidNonZeroCoord, parseCoordHeader, resolveTelemetryW1 } from '@/lib/chaosParams';
+import { getDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
+import type { QuotaDeductionReceipt } from '@/lib/quota';
 
 async function resolveHostIp(rawHost: string): Promise<string | null> {
   const { ips, primaryIp } = await resolveHostIps(rawHost);
@@ -19,7 +21,7 @@ async function resolveHostIp(rawHost: string): Promise<string | null> {
 
 export async function POST(req: Request) {
   let quotaDeducted = false;
-  let quotaDeductedAt: Date | null = null;
+  let quotaRefundToken: QuotaDeductionReceipt | Date | null = null;
   let userId: string | null = null;
   try {
     if (!validateSameOrigin(req)) {
@@ -56,7 +58,13 @@ export async function POST(req: Request) {
       });
     }
 
-    const { token } = (await req.json()) as { token?: unknown };
+    let body: { token?: unknown };
+    try {
+      body = (await req.json()) as { token?: unknown };
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    }
+    const token = body && typeof body === 'object' ? body.token : undefined;
     if (!token || typeof token !== 'string') {
       return NextResponse.json({ error: 'Missing token' }, { status: 400 });
     }
@@ -102,11 +110,11 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'QUOTA_EXCEEDED', message: quota.reason }, { status: 429 });
     }
     quotaDeducted = true;
-    quotaDeductedAt = new Date();
+    quotaRefundToken = quota.receipt ?? new Date();
     userId = session.user.id;
 
-    const baseUrl = (env as unknown as Record<string, string | undefined>)?.DATA_PLANE_URL || process.env.DATA_PLANE_URL || 'https://gateway.andrewwangdev.com';
-    const gatewayUrl = `${baseUrl.replace(/\/$/, '')}/`;
+    const baseUrl = getDataPlaneBaseUrl(env);
+    const gatewayUrl = `${baseUrl}/`;
     
     const startTime = Date.now();
     let status = 0;
@@ -201,10 +209,20 @@ export async function POST(req: Request) {
     const hasChaosTelemetry = hasReportedColo || (bodyReadFailed && Boolean(executedFault));
     const isGatewayRejection = !hasChaosTelemetry && (status === 401 || status === 403);
 
+    let cachedTargetIpPromise: Promise<string | null> | null = null;
+    const resolveTargetIpOnce = (): Promise<string | null> => {
+      if (!payload.targetHost) return Promise.resolve(null);
+      if (!cachedTargetIpPromise) {
+        cachedTargetIpPromise = resolveHostIp(payload.targetHost).catch(() => null);
+      }
+      return cachedTargetIpPromise;
+    };
+
     // If gateway itself rejected the token or is unreachable, do not fabricate telemetry and refund quota
     if (!hasChaosTelemetry) {
       const { refundQuota } = await import('@/lib/quota');
-      await refundQuota(session.user.id, quotaDeductedAt).catch(() => {});
+      await refundQuota(session.user.id, quotaRefundToken || undefined).catch(() => {});
+      quotaDeducted = false;
 
       return NextResponse.json({
         success: false,
@@ -219,7 +237,7 @@ export async function POST(req: Request) {
         chaosReason: null,
         chaosClientContext: null,
         mutilatedStrategy: null,
-        resolvedIp: payload.targetHost ? (await resolveHostIp(payload.targetHost).catch(() => 'Unresolved')) || 'Unresolved' : 'Unresolved',
+        resolvedIp: (await resolveTargetIpOnce()) || 'Unresolved',
         responseBody
       });
     }
@@ -252,7 +270,7 @@ export async function POST(req: Request) {
       w3 = payload.w3;
     } else if (payload.targetHost) {
       try {
-        const address = await resolveHostIp(payload.targetHost);
+        const address = await resolveTargetIpOnce();
         if (address && !isPrivateIp(address)) {
           const coords = await resolveGeoCoordinates(address);
           w3 = isValidNonZeroCoord(coords) ? coords : null;
@@ -271,15 +289,11 @@ export async function POST(req: Request) {
     let t1_visual = (t1_total_net - t2 - t3) / 2; // W1 -> W2 single trip
     if (t1_visual < 5) t1_visual = 5; // Prevent negative rendering visually
 
-    // Resolve IP purely for terminal visual logging
+    // Resolve IP purely for terminal visual logging (reuses the single DoH lookup above)
     let resolvedIp = 'Unknown IP';
     if (payload.targetHost) {
-      try {
-        const address = await resolveHostIp(payload.targetHost);
-        resolvedIp = address || 'Unresolved';
-      } catch {
-        resolvedIp = 'Unresolved';
-      }
+      const address = await resolveTargetIpOnce();
+      resolvedIp = address || 'Unresolved';
     }
 
     // In this CF-to-CF architecture, request.cf is passed through so W1 and W2 share the same physical colo.
@@ -313,10 +327,10 @@ export async function POST(req: Request) {
     });
 
   } catch (err) {
-    if (quotaDeducted && userId && quotaDeductedAt) {
+    if (quotaDeducted && userId && quotaRefundToken) {
       try {
         const { refundQuota } = await import('@/lib/quota');
-        await refundQuota(userId, quotaDeductedAt);
+        await refundQuota(userId, quotaRefundToken);
       } catch (refundErr) {
         console.error('Failed to refund quota in test error:', refundErr);
       }

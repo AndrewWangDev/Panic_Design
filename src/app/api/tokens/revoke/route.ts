@@ -19,12 +19,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = (await req.json()) as { id?: unknown };
-    const { id } = body;
+    let body: { id?: unknown };
+    try {
+      body = (await req.json()) as { id?: unknown };
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON payload' }, { status: 400 });
+    }
+    const rawId = body && typeof body === 'object' ? body.id : undefined;
 
-    if (!id || typeof id !== 'string' || id.trim().length === 0) {
+    if (!rawId || typeof rawId !== 'string' || rawId.trim().length === 0) {
       return NextResponse.json({ error: 'Token ID is required and must be a non-empty string' }, { status: 400 });
     }
+    const id = rawId.trim();
 
     const prisma = getPrisma();
 

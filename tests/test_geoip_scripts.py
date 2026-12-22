@@ -397,6 +397,62 @@ class GeoipUpdateScriptTests(unittest.TestCase):
                         update_geoip.download_archive(valid_info, limited_gz)
             self.assertFalse(limited_gz.exists())
 
+    def test_redirect_handler_blocks_untrusted_host_and_http_downgrade(self):
+        handler = update_geoip._TrustedRedirectHandler(update_geoip.ALLOWED_DOWNLOAD_HOSTS)
+        req = update_geoip.urllib.request.Request(
+            "https://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz"
+        )
+        with self.assertRaisesRegex(ValueError, "untrusted host"):
+            handler.redirect_request(req, None, 302, "Found", {}, "https://evil.example.com/payload.mmdb.gz")
+        with self.assertRaisesRegex(ValueError, "non-HTTPS"):
+            handler.redirect_request(
+                req, None, 302, "Found", {}, "http://download.db-ip.com/free/dbip-city-lite-2027-01.mmdb.gz"
+            )
+        redirected = handler.redirect_request(
+            req, None, 302, "Found", {}, "https://download.db-ip.com/free/dbip-city-lite-2027-02.mmdb.gz"
+        )
+        self.assertEqual(redirected.full_url, "https://download.db-ip.com/free/dbip-city-lite-2027-02.mmdb.gz")
+
+    def test_missing_checksums_fail_closed_unless_explicitly_permitted(self):
+        raw_mmdb = b"historical-mmdb-bytes" * 16
+        compressed = gzip.compress(raw_mmdb, compresslevel=6, mtime=0)
+        latest = update_geoip.ReleaseInfo(
+            release="2027-02",
+            release_label="February 2027",
+            download_url="https://download.db-ip.com/free/dbip-city-lite-2027-02.mmdb.gz",
+            expected_md5="a" * 32,
+            expected_sha1="b" * 40,
+        )
+
+        # Network errors during latest page check must propagate instead of silently dropping checksums
+        with mock.patch.object(update_geoip, "fetch_latest_release_info", side_effect=RuntimeError("network down")):
+            with self.assertRaisesRegex(RuntimeError, "network down"):
+                update_geoip.resolve_target_release("2027-01")
+
+        # Historical release without explicit override fails closed
+        with mock.patch.object(update_geoip, "fetch_latest_release_info", return_value=latest):
+            with self.assertRaisesRegex(ValueError, "allow-unverified-historical"):
+                update_geoip.resolve_target_release("2027-01")
+            historical = update_geoip.resolve_target_release("2027-01", allow_unverified_historical=True)
+            self.assertEqual(historical.release, "2027-01")
+            self.assertIsNone(historical.expected_sha1)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src_gz = Path(tmp) / "hist.mmdb.gz"
+            out_mmdb = Path(tmp) / "hist.mmdb"
+            src_gz.write_bytes(compressed)
+
+            with self.assertRaisesRegex(ValueError, "Missing expected MMDB checksums"):
+                update_geoip.decompress_and_verify_mmdb(src_gz, out_mmdb, historical)
+            self.assertFalse(out_mmdb.exists())
+
+            sha1_hex, md5_hex, size = update_geoip.decompress_and_verify_mmdb(
+                src_gz, out_mmdb, historical, require_checksums=False
+            )
+            self.assertEqual(size, len(raw_mmdb))
+            self.assertEqual(sha1_hex, hashlib.sha1(raw_mmdb).hexdigest())
+            self.assertEqual(md5_hex, hashlib.md5(raw_mmdb).hexdigest())
+
 
 if __name__ == "__main__":
     unittest.main()

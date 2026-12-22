@@ -44,6 +44,55 @@ interface WorldMapProps {
   isNxDomain?: boolean;
 }
 
+export interface WorldMapAnimationTimings {
+  totalCycle: number;
+  p1End: number;
+  p1EndHalf: number;
+  p2Start: number;
+  p2End: number;
+  p2AbortMid: number;
+}
+
+export function computeWorldMapAnimationTimings(
+  effT1: number,
+  effT2: number,
+  effT3: number
+): WorldMapAnimationTimings {
+  const baseScale = 4; // 1ms real = 4ms animation
+  const rawDur1 = Math.min(Math.max((effT1 || 0) * baseScale, 400), 1200);
+  const rawDur2 = (effT2 && effT2 > 0) ? Math.min(Math.max(effT2 * baseScale, 200), 2000) : 0;
+  const rawDur3 = (effT3 && effT3 > 0) ? Math.min(Math.max(effT3 * baseScale, 400), 1200) : 0;
+  const rawTailPad = 200;
+  const rawSum = rawDur1 + rawDur2 + rawDur3 + rawTailPad;
+
+  // Scale all segment durations proportionally when rawSum exceeds the 4s cap so
+  // SVG keyTimes remain strictly monotonically increasing inside (0, 1).
+  const scale = rawSum > 4000 ? 4000 / rawSum : 1;
+  const dur1 = rawDur1 * scale;
+  const dur2 = rawDur2 * scale;
+  const dur3 = Math.max(rawDur3 * scale, 20);
+  const totalCycle = Math.min(Math.max(rawSum, 800), 4000);
+
+  const clampRatio = (value: number, min: number, max: number) =>
+    Number(Math.min(Math.max(value, min), max).toFixed(4));
+
+  const p1End = clampRatio(dur1 / totalCycle, 0.04, 0.92);
+  const p1EndHalf = clampRatio((dur1 / 2) / totalCycle, 0.02, Number((p1End - 0.01).toFixed(4)));
+  const p2Start = clampRatio((dur1 + dur2) / totalCycle, p1End, 0.96);
+  const p2End = clampRatio(
+    (dur1 + dur2 + dur3) / totalCycle,
+    Number((p2Start + 0.01).toFixed(4)),
+    0.99
+  );
+  const p2AbortMid = clampRatio(
+    (p2Start + p2End) / 2,
+    Number((p2Start + 0.005).toFixed(4)),
+    Number((p2End - 0.005).toFixed(4))
+  );
+
+  return { totalCycle, p1End, p1EndHalf, p2Start, p2End, p2AbortMid };
+}
+
 function getLatencyColor(ms: number) {
   if (ms < 50) return "#10b981"; // green
   if (ms < 150) return "#eab308"; // yellow
@@ -82,15 +131,37 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
       : w3;
   }, [w3]);
 
-  const projection = d3Geo.geoEquirectangular()
-    .scale(140)
-    .translate([width / 2 - 45, height / 2 + 70]);
+  // Effective overrides from AI, stripping legacy [0,0] sentinel coordinates for W1/W2
+  const rawW1 = aiMapData?.W1 || w1;
+  const effW1 = useMemo(
+    () => (rawW1 && (rawW1[0] !== 0 || rawW1[1] !== 0) ? rawW1 : null),
+    [rawW1]
+  );
+  const rawW2 = aiMapData?.W2 || w2;
+  const effW2 = useMemo(
+    () => (rawW2 && (rawW2[0] !== 0 || rawW2[1] !== 0) ? rawW2 : null),
+    [rawW2]
+  );
+  const effW3 = useMemo(() => {
+    const candidate = aiMapData?.W3 || visualW3;
+    return candidate && Math.abs(candidate[0]) < 1 && Math.abs(candidate[1]) < 1
+      ? ([-97.822, 37.751] as [number, number])
+      : candidate;
+  }, [aiMapData?.W3, visualW3]);
+
+  const projection = useMemo(
+    () =>
+      d3Geo.geoEquirectangular()
+        .scale(140)
+        .translate([width / 2 - 45, height / 2 + 70]),
+    [width, height]
+  );
 
   const viewport = useMemo(() => {
-    if (!isPending && w1 && w2 && visualW3) {
-      const p1 = projection(w1);
-      const p2 = projection(w2);
-      const p3 = projection(visualW3);
+    if (!isPending && effW1 && effW2 && effW3) {
+      const p1 = projection(effW1);
+      const p2 = projection(effW2);
+      const p3 = projection(effW3);
       if (p1 && p2 && p3) {
         const xs = [p1[0], p2[0], p3[0]];
         const ys = [p1[1], p2[1], p3[1]];
@@ -129,7 +200,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
       }
     }
     return { x: 0, y: 0, k: 1 };
-  }, [isPending, w1, w2, visualW3, projection, width, height]);
+  }, [isPending, effW1, effW2, effW3, projection, width, height]);
 
   const pathGenerator = d3Geo.geoPath().projection(projection);
 
@@ -297,12 +368,6 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
     );
   };
 
-  // Effective overrides from AI, stripping legacy [0,0] sentinel coordinates for W1
-  const rawW1 = aiMapData?.W1 || w1;
-  const effW1 = rawW1 && (rawW1[0] !== 0 || rawW1[1] !== 0) ? rawW1 : null;
-  const rawW2 = aiMapData?.W2 || w2;
-  const effW2 = rawW2 && (rawW2[0] !== 0 || rawW2[1] !== 0) ? rawW2 : null;
-  const effW3 = aiMapData?.W3 || visualW3;
   const isW1Unknown = !isPending && !effW1;
   const effT1 = (aiMapData?.T1 !== undefined ? aiMapData.T1 : t1) ?? 0;
   const effT2 = (aiMapData?.T2 !== undefined ? aiMapData.T2 : t2) ?? 0;
@@ -312,19 +377,11 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   const flag_2 = aiMapData ? !!(aiMapData.flag_2 || aiMapData.flag_route_2) : (runAbortsAtGateway || effT3 === 0);
   const canForward = !flag_2 && !(aiMapData && flag_1);
 
-  // Dynamic visual timings scaled by actual latency with reasonable caps
-  const baseScale = 4; // 1ms real = 4ms animation
-  const dur1 = Math.min(Math.max((effT1 || 0) * baseScale, 400), 1200); // 400ms min, 1200ms max
-  const dur2 = (effT2 && effT2 > 0) ? Math.min(Math.max(effT2 * baseScale, 200), 2000) : 0;
-  const dur3 = (effT3 && effT3 > 0) ? Math.min(Math.max(effT3 * baseScale, 400), 1200) : 0;
-  
-  const totalCycle = Math.min(Math.max(dur1 + dur2 + dur3 + 200, 800), 4000); // Cap total cycle to 4s
-  
-  // Ratios for keyTimes (must be strictly monotonically increasing)
-  const p1End = Number((dur1 / totalCycle).toFixed(4));
-  const p1EndHalf = Number(((dur1 / 2) / totalCycle).toFixed(4));
-  const p2Start = Number(((dur1 + dur2) / totalCycle).toFixed(4));
-  const p2End = Number(((dur1 + dur2 + Math.max(dur3, 10)) / totalCycle).toFixed(4));
+  const { totalCycle, p1End, p1EndHalf, p2Start, p2End, p2AbortMid } = computeWorldMapAnimationTimings(
+    effT1,
+    effT2,
+    effT3
+  );
 
   const t1Color = isPending || (aiMapData && effT1 === 0) ? "#cbd5e1" : getLatencyColor(effT1);
   const t3Color = aiMapData && effT3 === 0 ? "#cbd5e1" : getLatencyColor(effT3);
@@ -338,10 +395,18 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
   if (!aiMapData && fault === '502') defaultW2Label = t("502 Bad Gateway");
   else if (!aiMapData && fault === '504') defaultW2Label = t("504 Gateway Timeout");
   else if (!aiMapData && fault === '429') defaultW2Label = t("429 Too Many Requests");
+  else if (!aiMapData && fault === '444') defaultW2Label = t("HTTP 444 Loss Signal");
   else if (!aiMapData && isPacketLoss) defaultW2Label = t("Packet Loss");
-  else if (effT2 > 0 && (!aiMapData || !flag_2)) defaultW2Label = t("Latency +{time}ms", { time: effT2 });
-  
-  const w2LabelOverride = defaultW2Label ?? (aiMapData?.W2_label ? localizeText(t, aiMapData.W2_label) : undefined);
+  else if (!aiMapData && effT2 > 0) defaultW2Label = t("Latency +{time}ms", { time: effT2 });
+
+  const aiW2Raw = aiMapData?.W2_label?.trim() || '';
+  const isPureNumericLatencyLabel = /^(?:latency\s*)?\+?\s*\d+(?:\.\d+)?\s*ms$/i.test(aiW2Raw);
+  const aiW2Label = aiW2Raw ? localizeText(t, aiW2Raw) : undefined;
+  const w2LabelOverride = aiMapData
+    ? (aiW2Label && (!isPureNumericLatencyLabel || effT2 <= 0 || flag_2)
+        ? aiW2Label
+        : (effT2 > 0 && !flag_2 ? t("Latency +{time}ms", { time: effT2 }) : aiW2Label))
+    : defaultW2Label;
   const w3LabelOverride = aiMapData?.W3_label;
   const ingressSuffix = w1Colo === 'UNKNOWN' ? '' : ` (${w1Colo})`;
   const runnerLabel = t(aiMapData ? "Simulated Ingress" : "Cloud Runner") + ingressSuffix;
@@ -496,10 +561,10 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           {!isPending && effW1 && effW2 && !flag_1 && (
             <g>
               <circle r={3} fill="#fff" filter={`drop-shadow(0 0 6px ${t1Color})`} style={{ transform: `scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
-                <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;1;1;1" keyTimes={`0;${p1End};${p1End+0.001};1`} calcMode="linear">
+                <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;1;1;1" keyTimes={`0;${p1End};${Number((p1End + 0.001).toFixed(4))};1`} calcMode="linear">
                   <mpath href="#route-1" />
                 </animateMotion>
-                <animate attributeName="opacity" values="1;1;0;0" keyTimes={`0;${p1End-0.001};${p1End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values="1;1;0;0" keyTimes={`0;${Number((p1End - 0.001).toFixed(4))};${p1End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
               </circle>
             </g>
           )}
@@ -511,13 +576,13 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
                 <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes={`0;${p1EndHalf};${p1End};1`} calcMode="linear">
                   <mpath href="#route-abort-1" />
                 </animateMotion>
-                <animate attributeName="opacity" values={`0;0;1;0;0`} keyTimes={`0;${p1EndHalf-0.001};${p1EndHalf};${p1End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values={`0;0;1;0;0`} keyTimes={`0;${Number((p1EndHalf - 0.001).toFixed(4))};${p1EndHalf};${p1End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
               </circle>
               {abort1Data.wx && abort1Data.wy && (
                 <g style={{ transform: `translate(${abort1Data.wx}px, ${abort1Data.wy}px) scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
                   <circle cx={0} cy={0} r={2} fill="#ef4444" opacity="0">
-                    <animate attributeName="opacity" values="0;0;1;0;0" keyTimes={`0;${p1End-0.001};${p1End};${Math.min(p1End+0.1, 1)};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
-                    <animate attributeName="r" values="2;2;16;16;2" keyTimes={`0;${p1End-0.001};${p1End};${Math.min(p1End+0.1, 1)};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0;0;1;0;0" keyTimes={`0;${Number((p1End - 0.001).toFixed(4))};${p1End};${Number(Math.min(p1End + 0.1, 0.999).toFixed(4))};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                    <animate attributeName="r" values="2;2;16;16;2" keyTimes={`0;${Number((p1End - 0.001).toFixed(4))};${p1End};${Number(Math.min(p1End + 0.1, 0.999).toFixed(4))};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
                   </circle>
                 </g>
               )}
@@ -531,7 +596,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
                 <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes={`0;${p2Start};${p2End};1`} calcMode="linear">
                   <mpath href="#route-2" />
                 </animateMotion>
-                <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes={`0;${p2Start-0.001};${p2Start};${p2End-0.001};${p2End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values="0;0;1;1;0;0" keyTimes={`0;${Number((p2Start - 0.001).toFixed(4))};${p2Start};${Number((p2End - 0.001).toFixed(4))};${p2End};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
               </circle>
             </g>
           )}
@@ -540,16 +605,16 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
           {flag_2 && abort2Data && (
             <g>
               <circle r={5} fill="#fff" filter={`drop-shadow(0 0 6px #ef4444)`} style={{ transform: `scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
-                <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes={`0;${p2Start};${(p2Start + p2End)/2};1`} calcMode="linear">
+                <animateMotion dur={`${totalCycle}ms`} repeatCount="indefinite" keyPoints="0;0;1;1" keyTimes={`0;${p2Start};${p2AbortMid};1`} calcMode="linear">
                   <mpath href="#route-abort-2" />
                 </animateMotion>
-                <animate attributeName="opacity" values={`0;0;1;0;0`} keyTimes={`0;${p2Start-0.001};${p2Start};${(p2Start + p2End)/2};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                <animate attributeName="opacity" values={`0;0;1;0;0`} keyTimes={`0;${Number((p2Start - 0.001).toFixed(4))};${p2Start};${p2AbortMid};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
               </circle>
               {abort2Data.wx && abort2Data.wy && (
                 <g style={{ transform: `translate(${abort2Data.wx}px, ${abort2Data.wy}px) scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
                   <circle cx={0} cy={0} r={2} fill="#ef4444" opacity="0">
-                    <animate attributeName="opacity" values="0;0;1;0;0" keyTimes={`0;${((p2Start + p2End)/2)-0.001};${(p2Start + p2End)/2};${Math.min(((p2Start + p2End)/2)+0.1, 1)};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
-                    <animate attributeName="r" values="2;2;16;16;2" keyTimes={`0;${((p2Start + p2End)/2)-0.001};${(p2Start + p2End)/2};${Math.min(((p2Start + p2End)/2)+0.1, 1)};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                    <animate attributeName="opacity" values="0;0;1;0;0" keyTimes={`0;${Number((p2AbortMid - 0.001).toFixed(4))};${p2AbortMid};${Number(Math.min(p2AbortMid + 0.1, 0.999).toFixed(4))};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
+                    <animate attributeName="r" values="2;2;16;16;2" keyTimes={`0;${Number((p2AbortMid - 0.001).toFixed(4))};${p2AbortMid};${Number(Math.min(p2AbortMid + 0.1, 0.999).toFixed(4))};1`} dur={`${totalCycle}ms`} repeatCount="indefinite" />
                   </circle>
                 </g>
               )}
@@ -614,7 +679,7 @@ export default function WorldMap({ w1, w1Source, w2, w3, t1, t2, t3, fault = 'la
 
             return (
               <>
-                {effW1 && !isNxDomain && renderPin(effW1, t("Client Ingress") + ingressSuffix, pinColor, false, undefined, anchorW1)}
+                {isPending && effW1 && !isNxDomain && renderPin(effW1, t("Client Ingress") + ingressSuffix, pinColor, false, undefined, anchorW1)}
                 
                 {(isPending || isNxDomain) && effW1 && projection(effW1) && (
                   <g style={{ transform: `translate(${projection(effW1)?.[0]}px, ${projection(effW1)?.[1]}px) scale(${1 / viewport.k})`, transition: 'transform 1.5s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>

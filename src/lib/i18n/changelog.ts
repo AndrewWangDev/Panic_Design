@@ -50,7 +50,7 @@ export const CHANGELOG_CONTENT: Readonly<Record<Language, ChangelogLocaleData>> 
           },
           {
             type: "Bugfix",
-            text: "Unauthenticated clicks on \"Generate Edit Proposal\" in AI-assisted editing now open the sign-in prompt modal as expected.",
+            text: "Unauthenticated clicks on \"Generate change proposal\" in AI-assisted editing now open the sign-in prompt modal as expected.",
           },
         ],
       },

@@ -454,7 +454,7 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     });
   });
 
-  it('batches token config queries in chunks of 100 without scanning all user tokens', async () => {
+  it('batches token config queries in chunks of 50 without scanning all user tokens', async () => {
     mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
     // Generate 150 distinct token candidates across visible logs and allUserLogs
     const mockLogs = Array.from({ length: 50 }, (_, i) => ({
@@ -477,9 +477,10 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
       .mockResolvedValueOnce(mockAllLogs);
     mockChaosLogCount.mockResolvedValue(150);
 
-    // Mock findMany for chunk 1 (100) and chunk 2 (50)
+    // Mock findMany for 3 chunks of 50 (safely below D1's 98-parameter bind limit)
     mockTokenFindMany
-      .mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => ({ id: `tok_${i}`, config: JSON.stringify({ fault: 'latency' }) })))
+      .mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => ({ id: `tok_${i}`, config: JSON.stringify({ fault: 'latency' }) })))
+      .mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => ({ id: `tok_${50 + i}`, config: JSON.stringify({ fault: 'latency' }) })))
       .mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => ({ id: `tok_${100 + i}`, config: JSON.stringify({ fault: 'latency' }) })));
 
     const { GET } = await import('../src/app/api/audit/logs/route');
@@ -490,15 +491,13 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     expect(json.success).toBe(true);
 
     // Verify token.findMany was called with chunked { id: { in: chunk } }, NEVER with bare { userId }
-    expect(mockTokenFindMany).toHaveBeenCalledTimes(2);
-    expect(mockTokenFindMany).toHaveBeenNthCalledWith(1, {
-      where: { id: { in: expect.any(Array) } },
-      select: { id: true, config: true }
-    });
-    expect(mockTokenFindMany).toHaveBeenNthCalledWith(2, {
-      where: { id: { in: expect.any(Array) } },
-      select: { id: true, config: true }
-    });
+    expect(mockTokenFindMany).toHaveBeenCalledTimes(3);
+    for (let callIdx = 1; callIdx <= 3; callIdx++) {
+      expect(mockTokenFindMany).toHaveBeenNthCalledWith(callIdx, {
+        where: { id: { in: expect.any(Array) } },
+        select: { id: true, config: true }
+      });
+    }
   });
 
   it('normalizes bare host and host:port targetUrl values into consistent target breakdown hostnames', async () => {
@@ -541,5 +540,29 @@ describe('Audit Logs API (GET /api/audit/logs)', () => {
     expect(json.summary.topTargets).toEqual([
       { target: '2606:4700:4700::1111', count: 4 }
     ]);
+  });
+
+  it('chunks token config lookup batches to at most 50 IDs to stay below D1 bind parameter limits', async () => {
+    mockAuth.mockResolvedValueOnce({ user: { id: 'user_session_1' } });
+    const manyLogs = Array.from({ length: 120 }, (_, i) => ({
+      injectedFault: '502',
+      targetUrl: 'https://api.example.com',
+      tokenId: `tok_${i + 1}`,
+      latencyMs: 0
+    }));
+    mockChaosLogFindMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(manyLogs);
+    mockChaosLogCount.mockResolvedValueOnce(0).mockResolvedValueOnce(120).mockResolvedValueOnce(120).mockResolvedValueOnce(120);
+    mockTokenFindMany.mockResolvedValue([]);
+
+    const { GET } = await import('../src/app/api/audit/logs/route');
+    const res = await GET(new Request('https://panic.andrewwangdev.com/api/audit/logs'));
+    expect(res.status).toBe(200);
+    expect(mockTokenFindMany).toHaveBeenCalledTimes(3);
+    const chunkSizes = mockTokenFindMany.mock.calls.map(
+      (call) => (call[0] as { where: { id: { in: string[] } } }).where.id.in.length
+    );
+    expect(chunkSizes).toEqual([50, 50, 20]);
   });
 });

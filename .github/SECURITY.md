@@ -2,11 +2,11 @@
 
 ## Supported Versions
 
-Security fixes are provided for the current release series (**v2.3.x**) and the latest `main` branch of **Panic Design**.
+Security fixes are provided for the current release series (**v2.4.x**) and the latest `main` branch of **Panic Design**.
 
 | Version | Security support |
 | :--- | :--- |
-| `v2.3.x` / `main` | Supported |
+| `v2.4.x` / `main` | Supported |
 | Earlier releases | Unsupported |
 
 ---

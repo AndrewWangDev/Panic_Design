@@ -1,5 +1,7 @@
+import { revokeAllUserTokensAtomic } from '@/lib/d1Atomic';
+import { DEFAULT_DATA_PLANE_URL, getDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import { getPrisma } from '@/lib/prisma';
-import { checkAndUpdateQuota, refundQuota } from '@/lib/quota';
+import { checkAndUpdateQuota, refundQuota, type QuotaDeductionReceipt } from '@/lib/quota';
 import { checkRateLimit } from '@/lib/rateLimit';
 import {
   isPrivateIp,
@@ -32,7 +34,7 @@ export const ALLOWED_SCOPES = new Set(['Global', 'Cloud ASNs', 'Cellular', 'Cros
 export const ALLOWED_DISTRIBUTIONS = new Set(['Uniform', 'Normal', 'Spikes']);
 export const ALLOWED_MUTILATIONS = new Set(['None', 'Unexpected EOF', 'Type Poisoning', 'Empty Shell']);
 
-export const GATEWAY_BASE_URL = 'https://gateway.andrewwangdev.com';
+export const GATEWAY_BASE_URL = DEFAULT_DATA_PLANE_URL;
 
 export interface EdgeRequestMetadata {
   rayId?: string;
@@ -232,18 +234,23 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   }
 
   let quotaDeducted = true;
-  const quotaDeductedAt = new Date();
+  const quotaRefundToken: QuotaDeductionReceipt | Date = quota.receipt ?? new Date();
 
   try {
     const userRecord = await prisma.user.findUnique({
       where: { id: userId },
-      select: { jwtSalt: true }
+      select: { jwtSalt: true, githubId: true }
     });
 
-    if (!userRecord) {
-      await refundQuota(userId, quotaDeductedAt);
+    if (!userRecord || userRecord.githubId === null) {
+      await refundQuota(userId, quotaRefundToken);
       quotaDeducted = false;
-      return { ok: false, status: 404, error: 'USER_NOT_FOUND', message: 'User not found' };
+      return {
+        ok: false,
+        status: userRecord ? 401 : 404,
+        error: userRecord ? 'ACCOUNT_DELETED' : 'USER_NOT_FOUND',
+        message: userRecord ? 'User not found or account deleted' : 'User not found'
+      };
     }
 
     const configStr = JSON.stringify({
@@ -295,8 +302,24 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
     });
 
     if (!mintResult.created) {
-      await refundQuota(userId, quotaDeductedAt);
+      await refundQuota(userId, quotaRefundToken);
       quotaDeducted = false;
+      if (mintResult.reason === 'ACCOUNT_DELETED') {
+        return {
+          ok: false,
+          status: 401,
+          error: 'ACCOUNT_DELETED',
+          message: 'User not found or account deleted.'
+        };
+      }
+      if (mintResult.reason === 'SALT_MISMATCH') {
+        return {
+          ok: false,
+          status: 409,
+          error: 'TOKEN_REVOKED_CONCURRENTLY',
+          message: 'Account tokens were rotated during minting. Please retry.'
+        };
+      }
       return {
         ok: false,
         status: 403,
@@ -322,6 +345,8 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
       }
     }).catch(err => console.error('Failed to write mint audit log:', err));
 
+    const gatewayBaseUrl = getDataPlaneBaseUrl(env);
+
     return {
       ok: true,
       data: {
@@ -329,9 +354,9 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
         tokenId: token.id,
         tokenHint,
         jwtToken,
-        gatewayUrl: GATEWAY_BASE_URL,
+        gatewayUrl: gatewayBaseUrl,
         expiresAt: new Date(Date.now() + ttlHours * 3600 * 1000).toISOString(),
-        usageExample: `curl -H "X-Chaos-Token: ${jwtToken}" ${GATEWAY_BASE_URL}/your-endpoint`,
+        usageExample: `curl -H "X-Chaos-Token: ${jwtToken}" ${gatewayBaseUrl}/your-endpoint`,
         activeTokensCount: postActiveCount,
         remainingSlots: Math.max(0, 5 - postActiveCount),
         remainingActiveSlots: Math.max(0, 5 - postActiveCount)
@@ -340,7 +365,7 @@ export async function mintChaosTokenForUser(input: MintChaosTokenInput): Promise
   } catch (error) {
     if (quotaDeducted) {
       try {
-        await refundQuota(userId, quotaDeductedAt);
+        await refundQuota(userId, quotaRefundToken);
       } catch {}
     }
     throw error;
@@ -553,10 +578,11 @@ export async function revokeChaosTokenForUser(
 
 export type RevokeAllChaosTokensResult =
   | { ok: true; data: { success: true } }
+  | { ok: false; status: 401; error: 'ACCOUNT_DELETED'; message: string; retryAfterSeconds?: undefined }
   | { ok: false; status: 429; error: 'RATE_LIMIT_EXCEEDED'; message: string; retryAfterSeconds: number };
 
 /**
- * Atomically increments User.jwtSalt and marks all unrevoked tokens as revoked in one D1 transaction.
+ * Atomically increments User.jwtSalt and marks all unrevoked tokens as revoked in one D1 batch transaction.
  * Enforces a shared 10 req/min rate limit per user across REST and MCP.
  */
 export async function revokeAllChaosTokensForUser(
@@ -577,22 +603,15 @@ export async function revokeAllChaosTokensForUser(
   }
 
   const prisma = getPrisma();
-
-  await prisma.$transaction([
-    prisma.user.update({
-      where: { id: userId },
-      data: { jwtSalt: { increment: 1 } }
-    }),
-    prisma.token.updateMany({
-      where: {
-        userId,
-        isRevoked: false
-      },
-      data: {
-        isRevoked: true
-      }
-    })
-  ]);
+  const { revoked } = await revokeAllUserTokensAtomic(prisma, userId);
+  if (!revoked) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'ACCOUNT_DELETED',
+      message: 'User not found or account deleted.'
+    };
+  }
 
   await prisma.chaosLog.create({
     data: {

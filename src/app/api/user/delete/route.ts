@@ -1,4 +1,6 @@
 import { auth } from "@/auth";
+import { clearAuthSessionCookies } from "@/lib/authCookies";
+import { deleteUserAccountAtomic } from "@/lib/d1Atomic";
 import { getPrisma } from "@/lib/prisma";
 import { validateSameOrigin } from "@/lib/security";
 import { NextResponse } from "next/server";
@@ -14,43 +16,20 @@ export async function POST(req: Request) {
     if (!session?.user?.id) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    
+
     const userId = session.user.id;
     const prisma = getPrisma();
-    
-    const fakeHash = crypto.randomUUID();
-    
-    // Atomically scramble profile, revoke API keys, increment jwtSalt, and revoke all active tokens in DB batch
-    await prisma.$transaction([
-      prisma.user.update({
-        where: { id: userId },
-        data: {
-          githubId: null,
-          username: 'Deleted User',
-          email: `deleted_${fakeHash}@panic.design`,
-          avatarUrl: null,
-          jwtSalt: { increment: 1 },
-          apiKeyHash: null,
-          apiKeyPrefix: null,
-          apiKeyCreatedAt: null
-        }
-      }),
-      prisma.token.updateMany({
-        where: { userId, isRevoked: false },
-        data: { isRevoked: true }
-      })
-    ]);
+
+    // Atomically anonymize active user, rotate jwtSalt, clear API keys, and revoke all active tokens in one D1 batch.
+    const { deleted } = await deleteUserAccountAtomic(prisma, userId);
+    if (!deleted) {
+      const response = NextResponse.json({ error: "Unauthorized: Account already deleted" }, { status: 401 });
+      clearAuthSessionCookies(req, response);
+      return response;
+    }
 
     const response = NextResponse.json({ success: true });
-    
-    // Explicitly wipe NextAuth cookies. Client-side signOut on Cloudflare Edge can sometimes fail.
-    response.cookies.delete('authjs.session-token');
-    response.cookies.delete('__Secure-authjs.session-token');
-    response.cookies.delete('next-auth.session-token');
-    response.cookies.delete('__Secure-next-auth.session-token');
-    response.cookies.delete('authjs.csrf-token');
-    response.cookies.delete('__Host-authjs.csrf-token');
-
+    clearAuthSessionCookies(req, response);
     return response;
   } catch (err) {
     console.error('Delete account error:', err);

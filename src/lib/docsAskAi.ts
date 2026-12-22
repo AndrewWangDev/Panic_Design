@@ -68,11 +68,11 @@ const ZH_ASK_AI_PROMPT = `我刚复制了 Panic Design 的官方文档摘要，�
    - Agent Skill 文档：\`https://panic.andrewwangdev.com/SKILL.md\`。注意：MCP 负责策略与审计管理，实际测试 HTTP 请求仍需发往 \`https://gateway.andrewwangdev.com\`。
 
 ## 5. 可观测性与结果确认
-- 网关自有诊断响应头（上游同名头会被网关剥离）：\`X-Chaos-Executed-Fault\`（权威实际执行结果，如 \`502\`、\`504\`、\`429\`、\`444\`、\`DROP_444\`、\`MUTATION:Type Poisoning\`、\`latency\`、\`NO_FAULT_TRIGGERED\`、\`UPSTREAM_ERROR\`、\`PASSTHROUGH\`）、\`x-panic-colo\`、\`x-panic-t2\`（实际注入延迟 ms）、\`x-panic-t3\`（上游耗时 ms）、\`X-Chaos-Mutilated\`、\`X-Chaos-Mutation-Skipped\` 以及 \`cf-ray\`。
-- 审计日志（\`GET /api/audit/logs\` 支持 \`limit\`、\`source\`、\`fault\`、\`target\`）为异步写入且按令牌限流；网关执行日志会继承令牌签发来源（\`WEB_DASHBOARD\` 或 \`AGENT_API\`）。确认单次实验应结合 \`X-Chaos-Executed-Fault\`、\`tokenId\`、\`rayId\` 与时间戳，仅凭超时或无响应不能定性。
+- 网关自有诊断响应头（上游同名头会被网关剥离）：\`X-Chaos-Executed-Fault\`（权威实际执行结果，如 \`502\`、\`504\`、\`429\`、\`444\`、\`DROP_444\`、\`MUTATION:Type Poisoning\`、\`latency\`、\`NO_FAULT_TRIGGERED\`、\`UPSTREAM_ERROR\`、\`PASSTHROUGH\`、\`PASSTHROUGH_UPSTREAM_ERROR\`）、\`x-panic-colo\`、\`x-panic-t2\`（实际注入延迟 ms）、\`x-panic-t3\`（上游耗时 ms）、\`X-Chaos-Mutilated\`、\`X-Chaos-Mutation-Skipped\` 以及 \`cf-ray\`。
+- 审计日志（\`GET /api/audit/logs\` 支持 \`page\`、\`limit\`、\`source\`、\`fault\`、\`target\`，其中 \`fault=latency\` 与 \`fault=PASSTHROUGH\` 为分组筛选）为异步写入且按令牌限流；网关执行日志会继承令牌签发来源（\`WEB_DASHBOARD\` 或 \`AGENT_API\`）。确认单次实验应结合 \`X-Chaos-Executed-Fault\`、\`tokenId\`、\`rayId\` 与时间戳，仅凭超时或无响应不能定性。
 
 ## 6. 配额、安全约束与不适用场景
-- **配额**：单账号最多 **5** 个并发活跃令牌；每小时最多签发 **30** 次、每日最多 **100** 次。
+- **配额**：每账号最多 **5** 个并发活跃令牌；另设每小时 **30** 次、每日 **100** 次的**共享账号调用配额**（UTC 窗口），共同覆盖 Web/REST/MCP 令牌签发、Dashboard RUN 探测、AI What-if 与 AI AutoFill（执行前置校验或槽位失败时自动退还；已派发的 Workers AI 推理超时不退还）。
 - **SSRF 防护（Fail-Closed）**：仅允许公网域名或公网 IP；双栈 A + AAAA 校验会阻断回环地址（\`127.0.0.1\`、\`::1\`）、链路本地地址（\`169.254.169.254\`）及私有内网网段，因此不能直接指向 \`localhost\` 或内网服务。
 - **合规与边界**：仅用于测试你自有或已获明确授权的系统；不提供宿主机 CPU/内存压测、DNS 投毒或真实 TCP/IP 内核层丢包。`;
 
@@ -133,10 +133,10 @@ Minting a token (\`POST /api/v1/chaos/tokens\`) accepts:
 
 ## 5. Observability & Verification
 - Gateway-owned diagnostic headers (upstream headers with these names are stripped): \`X-Chaos-Executed-Fault\` (authoritative outcome: \`502\`, \`504\`, \`429\`, \`444\`, \`DROP_444\`, \`MUTATION:Type Poisoning\`, \`latency\`, \`NO_FAULT_TRIGGERED\`, \`UPSTREAM_ERROR\`, \`PASSTHROUGH\`, \`PASSTHROUGH_UPSTREAM_ERROR\`), \`x-panic-colo\`, \`x-panic-t2\` (injected delay ms), \`x-panic-t3\` (upstream RTT ms), \`X-Chaos-Mutilated\`, \`X-Chaos-Mutation-Skipped\`, and \`cf-ray\`.
-- Audit logs (\`GET /api/audit/logs\`, filterable by \`limit\`, \`source\`, \`fault\`, \`target\`) are written asynchronously and rate-limited per token. Gateway records inherit the minted token's \`source\` (\`WEB_DASHBOARD\` or \`AGENT_API\`). Confirm execution using \`X-Chaos-Executed-Fault\` plus \`tokenId\`, \`rayId\`, and timestamp—never rely on a timeout or missing response alone.
+- Audit logs (\`GET /api/audit/logs\`, filterable by \`page\`, \`limit\`, \`source\`, \`fault\`, and \`target\`, where \`fault=latency\` and \`fault=PASSTHROUGH\` act as grouped filters) are written asynchronously and rate-limited per token. Gateway records inherit the minted token's \`source\` (\`WEB_DASHBOARD\` or \`AGENT_API\`). Confirm execution using \`X-Chaos-Executed-Fault\` plus \`tokenId\`, \`rayId\`, and timestamp—never rely on a timeout or missing response alone.
 
 ## 6. Quotas, Security Guardrails & Out-of-Scope Cases
-- **Quotas**: Up to **5** concurrent active tokens per account; **30/hour** and **100/day** minting quotas.
+- **Quotas**: Up to **5** concurrent active tokens per account, plus a **shared account invocation quota** of **30/hour** and **100/day** (UTC windows) covering Web/REST/MCP token minting, Dashboard RUN probes, AI What-if, and AI AutoFill (failed pre-execution/slot checks refund automatically; dispatched Workers AI inference timeouts are not refunded).
 - **SSRF protection (Fail-Closed)**: Public hostnames or public IP[:port] only. Dual-stack A + AAAA checks block loopback (\`127.0.0.1\`, \`::1\`), link-local (\`169.254.169.254\`), and private/internal subnets—\`localhost\` and private LAN hosts cannot be targeted directly.
 - **Boundaries**: Intended only for systems you own or are explicitly authorized to test; does not perform host CPU/memory chaos, DNS poisoning, or raw TCP/IP packet drops.`;
 

@@ -141,6 +141,11 @@ export const RollingLogs = () => {
   const { t } = useLanguage();
   const { data: session, status } = useSession();
   const isLoggedIn = status === 'authenticated' && !!session?.user;
+  const userWithCustomFields = session?.user as { id?: string; email?: string | null; name?: string | null; username?: string | null } | undefined;
+  const sessionUserKey = isLoggedIn
+    ? (userWithCustomFields?.id ?? userWithCustomFields?.email ?? userWithCustomFields?.name ?? 'authenticated')
+    : null;
+  const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
 
   // Stream state
   const [stream, setStream] = useState<StreamLine[]>([]);
@@ -148,9 +153,21 @@ export const RollingLogs = () => {
   const pendingLogsRef = useRef<AuditLogItem[]>([]);
   const fabricIndexRef = useRef(0);
   const isInitialFetchRef = useRef(true);
+  const userNameRef = useRef(userName);
+  const activeFetchControllerRef = useRef<AbortController | null>(null);
 
-  // Initial populate for guest or authenticated user scheduled asynchronously after commit
   useEffect(() => {
+    userNameRef.current = userName;
+  }, [userName]);
+
+  // Initial populate and state reset keyed strictly on stable user identity (not session object reference)
+  useEffect(() => {
+    knownLogIdsRef.current = new Set();
+    pendingLogsRef.current = [];
+    isInitialFetchRef.current = true;
+    activeFetchControllerRef.current?.abort();
+    activeFetchControllerRef.current = null;
+
     let cancelled = false;
     const frameId = requestAnimationFrame(() => {
       if (cancelled) return;
@@ -164,11 +181,10 @@ export const RollingLogs = () => {
         return;
       }
 
-      const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
-      const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
+      const displayUser = userNameRef.current;
       const timestamp = formatAuditTime();
       setStream([
-        { key: 'init-1', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: userName })}`, prefixColor: '#10b981' },
+        { key: 'init-1', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: displayUser })}`, prefixColor: '#10b981' },
         { key: 'init-2', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Waiting for recorded audit events.')}`, prefixColor: '#06b6d4' }
       ]);
     });
@@ -177,23 +193,38 @@ export const RollingLogs = () => {
       cancelled = true;
       cancelAnimationFrame(frameId);
     };
-  }, [isLoggedIn, session]);
+  }, [isLoggedIn, sessionUserKey]);
 
-  // Authenticated real log poller
+  // Authenticated real log poller with AbortController + in-flight deduplication
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || !sessionUserKey) return;
 
     let isMounted = true;
+    let pollTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNextPoll = () => {
+      if (!isMounted) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (pollTimer !== null) clearTimeout(pollTimer);
+      pollTimer = setTimeout(() => {
+        pollTimer = null;
+        void fetchAuditLogs();
+      }, 4000);
+    };
 
     const fetchAuditLogs = async () => {
-      // Don't poll if document is hidden to conserve D1 reads
+      // Don't poll if document is hidden or a request is already in flight
       if (typeof document !== 'undefined' && document.hidden) return;
+      if (activeFetchControllerRef.current) return;
+
+      const controller = new AbortController();
+      activeFetchControllerRef.current = controller;
 
       try {
-        const res = await fetch('/api/audit/logs?limit=8');
+        const res = await fetch('/api/audit/logs?limit=8', { signal: controller.signal });
         if (!res.ok) return;
         const data = await res.json() as { success: boolean; logs: AuditLogItem[] };
-        if (!isMounted || !data.success || !Array.isArray(data.logs)) return;
+        if (!isMounted || controller.signal.aborted || !data.success || !Array.isArray(data.logs)) return;
 
         if (isInitialFetchRef.current) {
           isInitialFetchRef.current = false;
@@ -202,15 +233,14 @@ export const RollingLogs = () => {
 
           if (data.logs.length > 0) {
             // Render latest logs immediately on the screen
-            const userWithCustomFields = session?.user as { name?: string | null; username?: string | null } | undefined;
-            const userName = userWithCustomFields?.name || userWithCustomFields?.username || 'Developer';
+            const displayUser = userNameRef.current;
             const timestamp = formatAuditTime();
             const recentLines = data.logs.slice(0, 6).reverse().map(item => ({
               key: `init-real-${item.id}`,
               ...formatAuditItemToText(item),
             }));
             setStream([
-              { key: 'init-0', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: userName })}`, prefixColor: '#10b981' },
+              { key: 'init-0', renderText: (t) => `[${timestamp}] [SYSTEM] ${t('Signed in as @{user}. Audit events refresh periodically.', { user: displayUser })}`, prefixColor: '#10b981' },
               ...recentLines
             ]);
           }
@@ -231,26 +261,42 @@ export const RollingLogs = () => {
           pendingLogsRef.current = [...pendingLogsRef.current, ...newItems.reverse()];
         }
       } catch (err) {
-        console.warn('Telemetry fetch silent warning:', err);
+        const isAbort = typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
+        if (!controller.signal.aborted && !isAbort) {
+          console.warn('Telemetry fetch silent warning:', err);
+        }
+      } finally {
+        if (activeFetchControllerRef.current === controller) {
+          activeFetchControllerRef.current = null;
+        }
+        if (isMounted && !controller.signal.aborted) {
+          scheduleNextPoll();
+        }
       }
     };
 
-    fetchAuditLogs();
-    const pollTimer = setInterval(fetchAuditLogs, 4000);
+    void fetchAuditLogs();
 
     const handleVisibilityChange = () => {
-      if (!document.hidden) {
-        fetchAuditLogs();
+      if (document.hidden) {
+        if (pollTimer !== null) {
+          clearTimeout(pollTimer);
+          pollTimer = null;
+        }
+      } else if (!activeFetchControllerRef.current) {
+        void fetchAuditLogs();
       }
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       isMounted = false;
-      clearInterval(pollTimer);
+      if (pollTimer !== null) clearTimeout(pollTimer);
+      activeFetchControllerRef.current?.abort();
+      activeFetchControllerRef.current = null;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isLoggedIn, session]);
+  }, [isLoggedIn, sessionUserKey]);
 
   // Smooth rolling ticker loop (Runs for both Guest & Authenticated)
   useEffect(() => {

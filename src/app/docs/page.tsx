@@ -127,7 +127,9 @@ export default function Docs() {
               {isZh ? 'API 文档' : 'API Documentation'}
             </h1>
             <p className={styles.heroSubtitle}>
-              {isZh ? '集成 Panic Design 无需修改任何业务代码。' : 'Integrating Panic Design requires zero code changes.'}
+              {isZh
+                ? '目标后端服务无需安装 Agent、SDK 或修改业务代码；将待测 HTTP 请求路由至网关并携带实验令牌即可。'
+                : 'No agent, SDK, or backend code changes are required on your target service; route selected HTTP test traffic through the Gateway with a chaos token.'}
             </p>
           </div>
 
@@ -301,12 +303,14 @@ export default function Docs() {
                   <li><strong>控制面（令牌签发与 M2M API）</strong>：通过 <code style={codeStyle}>Authorization: Bearer pd_live_...</code> 携带持久开发者 API 密钥（<code style={codeStyle}>pd_live_...</code>）完成鉴权。</li>
                   <li><strong>数据面（边缘网关入口）</strong>：通过 <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code>（推荐）或 <code style={codeStyle}>Authorization: Bearer &lt;jwt&gt;</code> 传递短期混沌实验 JWT。网关会校验签名、有效期与撤销状态，并在转发前清除实验凭据。</li>
                   <li><strong>网关 CORS 策略（无凭据模式）</strong>：网关会在 <code style={codeStyle}>Access-Control-Allow-Origin</code> 中回显请求 <code style={codeStyle}>Origin</code>，且不返回 <code style={codeStyle}>Access-Control-Allow-Credentials</code>。浏览器客户端请直接使用实验 JWT 进行网关鉴权。</li>
+                  <li><strong>账户配额与并发上限</strong>：每账号最多持有 <strong>5 个并发活跃令牌</strong>，并共享 <strong>每小时 30 次 / 每日 100 次</strong>（UTC 窗口）的账户调用配额，覆盖 Web/REST/MCP 令牌签发、Dashboard RUN 探测、AI What-if 与 AI AutoFill。</li>
                 </>
               ) : (
                 <>
                   <li><strong>Control Plane (Token Minting &amp; M2M API)</strong>: Authenticate with your persistent Developer API Key (<code style={codeStyle}>pd_live_...</code>) via <code style={codeStyle}>Authorization: Bearer pd_live_...</code>.</li>
                   <li><strong>Data Plane (Edge Gateway Ingress)</strong>: Pass the ephemeral chaos JWT via <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> (recommended) or <code style={codeStyle}>Authorization: Bearer &lt;jwt&gt;</code>. The Gateway verifies the token signature, expiry, and revocation state and removes experiment credentials before forwarding.</li>
                   <li><strong>Gateway CORS Policy (Non-Credentialed)</strong>: The Gateway reflects the request <code style={codeStyle}>Origin</code> in <code style={codeStyle}>Access-Control-Allow-Origin</code> and omits <code style={codeStyle}>Access-Control-Allow-Credentials</code>. Browser clients authenticate Gateway requests with the experiment JWT.</li>
+                  <li><strong>Account Quotas &amp; Concurrency</strong>: Each account can hold up to <strong>5 concurrent active tokens</strong> and shares an invocation quota of <strong>30/hour and 100/day</strong> (UTC windows) across Web/REST/MCP token minting, Dashboard RUN probes, AI What-if, and AI AutoFill.</li>
                 </>
               )}
             </ul>
@@ -579,6 +583,15 @@ export default function Docs() {
               </td>
             </tr>
             <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>500 Internal Server Error</td>
+              <td style={{ padding: '20px 24px' }}>{isZh ? '纯文本' : 'Plain text'}</td>
+              <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
+                {isZh
+                  ? '网关缺少签名密钥配置（Fail-Closed）或发生网关内部处理异常。此类内部异常不会记为 UPSTREAM_ERROR。'
+                  : 'The Gateway failed closed because its signing key was not configured, or encountered an unexpected Gateway-internal processing error. Internal errors are never recorded as UPSTREAM_ERROR.'}
+              </td>
+            </tr>
+            <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
               <td style={{ padding: '20px 24px', color: 'var(--docs-danger)', fontWeight: 600 }}>503 Service Unavailable</td>
               <td style={{ padding: '20px 24px' }}>{isZh ? '纯文本' : 'Plain text'}</td>
               <td style={{ padding: '20px 24px', color: 'var(--docs-body-text)', lineHeight: 1.5 }}>
@@ -664,7 +677,7 @@ export default function Docs() {
             <ol style={{ color: 'var(--docs-body-text)', paddingLeft: '20px', lineHeight: 1.8, fontSize: '0.9rem', margin: 0 }}>
               {isZh ? (
                 <>
-                  <li>在右上角账户菜单生成开发者 API 密钥：<strong>开发者 API 密钥 ➔ 生成密钥</strong>。</li>
+                  <li>在右上角账户菜单打开 <strong>管理 API 密钥 ➔ 生成密钥</strong> 获取开发者 API 密钥。</li>
                   <li>通过环境变量 <code style={codeStyle}>PANIC_DESIGN_API_KEY</code> 将密钥提供给 AI 智能体运行环境。</li>
                   <li>智能体调用 <code style={codeStyle}>POST /api/v1/chaos/tokens</code> 按目标故障参数签发混沌实验令牌。</li>
                   <li>智能体携带请求头 <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code> 请求 <code style={codeStyle}>https://gateway.andrewwangdev.com</code> 以验证上游韧性。</li>
@@ -672,7 +685,7 @@ export default function Docs() {
                 </>
               ) : (
                 <>
-                  <li>Generate your Developer API Key in the user dropdown: <strong>Developer API Key ➔ Generate Key</strong>.</li>
+                  <li>Generate your Developer API Key in the user dropdown: <strong>Manage API Key ➔ Generate Key</strong>.</li>
                   <li>Provide the key to your AI agent environment via the <code style={codeStyle}>PANIC_DESIGN_API_KEY</code> variable.</li>
                   <li>The agent calls <code style={codeStyle}>POST /api/v1/chaos/tokens</code> to mint a chaos token with desired fault parameters.</li>
                   <li>The agent tests upstream resilience by calling <code style={codeStyle}>https://gateway.andrewwangdev.com</code> with header <code style={codeStyle}>X-Chaos-Token: &lt;jwt&gt;</code>.</li>
@@ -742,6 +755,14 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
             </thead>
             <tbody>
               <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
+                <td style={{ padding: '16px 0' }}><code style={codeStyle}>page</code></td>
+                <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>integer</td>
+                <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>1</td>
+                <td style={{ padding: '16px 0', color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                  {isZh ? '分页页码（从 1 开始的整数）。' : '1-indexed page number.'}
+                </td>
+              </tr>
+              <tr style={{ borderBottom: '1px solid var(--docs-border)' }}>
                 <td style={{ padding: '16px 0' }}><code style={codeStyle}>limit</code></td>
                 <td style={{ padding: '16px 0', color: 'var(--docs-type-color)' }}>integer</td>
                 <td style={{ padding: '16px 0', color: 'var(--text-secondary)' }}>25</td>
@@ -773,12 +794,12 @@ curl -i -H "X-Chaos-Token: $CHAOS_JWT" \\
                   {isZh ? (
                     <>
                       精确筛选时，<code style={codeStyle}>fault=DROP_444</code> 只匹配概率丢包命中，<code style={codeStyle}>fault=444</code> 只匹配直接 444 注入。<code style={codeStyle}>502</code>、<code style={codeStyle}>504</code> 和 <code style={codeStyle}>429</code> 也支持精确筛选。
-                      {' '}<code style={codeStyle}>fault=latency</code> 按延迟策略结果分组，涵盖仅延迟（<code style={codeStyle}>latency</code>）、<code style={codeStyle}>DROP_444</code>、三种响应变异结果、<code style={codeStyle}>NO_FAULT_TRIGGERED</code> 和 <code style={codeStyle}>UPSTREAM_ERROR</code>。
+                      {' '}<code style={codeStyle}>fault=latency</code> 按延迟策略结果分组，涵盖仅延迟（<code style={codeStyle}>latency</code>）、<code style={codeStyle}>DROP_444</code>、三种响应变异结果、<code style={codeStyle}>NO_FAULT_TRIGGERED</code> 和 <code style={codeStyle}>UPSTREAM_ERROR</code>；<code style={codeStyle}>fault=PASSTHROUGH</code> 分组覆盖 <code style={codeStyle}>PASSTHROUGH</code> 与 <code style={codeStyle}>PASSTHROUGH_UPSTREAM_ERROR</code>。
                     </>
                   ) : (
                     <>
                       For exact matches, use <code style={codeStyle}>fault=DROP_444</code> for probabilistic loss hits or <code style={codeStyle}>fault=444</code> for direct 444 injections. <code style={codeStyle}>502</code>, <code style={codeStyle}>504</code>, and <code style={codeStyle}>429</code> also support exact matches.
-                      {' '}Use <code style={codeStyle}>fault=latency</code> to group latency policy outcomes: delay only (<code style={codeStyle}>latency</code>), <code style={codeStyle}>DROP_444</code>, the three response mutation outcomes, <code style={codeStyle}>NO_FAULT_TRIGGERED</code>, and <code style={codeStyle}>UPSTREAM_ERROR</code>.
+                      {' '}Use <code style={codeStyle}>fault=latency</code> to group latency policy outcomes: delay only (<code style={codeStyle}>latency</code>), <code style={codeStyle}>DROP_444</code>, the three response mutation outcomes, <code style={codeStyle}>NO_FAULT_TRIGGERED</code>, and <code style={codeStyle}>UPSTREAM_ERROR</code>. Use <code style={codeStyle}>fault=PASSTHROUGH</code> to group <code style={codeStyle}>PASSTHROUGH</code> and <code style={codeStyle}>PASSTHROUGH_UPSTREAM_ERROR</code>.
                     </>
                   )}
                 </td>

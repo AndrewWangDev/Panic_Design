@@ -30,8 +30,14 @@ export async function verifyTurnstileToken(token: string): Promise<boolean> {
       headers: {
         'Content-Type': 'application/x-www-form-urlencoded'
       },
-      body: `secret=${encodeURIComponent(secretKey)}&response=${encodeURIComponent(token)}`
+      body: `secret=${encodeURIComponent(secretKey)}&response=${encodeURIComponent(token)}`,
+      signal: AbortSignal.timeout(5000)
     });
+
+    if (!res.ok) {
+      console.error(`Turnstile verification returned HTTP ${res.status}`);
+      return false;
+    }
 
     const data = await res.json() as { success?: boolean };
     return Boolean(data?.success);

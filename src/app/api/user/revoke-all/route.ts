@@ -51,7 +51,12 @@ export async function POST(req: Request) {
     if (!result.ok) {
       return NextResponse.json(
         { error: result.error, message: result.message },
-        { status: result.status, headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+        {
+          status: result.status,
+          ...(result.retryAfterSeconds !== undefined
+            ? { headers: { 'Retry-After': String(result.retryAfterSeconds) } }
+            : {})
+        }
       );
     }
 

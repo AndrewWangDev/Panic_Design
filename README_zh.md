@@ -170,23 +170,42 @@ LGPA 结合入口 PoP 的地理位置、目标 IP 坐标和由 15 个节点组�
 git clone https://github.com/AndrewWangDev/Panic_Design.git
 cd Panic_Design
 npm ci
+npx prisma generate
 cp wrangler.example.toml wrangler.toml
+cp .env.example .env         # Next.js 本地开发（`npm run dev`）
+cp .env.example .dev.vars    # OpenNext / Wrangler 本地预览
 ```
 
-配置资源、Binding、密钥并应用 D1 迁移。对于本地开发，使用 `.dev.vars` 并执行 `npx wrangler d1 migrations apply DB --local`。完成对应环境配置后执行 `npm run dev` 或 `npm run deploy`。生成好的 GeoIP 分片已随仓库提供。自主部署时需配置自己的域名及 OAuth 设置。
+在 `wrangler.toml` 与 `.env` / `.dev.vars` 中配置资源、Binding 和密钥，然后在本仓库应用共享 D1 迁移（`prisma/migrations/0001`–`0005`）：
+
+```bash
+npx wrangler d1 migrations apply DB --local
+```
+
+支持从空库按 `0001`–`0005` 全量初始化（不支持从仅含 `0001` 且已有用户数据的早期数据库原地升级）。如需将自托管控制面指向自定义网关地址，请配置可选环境变量 `DATA_PLANE_URL`。完成环境配置后可执行 `npm run dev` 启动本地开发、`npx opennextjs-cloudflare build && npx opennextjs-cloudflare preview` 运行本地 Workerd 预览，或执行 `npm run deploy` 部署生产。生成好的 GeoIP 分片已随仓库提供；自主部署时需配置自己的域名及 OAuth 回调地址。
 
 [配置示例](wrangler.example.toml) · [数据面部署说明](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/README_zh.md#自主部署) · [OpenNext 部署与开发](docs/engineering.zh-CN.md#opennext-部署与开发)
 
 ## 工程验证
 
-| 仓库 | 已验证回归测试 | 证据 |
-| :--- | :---: | :--- |
-| 控制面 | **189 / 189** | [`9db96cb` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) |
-| 数据面 | **56 / 56** | [`abfc7b1` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) |
+在本地干净检出环境中复现验证：
+
+```bash
+npx prisma generate
+npm run lint
+npx tsc --noEmit
+npm test
+python -m unittest tests/test_geoip_scripts.py
+```
+
+| 仓库 | 最近一次已发布 `main` CI | 实时工作流 |
+| :--- | :--- | :--- |
+| 控制面 | **246 / 246** Vitest + Lint + 构建（[`db867c8`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
+| 数据面 | **56 / 56** Vitest + 类型检查（[`ed63284`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 
-AI What-if 返回简短的场景分析，在场景明确迁移节点前沿用 RUN 地图坐标。What-if 与 AutoFill 均通过 `Server-Timing` 提供各阶段耗时。两条接口从收到请求到返回校验结果的实测数据详见 [Workers AI 中英文耗时对照](docs/aiops-latency.md)。
+AI What-if 返回简短的场景分析，在未明确迁移节点时沿用 RUN 地图坐标。What-if 与 AutoFill 均通过 `Server-Timing` 提供各阶段耗时。两条接口从收到请求到返回校验结果的实测数据详见 [Workers AI 中英文耗时对照](docs/aiops-latency.md)。
 
 ---
 

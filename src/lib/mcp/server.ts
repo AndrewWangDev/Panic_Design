@@ -1,10 +1,10 @@
 import { McpServer, ProtocolError, ProtocolErrorCode } from '@modelcontextprotocol/server';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/server/validators/cf-worker';
 import * as z from 'zod/v4';
+import { getDataPlaneBaseUrl } from '@/lib/dataPlaneConfig';
 import { queryAuditLogsForUser } from '@/lib/services/auditLogs';
 import {
   EdgeRequestMetadata,
-  GATEWAY_BASE_URL,
   listChaosTokensForUser,
   mintChaosTokenForUser,
   revokeAllChaosTokensForUser,
@@ -19,10 +19,11 @@ export interface ChaosMcpServerContext {
   edgeMeta?: EdgeRequestMetadata;
 }
 
-const FAULT_MATRIX_SPEC = {
-  service: 'Panic Design Chaos Engineering Gateway',
-  controlPlaneUrl: 'https://panic.andrewwangdev.com',
-  dataPlaneUrl: GATEWAY_BASE_URL,
+function buildFaultMatrixSpec() {
+  return {
+    service: 'Panic Design Chaos Engineering Gateway',
+    controlPlaneUrl: 'https://panic.andrewwangdev.com',
+    dataPlaneUrl: getDataPlaneBaseUrl(),
   dataPlaneAuthHeaders: ['X-Chaos-Token: <jwt>', 'Authorization: Bearer <jwt>', '?token=<jwt>'],
   faultTypes: {
     '502': 'Bad Gateway (bad_gateway) — immediate edge connection refused simulation',
@@ -59,14 +60,16 @@ const FAULT_MATRIX_SPEC = {
     'TOKEN_MINTED',
     'TOKEN_REVOKED'
   ],
-  limits: {
-    maxConcurrentActiveTokens: 5,
-    agentTokenTtlHoursRange: '0.05 to 2.0 (default 0.25)',
-    hourlyQuota: 30,
-    dailyQuota: 100,
-    ssrfPolicy: 'Dual-stack A + AAAA private/loopback/link-local IP blocking (Fail-Closed)'
-  }
-};
+    limits: {
+      maxConcurrentActiveTokens: 5,
+      agentTokenTtlHoursRange: '0.05 to 2.0 (default 0.25)',
+      sharedAccountInvocationQuota: '30/hour and 100/day shared across token minting, Dashboard RUN probes, AI What-if, and AI AutoFill (UTC windows)',
+      hourlyQuota: 30,
+      dailyQuota: 100,
+      ssrfPolicy: 'Dual-stack A + AAAA private/loopback/link-local IP blocking (Fail-Closed)'
+    }
+  };
+}
 
 function toolError(message: string) {
   return {
@@ -213,7 +216,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_revoke_all_chaos_tokens',
     {
       title: 'Revoke All Chaos Tokens',
-      description: 'Rotate the account jwtSalt and mark all active Chaos Tokens as revoked in one transaction. Gateway checks can reuse cached state. Requires confirm=true.',
+      description: 'Rotate the account jwtSalt and mark all active Chaos Tokens as revoked via an atomic D1 batch. Edge Gateway revocation checks reuse a short micro-cache (~5s normal TTL, up to 60s stale fallback on D1 errors). Requires confirm=true.',
       inputSchema: z.strictObject({
         confirm: z.literal(true).describe('Must be explicitly set to true to confirm global revocation of all active chaos tokens')
       }),
@@ -241,7 +244,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
     'panic_get_quota_status',
     {
       title: 'Get Quota Status',
-      description: 'Check current active token slots (max 5) plus hourly (max 30) and daily (max 100) minting quota usage and UTC reset timestamps.',
+      description: 'Check current active token slots (max 5 concurrent) plus shared hourly (max 30) and daily (max 100) account invocation quota usage (shared across token minting, Dashboard RUN probes, AI What-if, and AI AutoFill) and UTC reset timestamps.',
       inputSchema: z.strictObject({}),
       annotations: {
         readOnlyHint: true,
@@ -326,7 +329,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
         {
           uri: uri.href,
           mimeType: 'application/json',
-          text: JSON.stringify(FAULT_MATRIX_SPEC, null, 2)
+          text: JSON.stringify(buildFaultMatrixSpec(), null, 2)
         }
       ]
     })
@@ -390,7 +393,7 @@ Note: When fault is "latency", jitter must be <= latency. Accounts are limited t
 
 1. Call \`panic_get_quota_status\` to check remaining active slots and quota.
 2. Call \`panic_mint_chaos_token\` for targetHost="${targetHost}" with matching fault parameters (if CONCURRENT_CAP_EXCEEDED occurs, call \`panic_list_chaos_tokens\` and revoke stale tokens first). Configure probabilistic loss with fault="latency" and packetLoss. Use fault="444" for deterministic injection.
-3. Direct your test HTTP requests to \`${GATEWAY_BASE_URL}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`X-Chaos-Executed-Fault\`, \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
+3. Direct your test HTTP requests to \`${getDataPlaneBaseUrl()}\` with header \`X-Chaos-Token: <jwtToken>\` and verify application retry/circuit-breaker/fallback behavior plus \`X-Chaos-Executed-Fault\`, \`x-panic-colo\`, \`x-panic-t2\`, \`x-panic-t3\`, and \`cf-ray\` headers.
 4. Call \`panic_query_audit_logs\` filtering by \`target="${targetHost}"\` (and optionally \`fault\`; omit \`source\` since gateway logs inherit the minted token's \`source\`, e.g. \`AGENT_API\`), then correlate the returned logs using this run's \`tokenId\`, \`rayId\`, and \`executedAt\` timestamp to confirm \`injectedFault\`, \`edgeColo\`, \`statusCode\`, and \`latencyMs\`.
    - For probabilistic loss, verify the empty HTTP 444 response (\`X-Chaos-Executed-Fault: DROP_444\`) against a matching gateway execution record with \`injectedFault="DROP_444"\` and \`statusCode=444\`. Direct 444 has \`injectedFault="444"\` and \`statusCode=444\`.
    - Filtering with \`fault="latency"\` returns the full active latency policy family (\`latency\`, \`DROP_444\`, \`MUTATION:*\`, \`NO_FAULT_TRIGGERED\`, and \`UPSTREAM_ERROR\`).

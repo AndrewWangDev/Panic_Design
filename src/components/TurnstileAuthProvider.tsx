@@ -54,6 +54,16 @@ export function TurnstileAuthProvider({ children }: { children: React.ReactNode 
     };
   }, []);
 
+  useEffect(() => {
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        setIsSigningIn(false);
+      }
+    };
+    window.addEventListener('pageshow', handlePageShow);
+    return () => window.removeEventListener('pageshow', handlePageShow);
+  }, []);
+
   const requestTurnstileToken = useCallback((): Promise<string> => {
     if (!siteKey) {
       return Promise.reject(new Error('Security verification is not configured (missing NEXT_PUBLIC_TURNSTILE_SITE_KEY).'));

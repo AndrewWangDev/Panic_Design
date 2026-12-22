@@ -7,6 +7,7 @@ import {
   TURNSTILE_PROOF_COOKIE_NAME,
   verifyTurnstileProofToken,
 } from "@/lib/turnstileProof"
+import { resolveActiveJwtToken } from "@/lib/authCallbacks"
 
 let cachedAuth: ReturnType<typeof NextAuth> | null = null;
 
@@ -138,20 +139,7 @@ function getAuthInstance() {
       return true;
     },
     async jwt({ token, account, profile }) {
-      if (account && profile) {
-        const prisma = getPrisma();
-        const dbUser = await prisma.user.findUnique({ 
-          where: { githubId: Number(profile.id) } 
-        });
-        
-        if (dbUser) {
-          token.internalId = dbUser.id;
-          token.jwtSalt = dbUser.jwtSalt;
-          token.githubUsername = profile.login;
-          token.avatarUrl = dbUser.avatarUrl;
-        }
-      }
-      return token;
+      return resolveActiveJwtToken({ token, account, profile });
     },
     async session({ session, token }) {
       if (token?.internalId) {

@@ -52,7 +52,7 @@ export default function PrivacyContent() {
                 </li>
                 <li style={{ marginBottom: '8px' }}>
                   <strong>滥用防护：</strong>我们使用请求元数据（可能包含 IP 地址与请求频率）来校验访问权限并执行速率限制。Cloudflare Turnstile 会处理浏览器与网络信号。请参阅{' '}
-                  <a href="https://www.cloudflare.com/en-gb/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={inlineLinkStyle}>
+                  <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={inlineLinkStyle}>
                     Turnstile 隐私政策
                   </a>
                   。
@@ -108,7 +108,7 @@ export default function PrivacyContent() {
               <h2 style={{ fontSize: '1.5rem', fontWeight: 600, marginBottom: '16px', color: 'var(--text-primary)' }}>1. Account and service data</h2>
               <ul style={{ color: 'var(--text-primary)', paddingLeft: '24px', marginTop: '12px' }}>
                 <li style={{ marginBottom: '8px' }}><strong>Sign-in:</strong> GitHub OAuth supplies account details such as your GitHub ID, username, email address, and avatar for authentication and account management. Session and verification cookies support sign-in and bot checks.</li>
-                <li style={{ marginBottom: '8px' }}><strong>Abuse prevention:</strong> We use request metadata, which can include IP addresses and request rates, to verify access and apply rate limits. Cloudflare Turnstile processes browser and network signals. See the <a href="https://www.cloudflare.com/en-gb/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={inlineLinkStyle}>Turnstile Privacy Policy</a>.</li>
+                <li style={{ marginBottom: '8px' }}><strong>Abuse prevention:</strong> We use request metadata, which can include IP addresses and request rates, to verify access and apply rate limits. Cloudflare Turnstile processes browser and network signals. See the <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer" style={inlineLinkStyle}>Turnstile Privacy Policy</a>.</li>
                 <li style={{ marginBottom: '8px' }}><strong>Experiment records:</strong> We store token and quota records to manage access. Audit events can include an internal account ID, target URL, token ID or hint, Ray ID, edge location, execution time, fault, HTTP status, and timing. Avoid placing credentials or personal information in URLs.</li>
               </ul>
             </section>

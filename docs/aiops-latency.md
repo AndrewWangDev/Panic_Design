@@ -17,7 +17,7 @@ What-if completed about 60% and 51% faster in the English and Chinese samples. A
 
 - 基线使用控制面提交 `3870e277e1e19f2405155e7ece3fead771d59d17` 的处理函数和临时阶段标记。优化版读取响应中的 [`Server-Timing`（MDN）](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Server-Timing)。两组使用本地 HTTP、隔离 D1、合成会话和测试 Siteverify。只有合成场景发往真实 [Workers AI 模型 Llama 4 Scout](https://developers.cloudflare.com/workers-ai/models/llama-4-scout-17b-16e-instruct/)，两组均用同一模型、`max_tokens: 1500` 和非流式响应。
 - 每个表格列仅采一次成功请求，各接口的 D1 首次访问状态可能不同。表中的总计覆盖本地客户端发起 POST、服务端校验及读取完整 JSON。浏览器生成 Turnstile token 的时间在发起 POST 前。结果描述这组本地样本。Cloudflare 运行时计时在发生 I/O 后才前进，纯同步阶段部署后可能显示为 0。[Workers 计时文档](https://developers.cloudflare.com/workers/runtime-apis/performance/)
-- Each column is one successful loopback request using the same synthetic scenario per language, local D1, a fixture session, test Siteverify and real Workers AI. D1 initialization can vary by run. The client total ends after the complete validated JSON has been read. Browser challenge acquisition happens before the POST. These measurements describe the local samples.
+- Each column is a single successful loopback sample comparing baseline handlers from commit `3870e277e1e19f2405155e7ece3fead771d59d17` against the updated handlers using `Server-Timing` with the same synthetic scenario per language, local D1, a fixture session, test Siteverify, and real Workers AI (`max_tokens: 1500`, non-streaming). D1 initialization can vary by run. The client total ends after the complete validated JSON has been read, and browser challenge acquisition happens before the POST. Treat these figures as bounded local samples rather than global production latency guarantees.
 
 ## What-if · `POST /api/aiops`
 

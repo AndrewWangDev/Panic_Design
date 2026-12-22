@@ -220,15 +220,27 @@ export default function AuditLogsPage() {
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [faultFilter, setFaultFilter] = useState('ALL');
   const [targetSearch, setTargetSearch] = useState('');
+  const [debouncedTargetSearch, setDebouncedTargetSearch] = useState('');
   const sessionUserKey = isLoggedIn
     ? (session?.user?.id ?? session?.user?.email ?? session?.user?.name ?? 'authenticated')
     : null;
   const pollerRef = useRef<AuditLogsPoller | null>(null);
 
   useEffect(() => {
+    if (targetSearch === '') return;
+    const timer = setTimeout(() => {
+      setDebouncedTargetSearch(targetSearch);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [targetSearch]);
+
+  useEffect(() => {
     const poller = createAuditLogsPoller<LogItem, AuditSummary>({
       fetchLogs: async (url, signal) => {
         const res = await fetch(url, { signal });
+        if (res.status === 429) {
+          throw new Error('RATE_LIMITED');
+        }
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
@@ -255,8 +267,11 @@ export default function AuditLogsPage() {
         setIsRefreshing(refreshing);
       },
       onError: (err) => {
-        console.error('Failed to fetch audit logs:', err);
-        setFetchError("Could not load audit logs");
+        const isRateLimited = err instanceof Error && err.message === 'RATE_LIMITED';
+        if (!isRateLimited) {
+          console.error('Failed to fetch audit logs:', err);
+        }
+        setFetchError(isRateLimited ? 'RATE_LIMITED' : 'Could not load audit logs');
       },
       onReset: () => {
         setLogs([]);
@@ -294,10 +309,10 @@ export default function AuditLogsPage() {
       query: {
         sourceFilter,
         faultFilter,
-        targetSearch,
+        targetSearch: debouncedTargetSearch,
       },
     });
-  }, [isLoggedIn, sessionUserKey, sourceFilter, faultFilter, targetSearch]);
+  }, [isLoggedIn, sessionUserKey, sourceFilter, faultFilter, debouncedTargetSearch]);
 
   const handleManualRefresh = useCallback(() => {
     if (!isLoggedIn) return;
@@ -505,11 +520,25 @@ export default function AuditLogsPage() {
             className={styles.searchInput}
             placeholder={t("Search target host (e.g. example.com)...")}
             value={targetSearch}
-            onChange={(e) => setTargetSearch(e.target.value)}
+            onChange={(e) => {
+              const next = e.target.value;
+              setTargetSearch(next);
+              if (next === '') {
+                setDebouncedTargetSearch('');
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                setDebouncedTargetSearch(targetSearch);
+              }
+            }}
           />
           {targetSearch && (
             <button
-              onClick={() => setTargetSearch('')}
+              onClick={() => {
+                setTargetSearch('');
+                setDebouncedTargetSearch('');
+              }}
               className={styles.clearSearchBtn}
               title={t("Clear search")}
             >
@@ -524,7 +553,9 @@ export default function AuditLogsPage() {
         <div role="alert" className={styles.errorBanner}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
             <AlertCircle size={15} />
-            {t("Could not refresh audit logs. Showing the last loaded records.")}
+            {fetchError === 'RATE_LIMITED'
+              ? t("Audit log query rate limit reached. Showing the last loaded records — please pause briefly before searching again.")
+              : t("Could not refresh audit logs. Showing the last loaded records.")}
           </span>
           <button type="button" className={styles.retryBtn} onClick={handleManualRefresh} disabled={isRefreshing}>
             <RefreshCw size={13} className={isRefreshing ? 'animate-spin' : ''} />
@@ -539,8 +570,12 @@ export default function AuditLogsPage() {
           {fetchError && logs.length === 0 ? (
             <div role="alert" className={styles.errorState}>
               <AlertCircle size={36} style={{ margin: '0 auto 12px', color: '#ef4444' }} />
-              <h3>{t("Could not load audit logs")}</h3>
-              <p>{t("Check your connection or try refreshing. Your filters are preserved.")}</p>
+              <h3>{fetchError === 'RATE_LIMITED' ? t("Rate limit exceeded") : t("Could not load audit logs")}</h3>
+              <p>
+                {fetchError === 'RATE_LIMITED'
+                  ? t("Too many audit log queries in a short period. Pause briefly and try again.")
+                  : t("Check your connection or try refreshing. Your filters are preserved.")}
+              </p>
               <button type="button" className={styles.retryBtn} onClick={handleManualRefresh} disabled={isRefreshing}>
                 <RefreshCw size={14} className={isRefreshing ? 'animate-spin' : ''} />
                 <span>{t("Retry")}</span>

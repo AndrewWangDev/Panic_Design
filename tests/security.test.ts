@@ -214,6 +214,67 @@ describe('Security: parseTargetHost', () => {
     expect(isValidTargetHost('example.123')).toBe(false);
     expect(isValidTargetHost('example.0x1')).toBe(false);
   });
+
+  it('enforces strict canonical host contract matching Data Plane parity matrix', () => {
+    const cases: Array<[string, boolean]> = [
+      // Canonical public FQDNs and ports
+      ['example.com', true],
+      ['EXAMPLE.COM', true],
+      ['api.example.com:8443', true],
+      ['123.example.com', true],
+      // Canonical public IPv4
+      ['1.1.1.1', true],
+      ['8.8.8.8:443', true],
+      ['93.184.216.34:8080', true],
+      // Canonical public IPv6 & IPv4-mapped IPv6
+      ['2606:4700:4700::1111', true],
+      ['[2606:4700:4700::1111]', true],
+      ['[2606:4700:4700::1111]:8443', true],
+      ['::ffff:1.1.1.1', true],
+      ['[::ffff:1.1.1.1]', true],
+      ['[::ffff:1.1.1.1]:8443', true],
+      // Non-canonical / obfuscated / malformed IPv4 (MUST reject)
+      ['01.1.1.1', false],
+      ['019.1.1.1', false],
+      ['0177.0.0.1', false],
+      ['0x01.1.1.1', false],
+      ['0x7f.0.0.1', false],
+      ['16843009', false],
+      ['2130706433', false],
+      ['1.1.1', false],
+      ['1.1.1.1.1', false],
+      ['256.1.1.1', false],
+      // Private IPv4-mapped / non-canonical embedded IPv6 (MUST reject)
+      ['::ffff:127.0.0.1', false],
+      ['[::ffff:127.0.0.1]', false],
+      ['::ffff:169.254.169.254', false],
+      ['::ffff:0177.0.0.1', false],
+      ['[::ffff:01.1.1.1]', false],
+      // Invalid ports, whitespace, trailing dots, brackets
+      ['example.com:0', false],
+      ['example.com:080', false],
+      ['example.com:65536', false],
+      ['[2606:4700::1111]:080', false],
+      ['example.com.', false],
+      ['example .com', false],
+      ['[example.com]', false],
+      ['example.com]', false],
+      // Self-domains and workers.dev
+      ['gateway.andrewwangdev.com', false],
+      ['panic.andrewwangdev.com', false],
+      ['panic.design', false],
+      ['gateway.panic.design', false],
+      ['demo.workers.dev', false],
+    ];
+
+    for (const [host, expected] of cases) {
+      expect(isValidTargetHost(host), `host=${host}`).toBe(expected);
+    }
+
+    // isPrivateIp must fail-closed on malformed octal octets like "019"
+    expect(isPrivateIp('019.1.1.1')).toBe(true);
+    expect(isPrivateIp('0xzz.1.1.1')).toBe(true);
+  });
 });
 
 describe('Security: resolveHostIps (A + AAAA)', () => {

@@ -8,9 +8,9 @@
 
 ![Panic Design 系统架构](readme/architecture.svg)
 
-控制面采用 Next.js / OpenNext、Auth.js、Prisma 及 Cloudflare Binding。通过校验的 AI AutoFill 请求使用 Workers AI 提出实验配置，不直接执行网络流量。用户审核结果后签发具有有效期的签名策略。Web、REST 和 MCP 共用令牌生命周期与配额模型。
+控制面采用 Next.js / OpenNext、Auth.js、Prisma 及 Cloudflare Binding。通过校验的 AI AutoFill 请求调用 Workers AI 生成候选实验参数供用户审核确认，随后由用户签发带有有效期的签名策略。Web、REST 和 MCP 共用同一套令牌生命周期与配额模型。
 
-数据面为 Hono Worker。调用方携带专用 Chaos JWT 传递策略；网关使用 HS256 校验签名，检查目标安全性与 D1 撤销状态，匹配请求范围，注入故障或代理请求。请求链路不需要同步调用控制面应用。两平面共享 D1 状态，不引入独立共识系统。
+数据面为独立的 Hono Worker。调用方携带专用 Chaos JWT 传递策略；网关通过 HS256 校验签名、检查目标安全性与共享 D1 撤销状态、匹配请求范围，并执行故障注入或代理转发，热路径无需同步调用控制面应用。
 
 ## 2. 实验参数与 API 契约
 
@@ -24,7 +24,8 @@
 | `mutilationStrategy` | `None`、`Unexpected EOF`、`Type Poisoning`、`Empty Shell` |
 | Web TTL | 3–10,080 分钟，规范化为 180–604,800 整数秒。 |
 | Agent TTL | `customTtl` 为 0.05–2 小时，默认 0.25 小时。 |
-| 活跃令牌 | 按当前配额契约，每用户最多 5 个。 |
+| 活跃令牌 | 每账号最多 5 个并发活跃令牌。 |
+| 账户配额 | 每小时 30 次、每日 100 次（UTC 窗口）的共享账户调用配额，覆盖 Web/REST/MCP 令牌签发、Dashboard RUN 探测、AI What-if 与 AI AutoFill。 |
 
 Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds`，并校验与旧版小时字段的冲突。Agent 签发使用以小时为单位的 `customTtl`。非 latency 模式下，延迟专属字段不表示额外的网络故障。
 
@@ -54,7 +55,7 @@ Web AutoFill 统一使用整数分钟；Web 签发接受规范化的 `ttlSeconds
 
 原生 MCP 使用无状态 Streamable HTTP，POST `/api/mcp`，通过 Bearer Developer API Key 认证，Accept 头需兼容 JSON 和事件流。提供六个工具、两个资源（`panic://specs/fault-matrix`、`panic://tokens/active`）及 `chaos_resilience_experiment` 提示模板。
 
-通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。MCP/REST 令牌携带 `source="AGENT_API"`，Web 控制台令牌携带 `source="WEB_DASHBOARD"`（不含 `source` 的旧版令牌回退记为 `DIRECT_DATA_PLANE`）。检查 `X-Chaos-Executed-Fault` 响应头，并用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。审计汇总将实际执行故障计数 `totalInjections` / `todayInjections`（剔除 `TOKEN_MINTED`、`TOKEN_REVOKED`、`PASSTHROUGH`、`PASSTHROUGH_UPSTREAM_ERROR`、`UPSTREAM_ERROR` 和 `NO_FAULT_TRIGGERED`）与总审计事件数 `totalAuditEvents` 区分；`faultCounts` 在最近 500 条事件窗口内按实际执行故障维度统计（复合延迟+变异同时计入对应变异策略与 `latency`，绝不根据 `Token.config` 推测）。查询筛选支持精确与分组两种口径：`?fault=DROP_444`（概率丢包命中）、`?fault=444`（直接 444 注入）以及 `?fault=502`、`?fault=504`、`?fault=429` 按 `injectedFault` 精确匹配；`?fault=latency` 组合筛选覆盖完整 latency 策略族（`latency`、`DROP_444`、`MUTATION:*`、`NO_FAULT_TRIGGERED`、`UPSTREAM_ERROR`）。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
+通过 MCP 或 REST 签发令牌后，客户端使用 `X-Chaos-Token` 向 Gateway 发起独立请求。MCP/REST 令牌携带 `source="AGENT_API"`，Web 控制台令牌携带 `source="WEB_DASHBOARD"`（不含 `source` 的旧版令牌回退记为 `DIRECT_DATA_PLANE`）。检查 `X-Chaos-Executed-Fault` 响应头，并用 `tokenId`、`rayId`、`executedAt` 和 `statusCode` 将响应与审计事件关联。审计汇总将实际执行故障计数 `totalInjections` / `todayInjections`（剔除 `TOKEN_MINTED`、`TOKEN_REVOKED`、`PASSTHROUGH`、`PASSTHROUGH_UPSTREAM_ERROR`、`UPSTREAM_ERROR` 和 `NO_FAULT_TRIGGERED`）与总审计事件数 `totalAuditEvents` 区分；`faultCounts` 在最近 500 条事件窗口内按实际执行故障维度统计（复合延迟+变异同时计入对应变异策略与 `latency`，绝不根据 `Token.config` 推测）。查询筛选支持分页（`page`、`limit`）以及精确与分组两种口径：`?fault=DROP_444`（概率丢包命中）、`?fault=444`（直接 444 注入）以及 `?fault=502`、`?fault=504`、`?fault=429` 按 `injectedFault` 精确匹配；`?fault=latency` 组合筛选覆盖完整 latency 策略族（`latency`、`DROP_444`、`MUTATION:*`、`NO_FAULT_TRIGGERED`、`UPSTREAM_ERROR`），`?fault=PASSTHROUGH` 组合筛选覆盖 `PASSTHROUGH` 与 `PASSTHROUGH_UPSTREAM_ERROR`。Gateway 异步写入符合条件的事件，每个 isolate 中每枚令牌每秒最多五条。可轮询查询，缺少记录时结论不确定。写入可能失败，兼容旧数据库的写入可能省略新版关联字段。
 
 ## 4. 遥测与 LGPA
 
@@ -65,15 +66,13 @@ LGPA（Latency-Guided Proximity Arbitration，延迟引导的邻近仲裁）按�
 | 指标 | 含义及边界 |
 | :--- | :--- |
 | T1 | 通过差分遥测估计客户端到边缘的时延分量。 |
-| T2 | 代理报告的计算注入延迟，不是独立的墙钟时间测量。 |
+| T2 | 代理报告的计算注入延迟（策略模型输出，非独立端到端墙钟测量）。 |
 | T3 | 从开始上游 `fetch()` 到其返回响应时的耗时。 |
-| W2 | 模拟候选位置，不执行真实 Anycast 路由调整。 |
+| W2 | 模拟拓扑中的候选节点位置（用于路径可视化建模，而非真实 Anycast 路由调度）。 |
 
 源码：[`lgpa.ts`](../src/lib/lgpa.ts)、[`chaosParams.ts`](../src/lib/chaosParams.ts)、[数据面实现](https://github.com/AndrewWangDev/Panic_Design_Gateway/blob/main/src/index.ts)。
 
 ### 离线 GeoIP 查询
-
-[DB-IP 月度更新工作流](../.github/workflows/update-geoip.yml)检查当前版本。处理新版时，脚本限制解压体积，并将解压后的 MMDB 与 DB-IP 发布的 SHA-1 和 MD5 校验值比对。验证通过且生成产物有变化时，工作流创建或更新拉取请求。已部署的 Worker 使用随构建打包的分片。
 
 DB-IP City Lite（2026 年 12 月）由 [`scripts/build-geoip.py`](../scripts/build-geoip.py) 预处理。生成器保留闭区间地址范围及经纬度，合并相邻同坐标区间，在前缀边界处切分，采用网络字节序二进制记录并 gzip 压缩。`prefixes.json` 标识超过 2 MiB 解压后生成目标、需要递归细分的前缀。
 
@@ -87,7 +86,7 @@ DB-IP City Lite（2026 年 12 月）由 [`scripts/build-geoip.py`](../scripts/bu
 | 递归细分前缀 | 80 |
 | 回归参考 | `104.21.59.19` → `[-74.1724, 40.7357]` |
 
-全新 checkout 已包含 `public/geoip/` 下的生成数据以及 `metadata.json` 与 `LICENSE.txt`。不要提交原始 `.mmdb` 或 `.mmdb.gz` 归档。月度更新已由 [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) 自动化（支持按月定时执行与 `workflow_dispatch` 手动触发），通过 [`scripts/update-geoip.py`](../scripts/update-geoip.py) 下载并校验最新 DB-IP City Lite 归档、调用 [`scripts/build-geoip.py`](../scripts/build-geoip.py) 在隔离暂存目录重建分片、调用 [`scripts/verify-geoip.py`](../scripts/verify-geoip.py) 执行完整性/IPv4 与 IPv6 覆盖率/Cloudflare 资产限额及 MMDB 差分校验；任一步失败均保留现有数据，仅在全部通过后发起可审查的 Pull Request（不自动合并、不自动生产部署）。
+全新 checkout 已包含 `public/geoip/` 下的生成数据以及 `metadata.json` 与 `LICENSE.txt`。不要提交原始 `.mmdb` 或 `.mmdb.gz` 归档。月度更新由 [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) 自动化（支持按月定时执行与 `workflow_dispatch` 手动触发），通过 [`scripts/update-geoip.py`](../scripts/update-geoip.py) 在白名单 HTTPS 重定向链内下载最新 DB-IP City Lite 归档、限制解压体积并对解压后的 `.mmdb` 执行官方 SHA-1 / MD5 校验（缺失校验值时默认 Fail-Closed，仅显式 CLI 开关允许历史调试）；随后调用 [`scripts/build-geoip.py`](../scripts/build-geoip.py) 在隔离暂存目录重建分片，并通过 [`scripts/verify-geoip.py`](../scripts/verify-geoip.py) 完成完整性、IPv4/IPv6 覆盖率、Cloudflare 资产限额及 MMDB 差分校验。任一步失败均保留现有数据；全部通过且资产变化时发起可审查 Pull Request（不自动合并或部署），已部署 Worker 使用随构建打包的分片。
 
 需要手动重新生成或校验时：
 
@@ -113,14 +112,14 @@ Built with Llama. AI-assisted capabilities use Meta Llama 4 Scout via Cloudflare
 | :--- | :--- |
 | 签名与生命周期 | 独立 Chaos 签名密钥（不是 Web 会话密钥）。检查签名、有效期及令牌/用户撤销状态。缺失密钥时拒绝操作；缺失、无效或已撤销的令牌被拒绝。 |
 | 目标地址 | 控制面预检及数据面目标/DNS 安全检查覆盖私有和敏感地址。Workers fetch 不提供套接字级 IP 固定能力，DNS 检查与实际使用之间的边界仍存在。 |
-| 流量范围 | 不受支持或未命中的范围条件不构成授权绕过：策略与目标检查仍先于注入匹配。未命中时不执行所选注入，继续转发。 |
+| 流量范围 | 鉴权与目标安全检查始终先于范围匹配执行；通过校验但未命中配置范围的请求跳过所选故障并正常透传上游。 |
 | 代理安全 | 转发前移除内部实验凭证，不自动跟随重定向，移除逐跳响应头，防止凭证反射并应用防御性响应头。 |
 
 仅对明确授权系统执行低频、有界实验。发布示例、Issue 或录像前，请遮盖 Developer API Key、JWT、签名 URL 和个人数据。
 
 ### 令牌撤销
 
-每个 Gateway isolate 可以复用未满 5 秒的 D1 撤销记录，缓存达到 5 秒后，下一次请求会重新读取 D1。仅当读取失败时才可复用未满 60 秒的缓存记录。读取失败且无可用缓存时，Gateway 拒绝请求并返回 HTTP 503。令牌已撤销、签名盐不匹配或令牌记录缺失时返回 HTTP 401。
+每个 Gateway isolate 可以复用未满 5 秒的 D1 撤销记录，缓存达到 5 秒后，下一次请求会重新读取 D1。仅当读取失败时才可复用未满 60 秒的缓存记录。读取失败且无可用缓存时，Gateway 拒绝请求并返回 HTTP 503。令牌已撤销、账户已删除（`githubId IS NULL`）、签名盐不匹配或令牌记录缺失时返回 HTTP 401。
 
 按快速体验验证撤销时，待标称缓存窗口过去并确认 D1 可用，再次请求网关并检查 HTTP 401。D1 读取失败时，isolate 可能在回退窗口内继续使用缓存中尚未撤销的记录。
 
@@ -132,26 +131,42 @@ Gateway 异步写入审计事件。定时清理面向超过 180 天的日志，�
 
 ### OpenNext 部署与开发
 
-使用项目的绑定配置构建并运行本地 Cloudflare Worker 预览。
+先生成 Prisma Client 并应用本地 D1 迁移，再使用项目的绑定配置构建并运行本地 Cloudflare Worker 预览：
 
 ```bash
+npx prisma generate
+npx wrangler d1 migrations apply DB --local
 npx opennextjs-cloudflare build
 npx opennextjs-cloudflare preview
 ```
 
-用该预览验证 Cloudflare `ASSETS` Binding，并检查构建产物中的 `.open-next/assets/geoip/`。独立运行的 Next.js 服务可能不提供该绑定。
+Next.js 本地开发（`npm run dev`）读取 `.env` / `.env.local`，Wrangler 与 OpenNext 预览读取 `.dev.vars` 与 `wrangler.toml`。配置可选环境变量 `DATA_PLANE_URL` 可将自托管控制面的探测请求、REST 示例与 MCP 规范统一指向自定义网关域名。使用 OpenNext 预览验证 Cloudflare `ASSETS` Binding 并检查 `.open-next/assets/geoip/`；独立 Next.js 服务可能不提供该绑定。
 
-### 控制台维护
+### 数据库迁移与 D1 一致性
 
-- [审计日志轮询](../src/lib/auditLogsPoller.ts)通常在当前请求结束六秒后安排下一次刷新。切回可见标签页可触发刷新，进行中的请求会继续处理。
-- [智能体技能弹窗](../src/components/AgentSkillModal.tsx)在浏览器确认写入剪贴板后显示复制成功。再次复制会清除此前的提示，并以本次操作结果为准。
+- 共享 D1 迁移文件位于控制面仓库 [`prisma/migrations/`](../prisma/migrations)，支持在新 D1 数据库上从 `0001`–`0005` 全量初始化；不支持从仅含 `0001` 且已有用户数据的早期版本原地升级。
+- 多语句账户写操作（删除账户、全部撤销令牌、级联轮换 API Key）通过 Cloudflare D1 原生 `DB.batch([...])` 原子执行，确保用户状态与令牌状态同成同败。
+- 账户调用配额（UTC 每小时 30 次 / 每日 100 次）与活跃令牌并发槽位上限（`<= 5`）均使用基于 D1 数据库 UTC 时钟的单语句原子 SQL 校验，退款严格绑定原始扣减窗口。
+
+### 控制台客户端行为
+
+- [审计日志轮询](../src/lib/auditLogsPoller.ts)在上一次请求完成后间隔 6 秒安排下一次刷新，对目标主机搜索输入做防抖处理，并在标签页切回可见时保留进行中的请求。
+- 控制台与[智能体技能弹窗](../src/components/AgentSkillModal.tsx)中的剪贴板操作仅在浏览器确认写入成功后显示已复制反馈，新的复制尝试会取代此前状态。
 
 ### CI 结果
 
-在控制面仓库运行 `npm run lint`、`npm test` 和 `npm run build`。
+在控制面检出目录运行完整本地验证套件：
 
-- 控制面 [`9db96cb` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) 通过了 Lint、18 个文件中的 189 项测试（含 10 项离线 GeoIP 用例）以及生产构建。
-- 数据面 [`abfc7b1` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) 通过了类型检查和 3 个文件中的全部 56 项测试。
+```bash
+npx prisma generate
+npm run lint
+npx tsc --noEmit
+npm test
+python -m unittest tests/test_geoip_scripts.py
+```
+
+- 控制面（最近一次已发布 `main` CI）：[`db867c8` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) 通过了 Lint、20 个文件中的 246 项 Vitest 测试及生产构建。
+- 数据面（最近一次已发布 `main` CI）：[`ed63284` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) 通过了类型检查和 3 个文件中的 56 项 Vitest 测试。
 
 ### GeoIP 与地图验收
 

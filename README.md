@@ -170,19 +170,38 @@ Requires Node.js 22.19+, Cloudflare Workers, D1, Workers AI, GitHub OAuth and Tu
 git clone https://github.com/AndrewWangDev/Panic_Design.git
 cd Panic_Design
 npm ci
+npx prisma generate
 cp wrangler.example.toml wrangler.toml
+cp .env.example .env         # Next.js local dev (`npm run dev`)
+cp .env.example .dev.vars    # OpenNext / Wrangler local preview
 ```
 
-Configure resources, bindings and secrets; apply D1 migrations. For local development, use `.dev.vars` and `npx wrangler d1 migrations apply DB --local`. Run `npm run dev` or `npm run deploy` after configuring the appropriate environment. The generated assets are already included in a normal checkout. Configure your own hostnames and OAuth settings for a fork.
+Configure resources, bindings, and secrets in `wrangler.toml` and `.env` / `.dev.vars`, then initialize local D1 migrations from this repository (`prisma/migrations/0001`–`0005`):
+
+```bash
+npx wrangler d1 migrations apply DB --local
+```
+
+Clean D1 initialization from `0001` through `0005` is supported (in-place upgrades from pre-quota `0001`-only databases with existing user rows are not supported). Set optional `DATA_PLANE_URL` when pointing a self-hosted Control Plane at a custom Gateway origin. Run `npm run dev` for Next.js development, `npx opennextjs-cloudflare build && npx opennextjs-cloudflare preview` for local Workerd preview, or `npm run deploy` for production. Generated GeoIP shards are already bundled in a clean checkout. Configure your own hostnames and OAuth callback URLs for a fork.
 
 [Configuration example](wrangler.example.toml) · [Gateway setup](https://github.com/AndrewWangDev/Panic_Design_Gateway#self-hosting) · [OpenNext deployment and development](docs/engineering.md#opennext-deployment-and-development)
 
 ## Engineering & verification
 
-| Repository | Verified regression tests | Evidence |
-| :--- | :---: | :--- |
-| Control plane | **189 / 189** | [CI at `9db96cb`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) |
-| Data plane | **56 / 56** | [CI at `abfc7b1`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) |
+Reproduce local verification from a clean checkout:
+
+```bash
+npx prisma generate
+npm run lint
+npx tsc --noEmit
+npm test
+python -m unittest tests/test_geoip_scripts.py
+```
+
+| Repository | Last published `main` CI | Live workflow |
+| :--- | :--- | :--- |
+| Control plane | **246 / 246** Vitest + lint + build at [`db867c8`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
+| Data plane | **56 / 56** Vitest + typecheck at [`ed63284`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 

@@ -10,6 +10,7 @@ import CustomSelect from './CustomSelect';
 import AiFormEditor from './AiFormEditor';
 import type { AiFormState } from './ai-form';
 import { createWhatIfRunSnapshot, getWhatIfErrorMessage, type WhatIfRunSnapshot } from './what-if';
+import { classifyWebProbeResponse, formatOptionalMs } from './webProbe';
 import WorldMap from '@/components/WorldMap';
 import type { AIOpsResponse } from '@/lib/ai-schema';
 import { isWhatIfOutputError } from '@/lib/what-if-scenario';
@@ -198,7 +199,7 @@ const LoadingCycleText = () => {
   return <span>{t(steps[stepIdx])}</span>;
 };
 
-const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, t1, t2, t3, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: () => number, onTelemetryReceived: (runId: number, data: TelemetryMetrics | null) => void, fault: string, t1: number, t2: number, t3: number, isInvalid?: boolean }) => {
+const TypewriterPayload = ({ fullToken, targetHost, onSimulationStart, onTelemetryReceived, fault: _fault, isInvalid }: { fullToken: string, targetHost: string, onSimulationStart: () => number, onTelemetryReceived: (runId: number, data: TelemetryMetrics | null) => void, fault: string, isInvalid?: boolean }) => {
   const { t } = useLanguage();
   const [text, setText] = useState('');
   const [typingDone, setTypingDone] = useState(false);
@@ -275,32 +276,83 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token: fullToken })
       });
-      const data = (await res.json()) as {
-        resolvedIp?: string;
-        telemetry?: TelemetryMetrics;
-        status?: number;
-        statusText?: string;
-        responseBody?: string;
-        bodyReadFailed?: boolean;
-        totalLatency: number;
-        chaosReason?: string | null;
-        isAuthError?: boolean;
-        isGatewayError?: boolean;
-        [key: string]: unknown;
-      };
-      const bodyReadFailed = data.bodyReadFailed === true;
-      const isNxDomain = !bodyReadFailed && data.resolvedIp === 'Unresolved';
-      
-      let realTelemetry: TelemetryMetrics = data.telemetry || { t1: t1, t2: t2, t3: t3 };
-      let lgpaStep: ReturnType<typeof computeLgpaTelemetryStep> | null = null;
+      const rawData: unknown = await res.json().catch(() => null);
+      const classified = classifyWebProbeResponse(res.ok, res.status, res.statusText, rawData);
 
-      if (data.telemetry) {
-        lgpaStep = computeLgpaTelemetryStep({
-          t1OneWayMs: data.telemetry.t1 ?? 0,
-          t3OneWayMs: data.telemetry.t3 ?? 0,
-          w1: data.telemetry.w1,
-          w3: data.telemetry.w3,
-          reportedColo: data.telemetry.colo,
+      const lines: TestLogEntry[] = [
+        `[System] Target Host: ${targetHost || 'extracted from JWT'}`,
+      ];
+
+      if (classified.kind === 'control_plane_error') {
+        onTelemetryReceived(runId, null);
+        const statusSuffix = classified.httpStatusText ? ` ${classified.httpStatusText}` : '';
+        lines.push(`> [Control Plane] ❌ Request failed (HTTP ${classified.httpStatus}${statusSuffix})`);
+        lines.push(`> [Control Plane] Reason: ${classified.errorMessage}`);
+        lines.push('');
+        lines.push(`[System] Run aborted before reaching the Edge Gateway.`);
+      } else if (classified.kind === 'nxdomain' || classified.kind === 'gateway_rejection' || classified.kind === 'gateway_offline') {
+        const { data, bodyReadFailed, isNxDomain } = classified;
+        const isGatewayRejection = classified.kind === 'gateway_rejection';
+        const statusDisplay = typeof data.status === 'number' ? String(data.status) : '--';
+        const httpStatusLine = `< HTTP/1.1 ${statusDisplay} ${data.statusText || ''}`.trimEnd();
+
+        onTelemetryReceived(runId, {
+          w1: null,
+          w1Source: 'missing',
+          w2: null,
+          w3: null,
+          w1_colo: 'UNKNOWN',
+          status: data.status,
+          bodyReadFailed,
+          isAuthError: isGatewayRejection,
+          isNxDomain,
+        });
+
+        lines.push(`[System] DNS Resolved: ${targetHost || 'Target'} -> ${data.resolvedIp || 'Unavailable'}`);
+        if (bodyReadFailed) {
+          lines.push(`[Warning] ${t("The response body could not be read. The run is incomplete.")}`);
+        }
+
+        if (isNxDomain) {
+          lines.push(`[Fatal] ❌ NXDOMAIN: Target host unresolvable.`);
+        } else if (isGatewayRejection) {
+          lines.push(`> [Gateway] Ingress Gatekeeper: Verifying Chaos JWT & Cryptographic Signature...`);
+          lines.push(`> [Security] ❌ Authentication Rejected (${statusDisplay} ${data.statusText || 'Unauthorized'})`);
+          if (!bodyReadFailed) {
+            lines.push(`> [Security] Reason: ${data.responseBody || 'Invalid or Expired Chaos Token'}`);
+          }
+          lines.push(`> [Security] Pipeline Aborted: Fault injection bypassed due to invalid or expired credentials.`);
+          lines.push(bodyReadFailed ? httpStatusLine : `< HTTP/1.1 ${statusDisplay} ${data.statusText || 'Unauthorized'}`);
+          if (data.responseBody) {
+            lines.push(`< ${data.responseBody}`);
+          }
+          lines.push('');
+          lines.push(`[System] Ingress Verification: FAILED (Token rejected at Edge boundary)`);
+          lines.push(`[System] Total Round-Trip Time: ${formatOptionalMs(data.totalLatency)}`);
+        } else {
+          if (bodyReadFailed) {
+            lines.push(httpStatusLine);
+          } else {
+            lines.push(`> [Gateway] ❌ Data Plane Gateway offline or unreachable.`);
+            lines.push(`> [Gateway] Host: gateway.andrewwangdev.com`);
+            lines.push(`< HTTP/1.1 ${statusDisplay === '--' ? '503' : statusDisplay} ${data.statusText || 'Service Unavailable'}`);
+          }
+          if (data.responseBody) {
+            lines.push(`< ${data.responseBody}`);
+          }
+          lines.push('');
+          lines.push(`[System] Total Round-Trip Time: ${formatOptionalMs(data.totalLatency)}`);
+        }
+      } else {
+        const { data, bodyReadFailed } = classified;
+        const telemetry: TelemetryMetrics = { ...data.telemetry };
+
+        const lgpaStep = computeLgpaTelemetryStep({
+          t1OneWayMs: telemetry.t1 ?? 0,
+          t3OneWayMs: telemetry.t3 ?? 0,
+          w1: telemetry.w1,
+          w3: telemetry.w3,
+          reportedColo: telemetry.colo,
           isFirst,
           baseline: {
             t1: baselineT1Ref.current,
@@ -316,159 +368,106 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         baselineW2ColoRef.current = lgpaStep.nextBaseline.w2Colo;
         baselineW2DistRef.current = lgpaStep.nextBaseline.w2Dist;
 
-        data.telemetry.w2 = lgpaStep.w2;
-        data.telemetry.w2_colo = lgpaStep.w2Colo;
-        data.telemetry.w2_distance = lgpaStep.w2Distance;
-        data.telemetry.alpha_weight = lgpaStep.alpha;
-        data.telemetry.isHysteresisTriggered = lgpaStep.isHysteresisTriggered;
-        data.telemetry.t1DeltaPercent = lgpaStep.t1DeltaPercent;
-        data.telemetry.t1DeltaSign = lgpaStep.t1DeltaSign;
-        data.telemetry.skippedLgpaReason = lgpaStep.skippedReason;
-        realTelemetry = data.telemetry;
-      }
-      
-      const isGatewayRejection = !!data.isAuthError;
-      const isGatewayOffline = !!data.isGatewayError && !data.isAuthError && !isNxDomain;
+        telemetry.w2 = lgpaStep.w2;
+        telemetry.w2_colo = lgpaStep.w2Colo;
+        telemetry.w2_distance = lgpaStep.w2Distance;
+        telemetry.alpha_weight = lgpaStep.alpha;
+        telemetry.isHysteresisTriggered = lgpaStep.isHysteresisTriggered;
+        telemetry.t1DeltaPercent = lgpaStep.t1DeltaPercent;
+        telemetry.t1DeltaSign = lgpaStep.t1DeltaSign;
+        telemetry.skippedLgpaReason = lgpaStep.skippedReason;
 
-      if (!isGatewayRejection && !isGatewayOffline && data.telemetry) {
         onTelemetryReceived(runId, {
-          ...data.telemetry,
-          executedFault: typeof data.executedFault === 'string' ? data.executedFault : data.telemetry.executedFault,
+          ...telemetry,
+          executedFault: typeof data.executedFault === 'string' ? data.executedFault : telemetry.executedFault,
           totalLatency: data.totalLatency,
           status: data.status,
           responseBody: data.responseBody,
           chaosReason: data.chaosReason,
           resolvedIp: data.resolvedIp,
-          mutilatedStrategy: typeof data.mutilatedStrategy === 'string' ? data.mutilatedStrategy : data.telemetry.mutilatedStrategy,
+          mutilatedStrategy: typeof data.mutilatedStrategy === 'string' ? data.mutilatedStrategy : telemetry.mutilatedStrategy,
           bodyReadFailed,
-          isNxDomain,
+          isNxDomain: false,
         });
-      } else if (isGatewayRejection || isGatewayOffline || isNxDomain) {
-        onTelemetryReceived(runId, {
-          w1: null,
-          w1Source: 'missing',
-          w2: null,
-          w3: null,
-          w1_colo: 'UNKNOWN',
-          status: data.status,
-          bodyReadFailed,
-          isAuthError: isGatewayRejection,
-          isNxDomain,
-        });
-      } else {
-        onTelemetryReceived(runId, null);
-      }
-      
-      const t1_latency = Math.round((realTelemetry.t1 ?? 0) * 2);
-      const t3_latency = Math.round((realTelemetry.t3 ?? 0) * 2);
-      const w1_colo = realTelemetry.w1_colo || 'UNKNOWN';
-      const w2_colo = realTelemetry.w2_colo || 'UNKNOWN';
-      const w3_colo = data.resolvedIp || 'Target';
-      const alpha_weight = typeof realTelemetry.alpha_weight === 'number' ? realTelemetry.alpha_weight.toFixed(3) : 'N/A';
-      const snap_error_km = typeof realTelemetry.w2_distance === 'number' ? Math.round(realTelemetry.w2_distance) : 0;
-      
-      const isHys = realTelemetry.isHysteresisTriggered;
-      const t1DeltaStr = typeof realTelemetry.t1DeltaPercent === 'number' ? realTelemetry.t1DeltaPercent.toFixed(1) : '0.0';
-      const t1Sign = realTelemetry.t1DeltaSign || '+';
-      const baseT1 = baselineT1Ref.current ? Math.round(baselineT1Ref.current) : t1_latency;
 
-      const telemetryLog = bodyReadFailed
-        ? '> [Telemetry] Response headers received. Extracting routing metrics...'
-        : '> [Telemetry] Payload received. Extracting routing metrics...';
-      let lgpaLogs: string[] = [];
-      if (lgpaStep?.skippedReason === 'invalid_coordinates') {
-        lgpaLogs = [
-          telemetryLog,
-          `> [Network] Ingress PoP (${w1_colo}) or target coordinates unavailable; skipping LGPA spatial interpolation.`,
-          `> `,
-        ];
-      } else if (!isFirst && isHys) {
-        lgpaLogs = [
-          telemetryLog,
-          `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
-          `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1}ms)`,
-          `> [Network] ├─ [Step 2] Hysteresis Check     : ΔT1 < 40%. Spatial Drift Inhibited.`,
-          `> [Network] └─ [Step 3] Proximity Anchoring  : Sticky Anchor enforced at [${w2_colo}]`,
-          `> `,
-          `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
-          `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
-        ];
-      } else if (!isFirst && !isHys && baselineT1Ref.current !== null) {
-        lgpaLogs = [
-          telemetryLog,
-          `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
-          `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1}ms)`,
-          `> [Network] ├─ [Step 2] Hysteresis Check     : Threshold Broken! Topology Drift Detected.`,
-          `> [Network] ├─ [Step 3] Spatial interpolation: estimating the modeled path...`,
-          `> [Network] └─ [Step 4] Proximity Anchoring  : Anchor re-snapped to [${w2_colo}] (Δd ≈ ${snap_error_km}km)`,
-          `> `,
-          `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
-          `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
-        ];
-      } else {
-        lgpaLogs = [
-          telemetryLog,
-          `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
-          `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1_latency}ms, T3 (est.) = ${t3_latency}ms`,
-          `> [Network] ├─ [Step 2] Spatial Interpolation: Weight α ≈ ${alpha_weight} (Virtual Coordinate Derived)`,
-          `> [Network] ├─ [Step 3] Haversine Matrix Scan: Calculating surface distances to topology...`,
-          `> [Network] └─ [Step 4] Proximity Anchoring  : Snapped to [${w2_colo}] (Δd ≈ ${snap_error_km}km)`,
-          `> `,
-          `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
-          `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
-        ];
-      }
+        const t1Display = formatOptionalMs(telemetry.t1, 2);
+        const t2Display = formatOptionalMs(telemetry.t2, 1);
+        const t3Display = formatOptionalMs(telemetry.t3, 2);
+        const w1_colo = telemetry.w1_colo || 'UNKNOWN';
+        const w2_colo = telemetry.w2_colo || 'UNKNOWN';
+        const w3_colo = data.resolvedIp || 'Target';
+        const alpha_weight = typeof telemetry.alpha_weight === 'number' ? telemetry.alpha_weight.toFixed(3) : 'N/A';
+        const snap_error_km = typeof telemetry.w2_distance === 'number' ? Math.round(telemetry.w2_distance) : 0;
 
-      const lines = [
-        `[System] Target Host: ${targetHost || 'extracted from JWT'}`,
-        `[System] DNS Resolved: ${targetHost || 'Target'} -> ${data.resolvedIp || 'Unknown'}`,
-      ];
-      const httpStatusLine = `< HTTP/1.1 ${data.status} ${data.statusText || ''}`.trimEnd();
-      if (bodyReadFailed) {
-        lines.push(`[Warning] ${t("The response body could not be read. The run is incomplete.")}`);
-      }
-      
-      if (isNxDomain) {
-        lines.push(`[Fatal] ❌ NXDOMAIN: Target host unresolvable.`);
-      } else if (isGatewayRejection) {
-        lines.push(`> [Gateway] Ingress Gatekeeper: Verifying Chaos JWT & Cryptographic Signature...`);
-        lines.push(`> [Security] ❌ Authentication Rejected (${data.status} ${data.statusText || 'Unauthorized'})`);
-        if (!bodyReadFailed) {
-          lines.push(`> [Security] Reason: ${data.responseBody || 'Invalid or Expired Chaos Token'}`);
-        }
-        lines.push(`> [Security] Pipeline Aborted: Fault injection bypassed due to invalid or expired credentials.`);
-        lines.push(bodyReadFailed ? httpStatusLine : `< HTTP/1.1 ${data.status} ${data.statusText || 'Unauthorized'}`);
-        if (data.responseBody) {
-          lines.push(`< ${data.responseBody}`);
-        }
-        lines.push('');
-        lines.push(`[System] Ingress Verification: FAILED (Token rejected at Edge boundary)`);
-        lines.push(`[System] Total Round-Trip Time: ${Math.round(data.totalLatency || 0)}ms`);
-      } else if (isGatewayOffline) {
-        if (bodyReadFailed) {
-          lines.push(httpStatusLine);
+        const isHys = telemetry.isHysteresisTriggered;
+        const t1DeltaStr = typeof telemetry.t1DeltaPercent === 'number' ? telemetry.t1DeltaPercent.toFixed(1) : '0.0';
+        const t1Sign = telemetry.t1DeltaSign || '+';
+        const baseT1Display = baselineT1Ref.current !== null ? `${Math.round(baselineT1Ref.current)}ms` : t1Display;
+
+        const telemetryLog = bodyReadFailed
+          ? '> [Telemetry] Response headers received. Extracting routing metrics...'
+          : '> [Telemetry] Payload received. Extracting routing metrics...';
+        let lgpaLogs: string[] = [];
+        if (lgpaStep.skippedReason === 'invalid_coordinates') {
+          lgpaLogs = [
+            telemetryLog,
+            `> [Network] Ingress PoP (${w1_colo}) or target coordinates unavailable; skipping LGPA spatial interpolation.`,
+            `> `,
+          ];
+        } else if (!isFirst && isHys) {
+          lgpaLogs = [
+            telemetryLog,
+            `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
+            `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1Display} (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1Display})`,
+            `> [Network] ├─ [Step 2] Hysteresis Check     : ΔT1 < 40%. Spatial Drift Inhibited.`,
+            `> [Network] └─ [Step 3] Proximity Anchoring  : Sticky Anchor enforced at [${w2_colo}]`,
+            `> `,
+            `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
+            `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
+          ];
+        } else if (!isFirst && !isHys && baselineT1Ref.current !== null) {
+          lgpaLogs = [
+            telemetryLog,
+            `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
+            `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1Display} (Δ ${t1Sign}${t1DeltaStr}% vs Baseline ${baseT1Display})`,
+            `> [Network] ├─ [Step 2] Hysteresis Check     : Threshold Broken! Topology Drift Detected.`,
+            `> [Network] ├─ [Step 3] Spatial interpolation: estimating the modeled path...`,
+            `> [Network] └─ [Step 4] Proximity Anchoring  : Anchor re-snapped to [${w2_colo}] (Δd ≈ ${snap_error_km}km)`,
+            `> `,
+            `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
+            `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
+          ];
         } else {
-          lines.push(`> [Gateway] ❌ Data Plane Gateway offline or unreachable.`);
-          lines.push(`> [Gateway] Host: gateway.andrewwangdev.com`);
-          lines.push(`< HTTP/1.1 503 Service Unavailable`);
+          lgpaLogs = [
+            telemetryLog,
+            `> [Network] Activating LGPA (Latency-Guided Proximity Anchoring) Engine...`,
+            `> [Network] ├─ [Step 1] Latency Computation  : T1 (est.) = ${t1Display}, T3 (est.) = ${t3Display}`,
+            `> [Network] ├─ [Step 2] Spatial Interpolation: Weight α ≈ ${alpha_weight} (Virtual Coordinate Derived)`,
+            `> [Network] ├─ [Step 3] Haversine Matrix Scan: Calculating surface distances to topology...`,
+            `> [Network] └─ [Step 4] Proximity Anchoring  : Snapped to [${w2_colo}] (Δd ≈ ${snap_error_km}km)`,
+            `> `,
+            `> [Chaos] Fault Engine Engaged at Intermediary Node [${w2_colo}]`,
+            `> [Telemetry] SPATIAL TOPOLOGY: ${w1_colo} ➔ ${w2_colo} ➔ ${w3_colo}`
+          ];
         }
-        if (data.responseBody) {
-          lines.push(`< ${data.responseBody}`);
+
+        const statusDisplay = typeof data.status === 'number' ? String(data.status) : '--';
+        const httpStatusLine = `< HTTP/1.1 ${statusDisplay} ${data.statusText || ''}`.trimEnd();
+
+        lines.push(`[System] DNS Resolved: ${targetHost || 'Target'} -> ${data.resolvedIp || 'Unavailable'}`);
+        if (bodyReadFailed) {
+          lines.push(`[Warning] ${t("The response body could not be read. The run is incomplete.")}`);
         }
-        lines.push('');
-        lines.push(`[System] Total Round-Trip Time: ${Math.round(data.totalLatency || 0)}ms`);
-      } else {
         lines.push(...lgpaLogs);
-        
+
         if (data.chaosReason) {
           lines.push(`> [Security] ⚠️ INJECTION ABORTED (FAIL-OPEN TRIGGERED)`);
           lines.push(`> [Security] Reason: ${data.chaosReason}`);
           lines.push(`> [Security] Control Plane Identity: ${data.chaosClientContext || 'Unknown'}`);
         }
-        
+
         lines.push(httpStatusLine);
         if (data.responseBody) {
-          // Try to format JSON if possible
           let formattedBody = data.responseBody;
           try {
             const parsed = JSON.parse(data.responseBody);
@@ -476,13 +475,10 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
             lines.push(`< Content-Type: application/json`);
             lines.push(`<`);
           } catch {}
-          lines.push({ type: 'payload', content: formattedBody } as unknown as string);
+          lines.push({ type: 'payload', content: formattedBody });
         }
         lines.push('');
-        
-        const t1_rtt = Math.round((realTelemetry.t1 ?? 0) * 2);
-        const t2_rtt = Math.round(realTelemetry.t2 ?? 0);
-        const t3_rtt = Math.round((realTelemetry.t3 ?? 0) * 2);
+
         const executedOutcome = typeof data.executedFault === 'string' ? data.executedFault : null;
 
         if (executedOutcome) {
@@ -490,29 +486,29 @@ curl -i -H "X-Chaos-Token: $PANIC_TOKEN" "https://gateway.andrewwangdev.com/"
         }
 
         if (executedOutcome === 'DROP_444' || executedOutcome === '444') {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1Display}`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (${executedOutcome === 'DROP_444' ? 'SIMULATED_DROP_444' : 'SYNTHETIC_444'})`);
           lines.push(`[System] Target Unreachable. Edge payload dropped.`);
         } else if (executedOutcome === '502' || executedOutcome === '429') {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1Display}`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (ABORTED)`);
           lines.push(`[System] Synthetic HTTP ${executedOutcome} delivered by Edge Gateway.`);
         } else if (executedOutcome === '504') {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Edge Processing (T2): ${t2_rtt}ms (Timeout Wait)`);
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1Display}`);
+          lines.push(`[Telemetry] Edge Processing (T2): ${t2Display} (Timeout Wait)`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (TIMEOUT_EXCEEDED)`);
         } else if (executedOutcome === 'UPSTREAM_ERROR' || executedOutcome === 'PASSTHROUGH_UPSTREAM_ERROR') {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Injected Latency (T2): ${t2_rtt}ms`);
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1Display}`);
+          lines.push(`[Telemetry] Injected Latency (T2): ${t2Display}`);
           lines.push(`[Telemetry] Upstream Backhaul (T3 est.): -- (${executedOutcome})`);
         } else {
-          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1_rtt}ms`);
-          lines.push(`[Telemetry] Injected Latency (T2): ${t2_rtt}ms`);
-          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): ${t3_rtt}ms`);
+          lines.push(`[Telemetry] Edge Ingress Network RTT (T1 est.): ${t1Display}`);
+          lines.push(`[Telemetry] Injected Latency (T2): ${t2Display}`);
+          lines.push(`[Telemetry] Upstream Backhaul (T3 est.): ${t3Display}`);
         }
-        
+
         lines.push('');
-        lines.push(`[System] Total Round-Trip Time: ${Math.round(data.totalLatency)}ms`);
+        lines.push(`[System] Total Round-Trip Time: ${formatOptionalMs(data.totalLatency)}`);
       }
 
       // Simulate line by line stream
@@ -746,6 +742,7 @@ export default function Dashboard() {
   const [scope, setScope] = useState('Global');
   const [ttl, setTtl] = useState<TtlPreset>('15m');
   const [customTtl, setCustomTtl] = useState(24);
+  const [customTtlDraft, setCustomTtlDraft] = useState<string | null>(null);
   const [customTtlSeconds, setCustomTtlSeconds] = useState<number | null>(null);
 
   const [isAiAutofillOpen, setIsAiAutofillOpen] = useState(false);
@@ -828,8 +825,10 @@ export default function Dashboard() {
     clearGeneratedToken();
     setIsFlashing(true);
     setTargetHost('jsonplaceholder.typicode.com');
+    validateHost('jsonplaceholder.typicode.com');
     setScope('Global');
     setTtl('12h');
+    setCustomTtlDraft(null);
     setCustomTtlSeconds(null);
     setFault('latency');
     setDistribution('Uniform');
@@ -858,11 +857,13 @@ export default function Dashboard() {
   const handleAiApply = (proposed: AiFormState) => {
     clearGeneratedToken();
     setTargetHost(proposed.targetHostname);
+    validateHost(proposed.targetHostname);
     setScope(proposed.scope);
     if (proposed.tokenTtlMinutes !== currentAiForm.tokenTtlMinutes) {
       const nextTtlState = aiMinutesToWebTtlState(proposed.tokenTtlMinutes);
       setTtl(nextTtlState.ttl);
       setCustomTtl(nextTtlState.customTtlHours);
+      setCustomTtlDraft(null);
       setCustomTtlSeconds(nextTtlState.customTtlSeconds);
     }
     setFault(proposed.faultType);
@@ -952,6 +953,8 @@ export default function Dashboard() {
     aiRequestRef.current = controller;
     setShowAiOutput(true);
     setAiState({ isLoading: true, isTurnstile: true, data: null, runId });
+    let timedOut = false;
+    let requestTimeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
       let currentToken: string | null = null;
       if (process.env.NODE_ENV !== 'development') {
@@ -964,6 +967,10 @@ export default function Dashboard() {
       }
       if (!isCurrent()) return;
       setAiState({ isLoading: true, data: null, runId });
+      requestTimeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 30_000);
       const res = await fetch('/api/aiops', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
@@ -982,9 +989,14 @@ export default function Dashboard() {
       }
       setAiState({ isLoading: false, data: data as AIOpsResponse, runId });
     } catch (e: unknown) {
-      if (isCurrent()) setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
+      if (timedOut && aiRequestRef.current === controller && runIdRef.current === runId) {
+        setGlobalError({ title: 'AIOps Error', message: t('AI request timed out. Please try again.') });
+      } else if (isCurrent()) {
+        setGlobalError({ title: 'AIOps Error', message: e instanceof Error ? e.message : 'Simulation failed' });
+      }
     } finally {
-      if (isCurrent()) {
+      if (requestTimeoutId) clearTimeout(requestTimeoutId);
+      if (aiRequestRef.current === controller && runIdRef.current === runId) {
         aiRequestRef.current = null;
         setAiState(prev => ({ ...prev, isLoading: false, isTurnstile: false }));
       }
@@ -1175,7 +1187,30 @@ export default function Dashboard() {
     }
   };
 
-  const isFormValid = targetHost.length > 0 && !targetHostError && fault !== null && (fault !== 'latency' || (packetLoss === '' || (Number.isInteger(Number(packetLoss)) && Number(packetLoss) >= 0 && Number(packetLoss) <= 100)));
+  const isLatencyBoundsValid =
+    Number.isFinite(latency) && latency >= 0 && latency <= 10000 &&
+    Number.isFinite(jitter) && jitter >= 0 && jitter <= latency;
+  const isPacketLossValid =
+    packetLoss === '' || (Number.isInteger(Number(packetLoss)) && Number(packetLoss) >= 0 && Number(packetLoss) <= 100);
+  const isFormValid =
+    targetHost.length > 0 &&
+    !targetHostError &&
+    fault !== null &&
+    (fault !== 'latency' || (isLatencyBoundsValid && isPacketLossValid));
+
+  const commitCustomTtlDraft = (rawDraft: string | null): number => {
+    if (rawDraft === null) return customTtl;
+    const parsed = Number(rawDraft);
+    const normalized = Number.isFinite(parsed)
+      ? Math.min(168, Math.max(0.05, parsed))
+      : customTtl;
+    setCustomTtl(normalized);
+    setCustomTtlDraft(null);
+    if (Number.isFinite(parsed)) {
+      setCustomTtlSeconds(null);
+    }
+    return normalized;
+  };
 
   const handleGenerate = async () => {
     if (!isLoggedIn) {
@@ -1192,7 +1227,8 @@ export default function Dashboard() {
     const reqTargetHost = targetHost;
     const reqScope = scope;
     const reqFault = fault;
-    const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl, customTtlSeconds });
+    const committedCustomTtl = ttl === 'custom' ? commitCustomTtlDraft(customTtlDraft) : customTtl;
+    const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl: committedCustomTtl, customTtlSeconds });
     const effLatencyPayload = reqFault === 'latency' ? latency : 0;
     const effJitterPayload = reqFault === 'latency' ? jitter : 0;
     const effPacketLossPayload = reqFault === 'latency' ? (Number(packetLoss) || 0) : 0;
@@ -1628,9 +1664,11 @@ export default function Dashboard() {
                       <CustomSelect 
                         options={ttlOptions}
                         value={ttl}
+                        keepOpenValues={['custom']}
                         onChange={(val) => {
                           clearGeneratedToken();
                           setTtl(val as TtlPreset);
+                          setCustomTtlDraft(null);
                           if (val !== 'custom') setCustomTtlSeconds(null);
                         }}
                         className={isFlashing ? styles.inputFlash : ''}
@@ -1645,14 +1683,26 @@ export default function Dashboard() {
                             <input 
                               type="number" 
                               min="0.05" max="168" step="any"
-                              value={customTtlSeconds !== null ? Number(customTtl.toFixed(2)) : customTtl}
+                              value={customTtlDraft !== null ? customTtlDraft : (customTtlSeconds !== null ? Number(customTtl.toFixed(2)) : customTtl)}
                               onChange={(e) => {
                                 clearGeneratedToken();
-                                let val = Number(e.target.value);
-                                if (!Number.isFinite(val) || val < 0.05) val = 0.05;
-                                if (val > 168) val = 168;
-                                setCustomTtl(val);
-                                setCustomTtlSeconds(null);
+                                const raw = e.target.value;
+                                setCustomTtlDraft(raw);
+                                const parsed = Number(raw);
+                                if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 0.05 && parsed <= 168) {
+                                  setCustomTtl(parsed);
+                                  setCustomTtlSeconds(null);
+                                }
+                              }}
+                              onBlur={() => {
+                                commitCustomTtlDraft(customTtlDraft);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  commitCustomTtlDraft(customTtlDraft);
+                                  e.currentTarget.blur();
+                                }
                               }}
                               className={styles.ttlCustomInput}
                               style={{ width: '100%' }}
@@ -1965,30 +2015,31 @@ export default function Dashboard() {
                         setIsSimulating(true);
                         setIsTestPending(true);
                         setSimulationKey(prev => prev + 1);
-                        setPostMortemStats(prev => ({ ...prev, sentCount: prev.sentCount + 1 }));
                         return runId;
                       }}
                       onTelemetryReceived={(runId, data) => {
                         if (runIdRef.current !== runId) return;
+                        setIsTestPending(false);
+                        if (!data) {
+                          setRunSnapshot(null);
+                          setIsSimulating(false);
+                          return;
+                        }
                         setRunSnapshot(createWhatIfRunSnapshot(runId, {
                           targetHost, fault, latency, jitter, distribution, packetLoss, mutilationStrategy,
-                        }, data ?? {}));
-                        setIsTestPending(false);
+                        }, data));
                         setSimulationKey(prev => prev + 1);
-
-                        if (data) {
-                          setPostMortemStats(prev => applyWebRunOutcomeToPostMortem(prev, {
+                        setPostMortemStats(prev => applyWebRunOutcomeToPostMortem(
+                          { ...prev, sentCount: prev.sentCount + 1 },
+                          {
                             executedFault: data.executedFault,
                             t1: data.t1,
                             t3: data.t3,
                             totalLatency: data.totalLatency,
-                          }));
-                        }
+                          }
+                        ));
                       }}
                       fault={fault || 'latency'}
-                      t1={24}
-                      t2={latency}
-                      t3={18}
                     />
                   ) : (
                     <RollingLogs />
@@ -2009,7 +2060,8 @@ export default function Dashboard() {
                 <div className={styles.codeBlock} style={{ maxHeight: '220px', overflowY: 'auto', background: 'var(--dash-code-bg)', border: '1px solid var(--dash-code-border, rgba(255,255,255,0.05))', borderRadius: '12px', padding: '16px', fontSize: '12px', color: 'var(--dash-code-text, #94a3b8)' }}>
                   <pre style={{ margin: 0, fontFamily: 'var(--font-mono)' }} dangerouslySetInnerHTML={{
                     __html: (() => {
-                      const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl, customTtlSeconds });
+                      const committedCustomTtl = ttl === 'custom' ? commitCustomTtlDraft(customTtlDraft) : customTtl;
+    const ttlPayload = buildWebTtlCreatePayload({ ttl, customTtl: committedCustomTtl, customTtlSeconds });
                       const previewTtlSeconds = ttlPayload.ttlSeconds ?? Math.floor(ttlPayload.customTtl * 3600);
                       const doc = (generatedToken ? decodeJwtForPreview(generatedToken) : null) ?? buildTokenPreviewPayload({
                         targetHost,
@@ -2350,7 +2402,7 @@ export default function Dashboard() {
                           </button>
                         </td>
                         <td className={styles.faultCell}>{renderFaultBadges(token.fault, isInactive, t)}</td>
-                        <td title={t("Last used: {time}", { time: token.issuedAtFull })}>{token.issuedAt}</td>
+                        <td title={t("Last used: {time}", { time: !token.lastUsedAt || token.lastUsedAt === 'Never' ? t("Never") : token.lastUsedAt })}>{token.issuedAt}</td>
                         <td>
                           <button 
                             className={styles.revokeBtn}

@@ -5,7 +5,7 @@ description: Simulate network degradation, HTTP errors (502, 504, 429, 444), lat
 
 # Panic Design Chaos Engineering Agent Skill
 
-This skill enables AI coding agents (Codex, Muse, Cursor, Antigravity, Claude Code) to simulate real-world distributed network faults during code development, unit testing, and resilience evaluation.
+This skill enables AI coding agents (Cursor, Claude Code, Codex, Antigravity) to simulate real-world distributed network faults during code development, unit testing, and resilience evaluation.
 
 ---
 
@@ -14,7 +14,7 @@ This skill enables AI coding agents (Codex, Muse, Cursor, Antigravity, Claude Co
 Obtain your Developer API Key from the Panic Design web interface:
 1. Log in via GitHub at [panic.andrewwangdev.com](https://panic.andrewwangdev.com).
 2. Open the user dropdown menu in the top right corner.
-3. Click **Developer API Key** -> **Generate Key**.
+3. Click **Manage API Key** -> **Generate Key**.
 4. Set the key in your agent's environment:
    ```bash
    export PANIC_DESIGN_API_KEY="pd_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"
@@ -75,7 +75,9 @@ Obtain your Developer API Key from the Panic Design web interface:
     "jwtToken": "eyJhbGciOiJIUzI1NiIs...",
     "gatewayUrl": "https://gateway.andrewwangdev.com",
     "expiresAt": "2026-11-16T16:30:00.000Z",
+    "usageExample": "curl -H \"X-Chaos-Token: eyJhbGciOiJIUzI1NiIs...\" https://gateway.andrewwangdev.com/your-endpoint",
     "activeTokensCount": 1,
+    "remainingSlots": 4,
     "remainingActiveSlots": 4
   }
   ```
@@ -92,7 +94,7 @@ Use the JWT only in the Gateway request. Keep the Developer API Key and the JWT 
 ---
 
 ### C. Revoke a Chaos Token
-Revoke the experiment token when testing completes. The control plane marks it revoked and frees the active slot. The Gateway can briefly reuse cached revocation state. With D1 available, verify that the token is rejected with HTTP 401 after the nominal cache window.
+Revoke the experiment token when testing completes. The control plane marks it revoked and frees the active slot. Each Gateway isolate caches revocation state for under 5 seconds (and up to 60 seconds as a bounded stale fallback only during a D1 read error). With D1 available, verify that the token is rejected with HTTP 401 after the 5-second cache window.
 - **Endpoint**: `DELETE https://panic.andrewwangdev.com/api/v1/chaos/tokens/:id`
 - **Headers**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
 - **Response**:
@@ -106,13 +108,15 @@ Revoke the experiment token when testing completes. The control plane marks it r
 
 ---
 
-### D. List Active Tokens
+### D. List Account Tokens
 - **Endpoint**: `GET https://panic.andrewwangdev.com/api/v1/chaos/tokens`
 - **Headers**: `Authorization: Bearer $PANIC_DESIGN_API_KEY`
+- **Behavior**: Returns up to 50 recent token records across `active`, `expired`, and `revoked` statuses (active tokens are always included), together with `activeTokensCount` and `remainingSlots`. Filter by `status === "active"` when inspecting currently open slots.
 
-### E. Quota Status & Emergency Kill Switch
-- **Quota & Slot Occupancy**: `GET https://panic.andrewwangdev.com/api/user/stats` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
-- **Revoke All Account Tokens**: `POST https://panic.andrewwangdev.com/api/user/revoke-all` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`)
+### E. Quota Status, Audit Logs & Emergency Kill Switch
+- **Quota & Slot Occupancy**: `GET https://panic.andrewwangdev.com/api/user/stats` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`) — reports active slots (max 5 concurrent active tokens) and the **shared account invocation quota** (30/hour and 100/day in UTC windows across Web/REST/MCP token minting, Dashboard RUN probes, AI What-if, and AI AutoFill).
+- **Query Audit Logs**: `GET https://panic.andrewwangdev.com/api/audit/logs` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`) — supports `page` (default `1`), `limit` (`1–100`, default `25`), `source` (`WEB_DASHBOARD`, `AGENT_API`, `DIRECT_DATA_PLANE`), `fault` (exact match such as `DROP_444`, `444`, `502`, `504`, `429`, or grouped `latency` / `PASSTHROUGH`), and `target` (case-insensitive substring).
+- **Revoke All Account Tokens**: `POST https://panic.andrewwangdev.com/api/user/revoke-all` (`Authorization: Bearer $PANIC_DESIGN_API_KEY`) — rotates the user's signing salt and revokes all active tokens atomically via a D1 batch; Gateway isolates observe the change within the ~5-second revocation cache window (or up to 60 seconds during a D1 outage).
 
 ### F. Native Remote MCP Endpoint (Streamable HTTP)
 If your agent client supports MCP natively without shell access, connect directly to:
@@ -124,9 +128,9 @@ If your agent client supports MCP natively without shell access, connect directl
 
 ## 4. Agent Error Handling & Best Practices
 
-1. **403 CONCURRENT_CAP_EXCEEDED**:
-   - Accounts have a maximum of 5 concurrent active tokens.
-   - If this error is returned, call `GET /api/v1/chaos/tokens` to list active tokens, then call `DELETE /api/v1/chaos/tokens/:id` on older tokens before minting a new one.
+1. **403 CONCURRENT_CAP_EXCEEDED / 429 QUOTA_EXCEEDED**:
+   - Accounts have a maximum of **5 concurrent active tokens**, plus a **shared account invocation quota** of **30/hour** and **100/day** (UTC windows) shared across Web/REST/MCP token minting, Dashboard RUN probes, AI What-if, and AI AutoFill.
+   - If `CONCURRENT_CAP_EXCEEDED` is returned, call `GET /api/v1/chaos/tokens`, filter records with `status === "active"`, and call `DELETE /api/v1/chaos/tokens/:id` on older active tokens before minting a new one.
 2. **400 SSRF_DETECTED**:
    - Panic Design enforces dual-stack (A + AAAA) private network protection. Loopback addresses (`127.0.0.1`, `::1`), link-local (`169.254.169.254`), and internal subnets are blocked.
 3. **Audit Visibility**:

@@ -17,6 +17,7 @@ interface CustomSelectProps {
   children?: React.ReactNode;
   iconOnlyTrigger?: boolean;
   ariaLabel?: string;
+  keepOpenValues?: string[];
 }
 
 export default function CustomSelect({
@@ -28,6 +29,7 @@ export default function CustomSelect({
   children,
   iconOnlyTrigger,
   ariaLabel,
+  keepOpenValues,
 }: CustomSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(() => {
@@ -65,7 +67,9 @@ export default function CustomSelect({
 
   const selectOption = (optValue: string) => {
     onChange(optValue);
-    closeMenu(true);
+    if (!keepOpenValues?.includes(optValue)) {
+      closeMenu(true);
+    }
   };
 
   const handleTriggerKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>) => {

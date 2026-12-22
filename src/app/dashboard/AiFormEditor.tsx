@@ -49,7 +49,9 @@ export default function AiFormEditor({ currentFormState, isLoggedIn, onApply, on
 
   const instruction = typeof draft === 'string' ? draft : t(draft.preset);
   const busy = stage !== 'idle';
-  const proposal = result?.data ? resolveAiFormSuggestion(currentFormState, result.data) : null;
+  const proposal = result?.status !== 'error' && result?.data
+    ? resolveAiFormSuggestion(currentFormState, result.data)
+    : null;
   const changes = proposal ? describeAiFormChanges(currentFormState, proposal, t) : [];
 
   async function submit() {
@@ -61,6 +63,8 @@ export default function AiFormEditor({ currentFormState, isLoggedIn, onApply, on
     const controller = new AbortController();
     pending.current = controller;
     setResult(null);
+    let timedOut = false;
+    let requestTimeoutId: ReturnType<typeof setTimeout> | null = null;
     try {
       let turnstileToken: string | null = null;
       if (process.env.NODE_ENV !== 'development') {
@@ -74,6 +78,10 @@ export default function AiFormEditor({ currentFormState, isLoggedIn, onApply, on
       }
       if (controller.signal.aborted) return;
       setStage('loading');
+      requestTimeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 30_000);
       const response = await fetch('/api/aiops/autofill', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept-Language': language },
@@ -86,12 +94,27 @@ export default function AiFormEditor({ currentFormState, isLoggedIn, onApply, on
       }
       const data: AiFormResult | null = await response.json().catch(() => null);
       if (controller.signal.aborted) return;
-      setResult(data?.status ? data : { status: 'error', error_message: data?.error || 'Failed to parse AI output structure.' });
+      if (!response.ok) {
+        setResult({
+          status: 'error',
+          error_message: data?.error_message || data?.error || `HTTP ${response.status}`,
+          data: null,
+        });
+        return;
+      }
+      setResult(data?.status ? data : { status: 'error', error_message: data?.error || 'Failed to parse AI output structure.', data: null });
     } catch {
-      if (!controller.signal.aborted) setResult({ status: 'error', error_message: 'Network error occurred.' });
+      if (timedOut) {
+        setResult({ status: 'error', error_message: 'AI request timed out. Please try again.', data: null });
+      } else if (!controller.signal.aborted) {
+        setResult({ status: 'error', error_message: 'Network error occurred.', data: null });
+      }
     } finally {
-      pending.current = null;
-      if (!controller.signal.aborted) setStage('idle');
+      if (requestTimeoutId) clearTimeout(requestTimeoutId);
+      if (pending.current === controller) {
+        pending.current = null;
+        setStage('idle');
+      }
     }
   }
 

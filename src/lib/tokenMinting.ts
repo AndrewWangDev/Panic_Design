@@ -109,11 +109,14 @@ export interface ActiveTokenFullRecord {
 /**
  * Counts currently unexpired, unrevoked tokens for a user within the bounded active window
  * and returns both concise summaries and full records for exact list merging.
+ * When `expectedJwtSalt` is supplied, tokens signed with an older jwtSalt are excluded so
+ * Control Plane occupancy matches Data Plane revocation invariants.
  */
 export async function countActiveTokens(
   prisma: PrismaClient,
   userId: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  expectedJwtSalt?: number
 ): Promise<{
   activeCount: number;
   activeTokens: ActiveTokenSummary[];
@@ -142,6 +145,10 @@ export async function countActiveTokens(
   const activeTokens: ActiveTokenSummary[] = [];
   const activeRecords: ActiveTokenFullRecord[] = [];
   for (const t of unrevoked) {
+    const tokenSalt = (t as { issuedWithSalt?: number }).issuedWithSalt;
+    if (typeof expectedJwtSalt === 'number' && typeof tokenSalt === 'number' && tokenSalt !== expectedJwtSalt) {
+      continue;
+    }
     const ttlHours = resolveTokenTtlHours(t.config);
     const expiresAtMs = new Date(t.createdAt).getTime() + ttlHours * 3600 * 1000;
     if (expiresAtMs > nowMs) {
@@ -153,7 +160,7 @@ export async function countActiveTokens(
         isRevoked: Boolean((t as { isRevoked?: boolean }).isRevoked),
         createdAt: t.createdAt,
         config: t.config,
-        issuedWithSalt: (t as { issuedWithSalt?: number }).issuedWithSalt ?? 0,
+        issuedWithSalt: tokenSalt ?? 0,
         lastUsedAt: (t as { lastUsedAt?: Date | string | null }).lastUsedAt ?? null
       });
     }
@@ -162,28 +169,32 @@ export async function countActiveTokens(
   return { activeCount: activeTokens.length, activeTokens, activeRecords, windowStart };
 }
 
-const ACTIVE_COUNT_WHERE_SQL = `
-  "userId" = ?
-    AND "isRevoked" = 0
-    AND "createdAt" >= strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', '-8 days')
-    AND (
-      unixepoch("createdAt", 'subsec')
-      +
-      (CASE
-        WHEN json_valid("config") THEN COALESCE(
-          NULLIF(CAST(json_extract("config", '$.ttlHours') AS REAL), 0),
-          NULLIF(CAST(json_extract("config", '$.ttl') AS REAL), 0),
-          0.25
-        )
-        ELSE 0.25
-      END) * 3600.0
-    ) > unixepoch('now', 'subsec')
+const ACTIVE_COUNT_FROM_WHERE_SQL = `
+FROM "Token" t
+INNER JOIN "User" u ON u."id" = t."userId"
+WHERE t."userId" = ?
+  AND u."githubId" IS NOT NULL
+  AND t."isRevoked" = 0
+  AND t."issuedWithSalt" = u."jwtSalt"
+  AND t."createdAt" >= strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now', '-8 days')
+  AND (
+    unixepoch(t."createdAt", 'subsec')
+    +
+    (CASE
+      WHEN json_valid(t."config") THEN COALESCE(
+        NULLIF(CAST(json_extract(t."config", '$.ttlHours') AS REAL), 0),
+        NULLIF(CAST(json_extract(t."config", '$.ttl') AS REAL), 0),
+        0.25
+      )
+      ELSE 0.25
+    END) * 3600.0
+  ) > unixepoch('now', 'subsec')
 `.trim();
 
 /**
- * Atomic single-statement D1 SQL enforcing concurrent active token cap (<= cap)
- * using D1 server clock (`strftime`/`unixepoch`) to eliminate cross-PoP clock skew
- * and multi-step TOCTOU windows.
+ * Atomic single-statement D1 SQL enforcing active account existence, matching jwtSalt,
+ * and concurrent active token cap (<= cap) using D1 server clock (`strftime`/`unixepoch`)
+ * to linearize minting against concurrent account deletion or global token revocation.
  */
 const ATOMIC_MINT_SQL = `
 INSERT INTO "Token" (
@@ -197,18 +208,29 @@ INSERT INTO "Token" (
   "createdAt"
 )
 SELECT ?, ?, ?, ?, ?, ?, 0, strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')
-WHERE (
-  SELECT COUNT(*)
-  FROM "Token"
-  WHERE ${ACTIVE_COUNT_WHERE_SQL}
-) < ?
+WHERE EXISTS (
+  SELECT 1
+  FROM "User"
+  WHERE "id" = ?
+    AND "githubId" IS NOT NULL
+    AND "jwtSalt" = ?
+)
+  AND (
+    SELECT COUNT(*)
+    ${ACTIVE_COUNT_FROM_WHERE_SQL}
+  ) < ?
 RETURNING "id", "createdAt"
 `.trim();
 
 const ATOMIC_COUNT_SQL = `
 SELECT COUNT(*) AS "cnt"
-FROM "Token"
-WHERE ${ACTIVE_COUNT_WHERE_SQL}
+${ACTIVE_COUNT_FROM_WHERE_SQL}
+`.trim();
+
+const CHECK_USER_STATE_SQL = `
+SELECT "githubId", "jwtSalt"
+FROM "User"
+WHERE "id" = ?
 `.trim();
 
 export interface MintTokenParams {
@@ -234,9 +256,11 @@ export interface PersistedTokenRecord {
   createdAt: Date | string;
 }
 
+export type MintFailureReason = 'CONCURRENT_CAP_EXCEEDED' | 'ACCOUNT_DELETED' | 'SALT_MISMATCH';
+
 export type MintTokenResult =
   | { created: true; jwt: string; tokenHint: string; token: PersistedTokenRecord; activeCount: number }
-  | { created: false };
+  | { created: false; reason: MintFailureReason };
 
 /**
  * Atomically mints and persists a Chaos Token only if the user's active tokens are strictly below `cap`.
@@ -272,12 +296,28 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
         tokenHint,
         issuedWithSalt,
         userId,
+        issuedWithSalt,
+        userId,
         cap
       )
       .first<{ id: string; createdAt: string }>();
 
     if (!inserted) {
-      return { created: false };
+      let reason: MintFailureReason = 'CONCURRENT_CAP_EXCEEDED';
+      try {
+        const userRow = await d1
+          .prepare(CHECK_USER_STATE_SQL)
+          .bind(userId)
+          .first<{ githubId: number | null; jwtSalt: number }>();
+        if (!userRow || userRow.githubId === null) {
+          reason = 'ACCOUNT_DELETED';
+        } else if (userRow.jwtSalt !== issuedWithSalt) {
+          reason = 'SALT_MISMATCH';
+        }
+      } catch {
+        // Default to CONCURRENT_CAP_EXCEEDED if diagnostic lookup fails on minimal mock
+      }
+      return { created: false, reason };
     }
 
     let postActiveCount = 1;
@@ -374,7 +414,7 @@ export async function mintTokenWithCap(params: MintTokenParams): Promise<MintTok
         where: { id: token.id },
         data: { isRevoked: true }
       }).catch(() => {});
-      return { created: false };
+      return { created: false, reason: 'CONCURRENT_CAP_EXCEEDED' };
     }
   }
 

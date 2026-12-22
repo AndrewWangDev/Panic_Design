@@ -513,7 +513,7 @@ export default function UserDropdown({ user }: UserDropdownProps) {
                 <div className={styles.modalBody} style={{ fontSize: '13px', lineHeight: '1.6' }}>
                   <LocalizedText
                     message="Use this key with {agents} and {skill} to mint and revoke chaos experiment tokens without the Web UI."
-                    slots={{ agents: <strong>{t("AI Agent")} (Codex / Muse / Cursor)</strong>, skill: <code>SKILL.md</code> }}
+                    slots={{ agents: <strong>{t("AI Agent")} (Cursor / Claude Code / Codex / Antigravity)</strong>, skill: <code>SKILL.md</code> }}
                   />
 
                   {apiKeyError && (

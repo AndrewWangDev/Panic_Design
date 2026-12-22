@@ -18,6 +18,7 @@ import sys
 import tempfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -162,12 +163,50 @@ def read_current_release(geoip_dir: Path) -> str | None:
     return None
 
 
-def _http_open_with_retry(url: str, timeout: int = HTTP_TIMEOUT_SECONDS):
+ALLOWED_PAGE_HOSTS = frozenset({"db-ip.com", "www.db-ip.com"})
+ALLOWED_DOWNLOAD_HOSTS = frozenset({"download.db-ip.com"})
+
+
+def _validate_trusted_url(url: str, allowed_hosts: frozenset[str]) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme.lower() != "https":
+        raise ValueError(f"Refusing non-HTTPS URL: {url!r}")
+    if parsed.username or parsed.password:
+        raise ValueError(f"Refusing URL with embedded credentials: {url!r}")
+    host = (parsed.hostname or "").lower()
+    if host not in allowed_hosts:
+        raise ValueError(f"Refusing untrusted host {host!r} in URL: {url!r}")
+    if parsed.port not in (None, 443):
+        raise ValueError(f"Refusing non-standard port {parsed.port!r} in URL: {url!r}")
+
+
+class _TrustedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_hosts: frozenset[str]):
+        super().__init__()
+        self._allowed_hosts = allowed_hosts
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        _validate_trusted_url(resolved, self._allowed_hosts)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
+def _http_open_with_retry(
+    url: str,
+    timeout: int = HTTP_TIMEOUT_SECONDS,
+    *,
+    allowed_hosts: frozenset[str] = ALLOWED_DOWNLOAD_HOSTS,
+):
+    _validate_trusted_url(url, allowed_hosts)
+    opener = urllib.request.build_opener(_TrustedRedirectHandler(allowed_hosts))
     last_exc: Exception | None = None
     for attempt in range(1, MAX_DOWNLOAD_RETRIES + 1):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            return urllib.request.urlopen(req, timeout=timeout)
+            resp = opener.open(req, timeout=timeout)
+            final_url = resp.geturl() if hasattr(resp, "geturl") else url
+            _validate_trusted_url(final_url, allowed_hosts)
+            return resp
         except urllib.error.HTTPError as exc:
             last_exc = exc
             if exc.code not in (429, 500, 502, 503, 504) or attempt == MAX_DOWNLOAD_RETRIES:
@@ -185,23 +224,33 @@ def _http_open_with_retry(url: str, timeout: int = HTTP_TIMEOUT_SECONDS):
 
 
 def fetch_latest_release_info(page_url: str = DBIP_DOWNLOAD_PAGE_URL) -> ReleaseInfo:
-    with _http_open_with_retry(page_url) as resp:
+    with _http_open_with_retry(page_url, allowed_hosts=ALLOWED_PAGE_HOSTS) as resp:
         html = resp.read(2 * 1024 * 1024).decode("utf-8", errors="replace")
     return parse_download_page(html)
 
 
-def resolve_target_release(requested_release: str | None) -> ReleaseInfo:
+def resolve_target_release(
+    requested_release: str | None,
+    *,
+    allow_unverified_historical: bool = False,
+) -> ReleaseInfo:
     if requested_release is None:
         return fetch_latest_release_info()
 
     release_label = format_release_label(requested_release)
     download_url = DBIP_MMDB_URL_TEMPLATE.format(release=requested_release)
-    try:
-        latest = fetch_latest_release_info()
-        if latest.release == requested_release:
-            return latest
-    except Exception:
-        pass
+    # Do not swallow network/parse errors: distinguish upstream failure from a genuine historical release.
+    latest = fetch_latest_release_info()
+    if latest.release == requested_release:
+        return latest
+
+    if not allow_unverified_historical:
+        raise ValueError(
+            f"Requested release {requested_release!r} does not match the latest DB-IP page release "
+            f"{latest.release!r} and has no official published checksum on the download page. "
+            "Pass --allow-unverified-historical to proceed explicitly without upstream MD5/SHA-1 verification."
+        )
+
     return ReleaseInfo(
         release=requested_release,
         release_label=release_label,
@@ -242,8 +291,16 @@ def decompress_and_verify_mmdb(
     src_gz: Path,
     dest_mmdb: Path,
     release_info: ReleaseInfo,
+    *,
+    require_checksums: bool = True,
 ) -> tuple[str, str, int]:
     """Stream-decompress a gzip archive within size bounds, then verify MMDB SHA-1 and MD5."""
+    if require_checksums and (release_info.expected_sha1 is None or release_info.expected_md5 is None):
+        raise ValueError(
+            f"Missing expected MMDB checksums for {release_info.release!r} (Fail-Closed); "
+            "pass --allow-unverified-historical to explicitly override for historical releases."
+        )
+
     sha1 = hashlib.sha1()
     md5 = hashlib.md5()
     total_bytes = 0
@@ -437,6 +494,7 @@ def write_github_outputs(output_path: Path | None, values: dict[str, str]) -> No
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--release", default=None, help="Specific YYYY-MM release to fetch (default: latest from DB-IP)")
+    parser.add_argument("--allow-unverified-historical", action="store_true", help="Explicitly permit downloading a historical release that has no published checksum on the latest DB-IP download page")
     parser.add_argument("--force", action="store_true", help="Rebuild even if current metadata already matches target release")
     parser.add_argument("--geoip-dir", type=Path, default=DEFAULT_GEOIP_DIR)
     parser.add_argument("--public-dir", type=Path, default=DEFAULT_PUBLIC_DIR)
@@ -447,7 +505,10 @@ def main() -> int:
 
     requested_release = args.release.strip() if isinstance(args.release, str) and args.release.strip() else None
     current_release = read_current_release(args.geoip_dir)
-    release_info = resolve_target_release(requested_release)
+    release_info = resolve_target_release(
+        requested_release,
+        allow_unverified_historical=bool(args.allow_unverified_historical),
+    )
 
     metadata_exists = (args.geoip_dir / "metadata.json").is_file()
     if not args.force and current_release == release_info.release and metadata_exists:
@@ -469,7 +530,12 @@ def main() -> int:
         archive_bytes = download_archive(release_info, archive_path)
         print(f"Downloaded compressed archive ({archive_bytes:,} bytes); decompressing and verifying MMDB checksums...")
 
-        mmdb_sha1, mmdb_md5, mmdb_bytes = decompress_and_verify_mmdb(archive_path, mmdb_path, release_info)
+        mmdb_sha1, mmdb_md5, mmdb_bytes = decompress_and_verify_mmdb(
+            archive_path,
+            mmdb_path,
+            release_info,
+            require_checksums=not bool(args.allow_unverified_historical),
+        )
         print(
             f"Verified decompressed MMDB ({mmdb_bytes:,} bytes, SHA1={mmdb_sha1}, MD5={mmdb_md5}); "
             "building and validating in isolated staging directory..."

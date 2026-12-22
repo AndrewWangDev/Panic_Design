@@ -175,7 +175,7 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
 
   if (tokenIds.length > 0 && (prisma as unknown as { token?: { findMany?: unknown } }).token?.findMany) {
     try {
-      const CHUNK_SIZE = 100;
+      const CHUNK_SIZE = 50;
       const chunks: string[][] = [];
       for (let i = 0; i < tokenIds.length; i += CHUNK_SIZE) {
         chunks.push(tokenIds.slice(i, i + CHUNK_SIZE));
@@ -229,8 +229,12 @@ export async function queryAuditLogsForUser(input: QueryAuditLogsInput): Promise
       }
     }
 
-    const host = extractTargetHostname(item.targetUrl);
-    targetCounts[host] = (targetCounts[host] || 0) + 1;
+    if (executed !== 'TOKEN_REVOKED') {
+      const host = extractTargetHostname(item.targetUrl);
+      if (host && host !== 'unknown' && host !== 'all_active_tokens') {
+        targetCounts[host] = (targetCounts[host] || 0) + 1;
+      }
+    }
   }
 
   const sortedTargets = Object.entries(targetCounts)

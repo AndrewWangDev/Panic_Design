@@ -144,6 +144,14 @@ export const AutoFillResponseSchema = z.object({
   resolution: z.string().nullable().default(null),
   error_message: z.string().nullable().default(null),
   data: AutoFillDataSchema.nullable().default(null)
+}).superRefine((val, ctx) => {
+  if (val.status === 'error' && val.data !== null) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['data'],
+      message: 'Error AutoFill responses must return data: null.'
+    });
+  }
 });
 
 export type AutoFillResponse = z.infer<typeof AutoFillResponseSchema>;

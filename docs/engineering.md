@@ -24,7 +24,8 @@ The data plane is a Hono Worker. It consumes the policy through a dedicated chao
 | `mutilationStrategy` | `None`, `Unexpected EOF`, `Type Poisoning`, `Empty Shell` |
 | Web TTL | 3–10,080 minutes; canonical integer seconds 180–604,800 |
 | Agent TTL | `customTtl` 0.05–2 hours; default 0.25 hours |
-| Active tokens | Up to 5 per user under the current quota contract |
+| Active tokens | Up to 5 concurrent active tokens per account |
+| Account quota | Shared invocation quota of 30/hour and 100/day (UTC windows) across Web/REST/MCP token minting, Dashboard RUN probes, AI What-if, and AI AutoFill |
 
 Web AutoFill normalizes integer minutes; the Web mint path accepts canonical `ttlSeconds` and validates conflicting legacy hour values. Agent mint uses `customTtl` in hours. In non-latency modes the latency-only policy fields do not imply additional network faults.
 
@@ -50,7 +51,7 @@ Source: [Gateway request handler](https://github.com/AndrewWangDev/Panic_Design_
 
 Native MCP uses stateless Streamable HTTP POST `/api/mcp`, Bearer Developer API Key authentication, and an Accept header compatible with JSON and event streams. It exposes six tools, two resources (`panic://specs/fault-matrix` and `panic://tokens/active`) and `chaos_resilience_experiment`.
 
-Mint the token through MCP or REST, then issue a separate gateway request with `X-Chaos-Token`. MCP/REST tokens carry `source="AGENT_API"` and Web Console tokens carry `source="WEB_DASHBOARD"` (legacy tokens without a `source` claim fall back to `DIRECT_DATA_PLANE`). Inspect `X-Chaos-Executed-Fault` and use `tokenId`, `rayId`, `executedAt`, and `statusCode` to correlate an event with the response. Audit log summaries separate `totalInjections` / `todayInjections` (actual executed fault injections only, excluding `TOKEN_MINTED`, `TOKEN_REVOKED`, `PASSTHROUGH`, `PASSTHROUGH_UPSTREAM_ERROR`, `UPSTREAM_ERROR`, and `NO_FAULT_TRIGGERED`) from `totalAuditEvents` (all log rows); `faultCounts` reports actual executed fault dimensions over the recent 500-event window (compound delay+mutation records increment both the mutation strategy and `latency`, with zero inference from `Token.config`). Filtering supports both exact and grouped fault queries: `?fault=DROP_444` (probabilistic loss hits), `?fault=444` (direct 444 injections), `?fault=502`, `?fault=504`, and `?fault=429` perform exact matches on `injectedFault`, while `?fault=latency` expands to the complete active latency policy family (`latency`, `DROP_444`, `MUTATION:*`, `NO_FAULT_TRIGGERED`, and `UPSTREAM_ERROR`). The Gateway queues eligible audit writes asynchronously, up to five per second per token per isolate. Poll for the event and treat a missing record as inconclusive. A write can fail, and legacy database writes may omit newer correlation fields.
+Mint the token through MCP or REST, then issue a separate gateway request with `X-Chaos-Token`. MCP/REST tokens carry `source="AGENT_API"` and Web Console tokens carry `source="WEB_DASHBOARD"` (legacy tokens without a `source` claim fall back to `DIRECT_DATA_PLANE`). Inspect `X-Chaos-Executed-Fault` and use `tokenId`, `rayId`, `executedAt`, and `statusCode` to correlate an event with the response. Audit log summaries separate `totalInjections` / `todayInjections` (actual executed fault injections only, excluding `TOKEN_MINTED`, `TOKEN_REVOKED`, `PASSTHROUGH`, `PASSTHROUGH_UPSTREAM_ERROR`, `UPSTREAM_ERROR`, and `NO_FAULT_TRIGGERED`) from `totalAuditEvents` (all log rows); `faultCounts` reports actual executed fault dimensions over the recent 500-event window (compound delay+mutation records increment both the mutation strategy and `latency`, with zero inference from `Token.config`). Filtering supports pagination (`page`, `limit`) alongside both exact and grouped fault queries: `?fault=DROP_444` (probabilistic loss hits), `?fault=444` (direct 444 injections), `?fault=502`, `?fault=504`, and `?fault=429` perform exact matches on `injectedFault`, while `?fault=latency` expands to the complete active latency policy family (`latency`, `DROP_444`, `MUTATION:*`, `NO_FAULT_TRIGGERED`, and `UPSTREAM_ERROR`) and `?fault=PASSTHROUGH` expands to `PASSTHROUGH` and `PASSTHROUGH_UPSTREAM_ERROR`. The Gateway queues eligible audit writes asynchronously, up to five per second per token per isolate. Poll for the event and treat a missing record as inconclusive. A write can fail, and legacy database writes may omit newer correlation fields.
 
 ## 4. Telemetry and LGPA
 
@@ -67,8 +68,6 @@ Source: [`lgpa.ts`](../src/lib/lgpa.ts), [`chaosParams.ts`](../src/lib/chaosPara
 
 ### Offline GeoIP lookup
 
-The [monthly DB-IP update workflow](../.github/workflows/update-geoip.yml) checks for a current release. When processing a new release, it enforces a decompression size limit and checks the unpacked MMDB against the SHA-1 and MD5 values published by DB-IP. After validation it opens or updates a pull request if the generated assets changed. Deployed Workers use the shards packaged with their build.
-
 DB-IP City Lite (December 2026) is preprocessed by [`scripts/build-geoip.py`](../scripts/build-geoip.py). The generator retains inclusive address ranges and longitude/latitude pairs, merges adjacent ranges with identical coordinates, splits ranges at prefix boundaries, and stores network-order binary records in gzip-packed shards. `prefixes.json` identifies oversized prefixes recursively subdivided to a 2 MiB uncompressed generation target.
 
 At runtime, [`resolveGeoCoordinates()`](../src/lib/security.ts) validates the IP, selects a shard using its normalized address, reads it using `getCloudflareContext().env.ASSETS.fetch()`, decompresses it and performs a binary search. Successful coordinates are cached for 24 hours, with a 1,000-entry isolate-local cap. Absent, malformed or invalid data returns `null`; the existing LGPA endpoint validation skips interpolation and resets stale baseline state. No external GeoIP API or added runtime dependency is required. Web RUN and AI What-if inherit this telemetry; the latter can apply hypothetical overrides.
@@ -81,7 +80,7 @@ At runtime, [`resolveGeoCoordinates()`](../src/lib/security.ts) validates the IP
 | Subdivided prefixes | 80 |
 | Regression reference | `104.21.59.19` → `[-74.1724, 40.7357]` |
 
-A clean checkout includes the generated data in `public/geoip/` along with `metadata.json` and `LICENSE.txt`. Do not commit raw `.mmdb` or `.mmdb.gz` archives. Monthly updates are automated by [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) (scheduled monthly and manually runnable via `workflow_dispatch`), which runs [`scripts/update-geoip.py`](../scripts/update-geoip.py) to download and checksum-verify the latest DB-IP City Lite release, rebuild shards in an isolated staging directory via [`scripts/build-geoip.py`](../scripts/build-geoip.py), run full integrity, coverage, asset-limit, and MMDB differential checks via [`scripts/verify-geoip.py`](../scripts/verify-geoip.py), preserve the existing dataset on any validation failure, and open a reviewable pull request without auto-merging or deploying.
+A clean checkout includes the generated data in `public/geoip/` along with `metadata.json` and `LICENSE.txt`. Do not commit raw `.mmdb` or `.mmdb.gz` archives. Monthly updates are automated by [`.github/workflows/update-geoip.yml`](../.github/workflows/update-geoip.yml) (scheduled monthly and manually runnable via `workflow_dispatch`), which runs [`scripts/update-geoip.py`](../scripts/update-geoip.py) to fetch the latest DB-IP City Lite release over an allowlisted HTTPS redirect chain, enforce a decompression size cap, verify the unpacked `.mmdb` against DB-IP's published SHA-1 and MD5 checksums (failing closed if checksums are unavailable unless explicitly overridden for historical debugging), rebuild shards in an isolated staging directory via [`scripts/build-geoip.py`](../scripts/build-geoip.py), and run full integrity, coverage, asset-limit, and MMDB differential checks via [`scripts/verify-geoip.py`](../scripts/verify-geoip.py). Any validation failure preserves the existing dataset; successful updates open a reviewable pull request without auto-merging or deploying, and deployed Workers serve the shards packaged with their build.
 
 To regenerate or verify manually:
 
@@ -114,7 +113,7 @@ Use only authorized systems and low-frequency, bounded experiments. Redact Devel
 
 ### Token revocation
 
-Each Gateway isolate reuses a cached D1 revocation record for less than 5 seconds. The first request at or after the 5-second mark checks D1 again. Only when that read fails may the isolate reuse a cached record less than 60 seconds old. If the read fails and no acceptable cached record is available, the Gateway returns HTTP 503 and rejects the request. A revoked token, a mismatched signing salt or a missing token record returns HTTP 401.
+Each Gateway isolate reuses a cached D1 revocation record for less than 5 seconds. The first request at or after the 5-second mark checks D1 again. Only when that read fails may the isolate reuse a cached record less than 60 seconds old. If the read fails and no acceptable cached record is available, the Gateway returns HTTP 503 and rejects the request. A revoked token, deleted account (`githubId IS NULL`), mismatched signing salt, or missing token record returns HTTP 401.
 
 To verify revocation using the Quick Start token, repeat the Gateway request after the nominal cache window with D1 available and check for HTTP 401. An isolate can continue to use an active cached record during a D1 read failure within the fallback window.
 
@@ -126,26 +125,42 @@ The Gateway writes audit events asynchronously. Its scheduled cleanup targets lo
 
 ### OpenNext deployment and development
 
-Build and run the local Cloudflare Worker preview with the project's bindings:
+Generate the Prisma client, initialize local D1 migrations, and build/preview the Cloudflare Worker with the project's bindings:
 
 ```bash
+npx prisma generate
+npx wrangler d1 migrations apply DB --local
 npx opennextjs-cloudflare build
 npx opennextjs-cloudflare preview
 ```
 
-Use this preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build. A standalone Next.js server may lack the binding.
+Next.js local development (`npm run dev`) reads `.env` / `.env.local`, while Wrangler and OpenNext preview read `.dev.vars` and `wrangler.toml`. Set `DATA_PLANE_URL` to route self-hosted probes, REST examples, and MCP specs to a custom Gateway origin. Use the OpenNext preview to exercise the Cloudflare `ASSETS` binding and inspect `.open-next/assets/geoip/` after the build; a standalone Next.js server may lack the binding.
 
-### Console maintenance
+### Database migrations and D1 consistency
 
-- [Audit Logs polling](../src/lib/auditLogsPoller.ts) normally schedules the next refresh six seconds after the current request settles. Returning to a visible tab can trigger a refresh without cancelling an in-flight request.
-- The [Agent Skills dialog](../src/components/AgentSkillModal.tsx) shows copy success after the browser confirms the clipboard write. A new copy attempt clears earlier feedback and supersedes its result.
+- Shared D1 migrations live in [`prisma/migrations/`](../prisma/migrations) and apply cleanly from `0001` through `0005` on a new D1 database. In-place upgrades from pre-quota `0001`-only databases with existing user rows are not supported.
+- Multi-statement account mutations (account deletion, global token revocation, and cascade API key rotation) execute via Cloudflare D1 native `DB.batch([...])` so user and token updates commit or roll back atomically.
+- Account invocation quotas (`30/hour`, `100/day` UTC windows) and concurrent active-token slot caps (`<= 5`) execute as single-statement SQL guards against D1's UTC clock, with window-bound quota refunds.
+
+### Console client behavior
+
+- [Audit Logs polling](../src/lib/auditLogsPoller.ts) schedules the next refresh six seconds after the previous request settles, debounces target host search input, and preserves in-flight requests when returning to a visible tab.
+- Clipboard copy actions in the console and [Agent Skills dialog](../src/components/AgentSkillModal.tsx) confirm browser write completion before showing copied feedback, with newer copy attempts superseding earlier state.
 
 ### CI results
 
-Run `npm run lint`, `npm test` and `npm run build` from the control-plane checkout.
+Run the full control-plane verification suite locally:
 
-- Control plane: [`9db96cb` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/49996793770) passed lint, 189 tests in 18 files (including 10 offline GeoIP cases), and the production build.
-- Data plane: [`abfc7b1` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/49996804377) passed typechecking and all 56 tests in 3 files.
+```bash
+npx prisma generate
+npm run lint
+npx tsc --noEmit
+npm test
+python -m unittest tests/test_geoip_scripts.py
+```
+
+- Control plane (last published `main` CI): [`db867c8` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) passed lint, 246 Vitest tests in 20 files, and the production build.
+- Data plane (last published `main` CI): [`ed63284` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) passed typechecking and 56 Vitest tests in 3 files.
 
 ### GeoIP and map verification
 

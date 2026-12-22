@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
+import { clearApiKeyAtomic, rotateApiKeyAtomic } from '@/lib/d1Atomic';
 import { getPrisma } from '@/lib/prisma';
 import { generateRawApiKey, hashApiKey, extractApiKeyPrefix } from '@/lib/apiKey';
 import { validateSameOrigin } from '@/lib/security';
@@ -66,31 +67,15 @@ export async function POST(req: Request) {
       }
     } catch {}
 
-    if (cascadeRevokeTokens) {
-      await prisma.$transaction([
-        prisma.user.update({
-          where: { id: session.user.id },
-          data: {
-            apiKeyHash: hash,
-            apiKeyPrefix: prefix,
-            apiKeyCreatedAt: now,
-            jwtSalt: { increment: 1 }
-          }
-        }),
-        prisma.token.updateMany({
-          where: { userId: session.user.id, isRevoked: false },
-          data: { isRevoked: true }
-        })
-      ]);
-    } else {
-      await prisma.user.update({
-        where: { id: session.user.id },
-        data: {
-          apiKeyHash: hash,
-          apiKeyPrefix: prefix,
-          apiKeyCreatedAt: now
-        }
-      });
+    const { updated } = await rotateApiKeyAtomic(prisma, {
+      userId: session.user.id,
+      apiKeyHash: hash,
+      apiKeyPrefix: prefix,
+      apiKeyCreatedAt: now,
+      cascadeRevokeTokens
+    });
+    if (!updated) {
+      return NextResponse.json({ error: 'User not found or account deleted' }, { status: 401 });
     }
 
     // Return full API key ONCE! Client must warn user to copy it now.
@@ -129,14 +114,10 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
     }
 
-    await prisma.user.update({
-      where: { id: session.user.id },
-      data: {
-        apiKeyHash: null,
-        apiKeyPrefix: null,
-        apiKeyCreatedAt: null
-      }
-    });
+    const { updated } = await clearApiKeyAtomic(prisma, session.user.id);
+    if (!updated) {
+      return NextResponse.json({ error: 'Unauthorized: Account deleted' }, { status: 401 });
+    }
 
     return NextResponse.json({
       success: true,

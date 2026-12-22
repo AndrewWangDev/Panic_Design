@@ -39,9 +39,9 @@ body:
       label: Proposed Solution & Architecture
       description: Describe the technical implementation you would like to see.
       placeholder: |
-        - Extend `DistributionType` with `'pareto'`.
-        - Implement mathematical shape parameter alpha sampling in `src/lib/types.ts`.
-        - Add edge worker runtime support in Data Plane...
+        - Add `'pareto'` to `VALID_DISTRIBUTIONS` and update validation/sampling in `src/lib/chaosParams.ts`.
+        - Add matching delay sampling support in the Data Plane request handler (`src/index.ts`).
+        - Update control-plane and gateway regression tests...
     validations:
       required: true
 

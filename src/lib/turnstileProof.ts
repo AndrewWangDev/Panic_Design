@@ -1,6 +1,14 @@
 /**
  * HMAC-SHA256 Turnstile verification proof helpers used to couple `/api/turnstile`
  * server-side verification with NextAuth `signIn`.
+ *
+ * Security / threat model notes:
+ * - The proof is intentionally stateless (HMAC-SHA256 signed with `AUTH_SECRET`, 5-minute TTL)
+ *   rather than backed by a one-time D1 consumption table, avoiding extra D1 write contention
+ *   on OAuth sign-in.
+ * - Normal OAuth callbacks delete the HttpOnly `pd_turnstile_proof` cookie immediately after
+ *   verification. A caller who explicitly captures and replays the cookie within its 5-minute
+ *   window can re-enter the GitHub OAuth start step, where GitHub authentication still applies.
  */
 
 export const TURNSTILE_PROOF_COOKIE_NAME = 'pd_turnstile_proof';

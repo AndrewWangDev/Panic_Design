@@ -344,5 +344,28 @@ describe('AI Schema Runtime Validation Guard', () => {
       });
       expect(conflictingTtlFields.status).toBe('error');
     });
+
+    it('rejects error AutoFill responses that still include non-null data', () => {
+      const dirtyError = {
+        status: 'error',
+        error_message: 'INCOMPLETE_PARAM: Missing latency',
+        data: {
+          targetHostname: 'api.example.com',
+          scope: 'Global',
+          tokenTtlMinutes: 30,
+          faultType: '502',
+          distribution: null,
+          baseLatency: null,
+          jitter: null,
+          packetLoss: null,
+          mutilationStrategy: 'None'
+        }
+      };
+
+      expect(AutoFillResponseSchema.safeParse(dirtyError).success).toBe(false);
+      const guarded = validateAutoFillResponse(dirtyError);
+      expect(guarded.status).toBe('error');
+      expect(guarded.data).toBeNull();
+    });
   });
 });

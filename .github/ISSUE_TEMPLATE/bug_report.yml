@@ -44,7 +44,7 @@ body:
       placeholder: |
         1. Navigate to '/dashboard'
         2. Set Target Host to '...'
-        3. Click 'Issue Edge Token'
+        3. Click 'Deploy Chaos Token'
         4. Observe error in terminal...
     validations:
       required: true

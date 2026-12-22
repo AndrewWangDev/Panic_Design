@@ -970,6 +970,12 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
 
     if (db) {
       db.exec(`
+        CREATE TABLE "User" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "githubId" INTEGER,
+          "jwtSalt" INTEGER NOT NULL DEFAULT 0,
+          "updatedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
         CREATE TABLE "Token" (
           "id" TEXT NOT NULL PRIMARY KEY,
           "userId" TEXT NOT NULL,
@@ -981,6 +987,7 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
           "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         )
       `);
+      db.prepare('INSERT INTO "User" ("id", "githubId", "jwtSalt") VALUES (?, ?, ?)').run('u1', 10001, 0);
       const insertSeed = db.prepare(
         'INSERT INTO "Token" ("id", "userId", "targetHost", "config", "tokenHint", "isRevoked", "issuedWithSalt", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
       );
@@ -1023,7 +1030,9 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
               return { cnt } as unknown as T;
             }
             // Serialized D1 fallback for Node < 22 CI runners
-            const [id, uId, host, cfg, hint, salt, countUserId, cap] = values as [string, string, string, string, string, number, string, number];
+            const [id, uId, host, cfg, hint, salt, , , countUserId, cap] = values as [
+              string, string, string, string, string, number, string, number, string, number
+            ];
             const nowMs = Date.now();
             const activeCount = fallbackRows.filter(r => {
               if (r.userId !== countUserId || r.isRevoked !== 0) return false;
@@ -1100,6 +1109,79 @@ describe('POST /api/tokens/revoke & /api/tokens/test security guards', () => {
     } finally {
       uuidSpy.mockRestore();
       db?.close();
+    }
+  });
+
+  it('rejects atomic D1 token minting when account is deleted or jwtSalt rotated concurrently', async () => {
+    const { mintTokenWithCap } = await import('../src/lib/tokenMinting');
+    const sqliteMod = (process as unknown as {
+      getBuiltinModule?: (id: string) => { DatabaseSync: new (path: string) => any } | undefined;
+    }).getBuiltinModule?.('node:sqlite');
+    if (!sqliteMod) return;
+
+    const db = new sqliteMod.DatabaseSync(':memory:');
+    try {
+      db.exec(`
+        CREATE TABLE "User" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "githubId" INTEGER,
+          "jwtSalt" INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE TABLE "Token" (
+          "id" TEXT NOT NULL PRIMARY KEY,
+          "userId" TEXT NOT NULL,
+          "targetHost" TEXT NOT NULL,
+          "config" TEXT NOT NULL,
+          "tokenHint" TEXT NOT NULL,
+          "isRevoked" BOOLEAN NOT NULL DEFAULT false,
+          "issuedWithSalt" INTEGER NOT NULL,
+          "createdAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+      `);
+      db.prepare('INSERT INTO "User" ("id", "githubId", "jwtSalt") VALUES (?, ?, ?)').run('u_salt', 123, 2);
+      db.prepare('INSERT INTO "User" ("id", "githubId", "jwtSalt") VALUES (?, ?, ?)').run('u_deleted', null, 1);
+
+      const d1Adapter = {
+        prepare: (query: string) => ({
+          bind: (...values: unknown[]) => ({
+            first: async <T = Record<string, unknown>>() => {
+              const row = db.prepare(query).get(...(values as Array<string | number | null>)) as T | undefined;
+              return row ?? null;
+            }
+          })
+        })
+      };
+
+      // Stale jwtSalt (1 vs current 2) must fail with SALT_MISMATCH and insert 0 rows
+      const saltRes = await mintTokenWithCap({
+        d1: d1Adapter,
+        prisma: {} as any,
+        userId: 'u_salt',
+        targetHost: '1.1.1.1',
+        config: JSON.stringify({ ttlHours: 1 }),
+        issuedWithSalt: 1,
+        maxActiveWindowStart: new Date(Date.now() - 86400 * 1000),
+        signJwt: async (id) => `jwt.${id}.stale`
+      });
+      expect(saltRes).toEqual({ created: false, reason: 'SALT_MISMATCH' });
+
+      // Deleted user (githubId IS NULL) must fail with ACCOUNT_DELETED and insert 0 rows
+      const delRes = await mintTokenWithCap({
+        d1: d1Adapter,
+        prisma: {} as any,
+        userId: 'u_deleted',
+        targetHost: '1.1.1.1',
+        config: JSON.stringify({ ttlHours: 1 }),
+        issuedWithSalt: 1,
+        maxActiveWindowStart: new Date(Date.now() - 86400 * 1000),
+        signJwt: async (id) => `jwt.${id}.del`
+      });
+      expect(delRes).toEqual({ created: false, reason: 'ACCOUNT_DELETED' });
+
+      const insertedCount = db.prepare('SELECT COUNT(*) AS cnt FROM "Token"').get() as { cnt: number };
+      expect(insertedCount.cnt).toBe(0);
+    } finally {
+      db.close();
     }
   });
 
