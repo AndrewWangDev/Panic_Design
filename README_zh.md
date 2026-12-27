@@ -212,8 +212,8 @@ python -m unittest tests/test_geoip_scripts.py
 
 | 仓库 | 最近一次已发布 `main` CI | 实时工作流 |
 | :--- | :--- | :--- |
-| 控制面 | **246 / 246** Vitest + Lint + 构建（[`db867c8`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
-| 数据面 | **56 / 56** Vitest + 类型检查（[`ed63284`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
+| 控制面 | **288 / 288** Vitest + Lint + 构建（[`17712a6`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/52126901119)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
+| 数据面 | **65 / 65** Vitest + 类型检查（[`c8c03d8`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/52126908982)） | [CI 工作流](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
 
 请参阅[工程文档](docs/engineering.zh-CN.md#6-工程验证与开发)，了解实现细节及验证结果。
 

@@ -168,8 +168,8 @@ npm test
 python -m unittest tests/test_geoip_scripts.py
 ```
 
-- 控制面（最近一次已发布 `main` CI）：[`db867c8` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) 通过了 Lint、20 个文件中的 246 项 Vitest 测试及生产构建。
-- 数据面（最近一次已发布 `main` CI）：[`ed63284` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) 通过了类型检查和 3 个文件中的 56 项 Vitest 测试。
+- 控制面（最近一次已发布 `main` CI）：[`17712a6` 的 CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/52126901119) 通过了 Lint、23 个文件中的 288 项 Vitest 测试及生产构建。
+- 数据面（最近一次已发布 `main` CI）：[`c8c03d8` 的 CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/52126908982) 通过了类型检查和 3 个文件中的 65 项 Vitest 测试。
 
 ### GeoIP 与地图验收
 

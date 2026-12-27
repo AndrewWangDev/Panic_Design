@@ -212,8 +212,8 @@ python -m unittest tests/test_geoip_scripts.py
 
 | Repository | Last published `main` CI | Live workflow |
 | :--- | :--- | :--- |
-| Control plane | **246 / 246** Vitest + lint + build at [`db867c8`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
-| Data plane | **56 / 56** Vitest + typecheck at [`ed63284`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
+| Control plane | **288 / 288** Vitest + lint + build at [`17712a6`](https://github.com/AndrewWangDev/Panic_Design/actions/runs/52126901119) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design/actions/workflows/ci.yml) |
+| Data plane | **65 / 65** Vitest + typecheck at [`c8c03d8`](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/52126908982) | [CI workflow](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/workflows/ci.yml) |
 
 Explore the [engineering documentation](docs/engineering.md#6-verification-and-development) for implementation details and verification results.
 

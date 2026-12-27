@@ -162,8 +162,8 @@ npm test
 python -m unittest tests/test_geoip_scripts.py
 ```
 
-- Control plane (last published `main` CI): [`db867c8` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/51000181205) passed lint, 246 Vitest tests in 20 files, and the production build.
-- Data plane (last published `main` CI): [`ed63284` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/50005877125) passed typechecking and 56 Vitest tests in 3 files.
+- Control plane (last published `main` CI): [`17712a6` CI](https://github.com/AndrewWangDev/Panic_Design/actions/runs/52126901119) passed lint, 288 Vitest tests in 23 files, and the production build.
+- Data plane (last published `main` CI): [`c8c03d8` CI](https://github.com/AndrewWangDev/Panic_Design_Gateway/actions/runs/52126908982) passed typechecking and 65 Vitest tests in 3 files.
 
 ### GeoIP and map verification
 
