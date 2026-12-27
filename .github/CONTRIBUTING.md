@@ -16,7 +16,7 @@ Before making changes, it is helpful to understand our dual-plane decoupled arch
                       │
            [ Panic Design Control Plane (Next.js) ]
            - AI AutoFill and What-if (Workers AI)
-           - Quota & Token Management (Prisma D1 + OCC)
+           - Quota & Token Management (Prisma D1 + Atomic D1 Batch & SQL Guards)
            - LGPA Spatial Sandbox & Interactive Console
 ```
 
@@ -48,10 +48,11 @@ Copy the starter configuration templates:
 
 ```bash
 cp wrangler.example.toml wrangler.toml
-cp .env.example .dev.vars
+cp .env.example .env         # Next.js local dev (`npm run dev`)
+cp .env.example .dev.vars    # OpenNext / Wrangler local preview
 ```
 
-Populate `.dev.vars` (or `.env.local` for local Next.js runs) based on [`.env.example`](../.env.example):
+Populate `.env` (or `.env.local`) for local Next.js runs and `.dev.vars` for OpenNext/Wrangler local preview based on [`.env.example`](../.env.example):
 
 ```env
 AUTH_SECRET="your-32-byte-hex-random-secret"
@@ -68,16 +69,23 @@ CHAOS_JWT_SECRET="your-32-byte-hex-token-signing-secret"
 
 ```bash
 npx prisma generate
-npx wrangler d1 migrations apply DB --local
+npx wrangler d1 migrations apply DB --local --persist-to ../.panic-d1-state
 ```
+
+> When running the independent Gateway locally alongside the Control Plane, use the same `database_name`, `database_id`, and `--persist-to ../.panic-d1-state` directory in both repositories, and set `DATA_PLANE_URL="http://127.0.0.1:8788"` in `.dev.vars`. See the [self-hosting guide](../README.md#self-hosting) for the full dual-Worker workflow.
 
 ### 4. Run Development Server
 
 ```bash
+# Next.js UI iteration (reads .env / .env.local; outside Cloudflare Workerd)
 npm run dev
+
+# Or preview inside local Workerd with D1, ASSETS, and Workers AI bindings
+npx opennextjs-cloudflare build
+npx opennextjs-cloudflare preview -- --persist-to ../.panic-d1-state --port 8787
 ```
 
-Open [http://localhost:3000](http://localhost:3000) to access the local console.
+Open [http://localhost:3000](http://localhost:3000) (for `npm run dev`) or [http://127.0.0.1:8787](http://127.0.0.1:8787) (for OpenNext preview) to access the local console.
 
 ---
 
@@ -90,7 +98,7 @@ Before submitting any code, please ensure all quality checks pass locally:
 ```bash
 npm test
 ```
-We use **Vitest** for testing algorithm mathematics (LGPA great-circle calculations), SSRF / Hostname parsers, and Prisma Optimistic Concurrency Control (OCC) logic. All tests must pass.
+We use **Vitest** for testing algorithm mathematics (LGPA great-circle calculations), SSRF / hostname parsers, D1 native atomic batch mutations, and single-statement SQL quota/slot guards. All tests must pass.
 
 ### 2. Code Linting
 
